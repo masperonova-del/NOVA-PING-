@@ -787,6 +787,7 @@ internal class NovaVpnService : VpnService() {
     ): String = JSONObject().apply {
         put("session_id", summary.sessionId)
         put("started_at_ms", summary.startedAtEpochMs)
+        put("snapshot_at_ms", System.currentTimeMillis())
         put("ended_at_ms", summary.endedAtEpochMs ?: JSONObject.NULL)
         put("end_reason", summary.endReason ?: JSONObject.NULL)
         put("total_recorded_observations", summary.totalRecordedObservations)
