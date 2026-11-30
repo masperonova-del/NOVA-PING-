@@ -48,9 +48,9 @@ class AdaptiveOptimizationEngineTest {
     @Test fun ignoresOldAndFutureEvents() {
         val events = listOf(
             event(NetworkStabilityEventType.WIFI_DISCONNECTED, 1L),
-            event(NetworkStabilityEventType.WIFI_CONNECTED, 400_000L)
+            event(NetworkStabilityEventType.WIFI_CONNECTED, 500_000L)
         )
-        val result = AdaptiveOptimizationEngine.decide(context(), events, 300_000L)
+        val result = AdaptiveOptimizationEngine.decide(context(), events, 400_000L)
         assertEquals(AdaptiveAction.KEEP_CURRENT_NETWORK, result.action)
         assertEquals(0, result.recentTransitionCount)
     }
