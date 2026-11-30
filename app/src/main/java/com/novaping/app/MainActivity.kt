@@ -1755,10 +1755,11 @@ class MainActivity : Activity() {
         val candidateBatches = routeComparisonRepository.batches(RouteComparisonPath.CANDIDATE)
         val result = RouteComparisonEngine.compare(directBatches, candidateBatches)
         val candidateId = candidateBatches.firstOrNull()?.vpnLabel
-        if (result.validPairs >= MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS &&
-            !candidateId.isNullOrBlank()
-        ) {
-            routeComparisonRepository.recordCompletedComparison(result, candidateId)
+        val experimentRecorded =
+            result.validPairs >= MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS &&
+                !candidateId.isNullOrBlank()
+        if (experimentRecorded) {
+            routeComparisonRepository.recordCompletedComparison(result, candidateId!!)
         }
         val selection = routeComparisonRepository.pathSelectionDecision(currentPathId = "DIRECT")
         val selectionLabel = when (selection.action) {
@@ -1777,7 +1778,16 @@ class MainActivity : Activity() {
             append("\nCandidat : ${selection.candidateId ?: "aucun"}")
             append("\nExpériences favorables indépendantes : ${selection.qualifyingExperiments}/${selection.requiredExperiments}")
             append("\n${selection.explanation}")
+            if (experimentRecorded) {
+                append("\n\nExpérience archivée. Une nouvelle expérience indépendante est prête ; l'historique des preuves est conservé.")
+            }
             append("\n\nAucun changement de routage n'est appliqué. Les résultats concernent uniquement les points de contrôle HTTPS, pas le ping CODM.")
+        }
+        if (experimentRecorded) {
+            // Archive the completed verdict first, then rotate the working experiment ID.
+            // The evidence history is intentionally retained for adaptive evaluation.
+            routeComparisonRepository.reset()
+            refreshRouteComparisonStatus()
         }
         showMeasurementDialog("Comparaison DIRECT / CANDIDATE", details)
     }
