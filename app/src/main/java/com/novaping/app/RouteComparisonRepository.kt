@@ -159,8 +159,18 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
                 runCatching { decodeEvidence(history.getJSONObject(index)) }.getOrNull()
             }
         }
+        // Only the newest uninterrupted candidate sequence may contribute to
+        // one recommendation. Filtering the whole history by candidate ID would
+        // let old evidence for candidate A survive an intervening candidate B
+        // and be reused if the user later labels a different configuration A.
         val latestCandidateId = decodedEvidence.lastOrNull()?.candidateId
-        val evidence = decodedEvidence.filter { it.candidateId == latestCandidateId }
+        val evidence = if (latestCandidateId == null) {
+            emptyList()
+        } else {
+            decodedEvidence.asReversed()
+                .takeWhile { it.candidateId == latestCandidateId }
+                .asReversed()
+        }
         val acknowledgedCandidate = preferences.getString(KEY_ACKNOWLEDGED_CANDIDATE, null)
         val acknowledgementAt = preferences.getLong(KEY_ACKNOWLEDGEMENT_AT, 0L)
         val recentAcknowledgement = acknowledgementAt.takeIf {
