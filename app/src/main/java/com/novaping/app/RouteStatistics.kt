@@ -30,25 +30,33 @@ object RouteStatistics {
             sampleCount = outcomes.size,
             completeSamples = outcomes.count { it.completed },
             httpSuccessfulSamples = outcomes.count { it.httpResponseSuccessful },
-            dns = phase(outcomes.mapNotNull { it.dnsMs }, outcomes.size),
-            tcp = phase(outcomes.mapNotNull { it.tcpConnectMs }, outcomes.size),
-            tcpAttemptTotal = phase(outcomes.mapNotNull { it.tcpAttemptTotalMs }, outcomes.size),
-            tls = phase(outcomes.mapNotNull { it.tlsHandshakeMs }, outcomes.size),
-            httpStatusLine = phase(outcomes.mapNotNull { it.httpStatusLineMs }, outcomes.size),
+            dns = phase(outcomes.map { it.dnsMs }),
+            tcp = phase(outcomes.map { it.tcpConnectMs }),
+            tcpAttemptTotal = phase(outcomes.map { it.tcpAttemptTotalMs }),
+            tls = phase(outcomes.map { it.tlsHandshakeMs }),
+            httpStatusLine = phase(outcomes.map { it.httpStatusLineMs }),
             failures = outcomes.mapNotNull { it.failure }.groupingBy { it }.eachCount(),
             httpStatuses = outcomes.mapNotNull { it.httpStatus }.groupingBy { it }.eachCount()
         )
     }
 
-    private fun phase(samples: List<Long>, attempted: Int): PhaseStatistics {
-        if (samples.isEmpty()) return PhaseStatistics(null, null, null, 0, attempted)
-        val summary = SampleStatistics.summarize(samples)
+    /**
+     * Keep null entries in the original attempt order. Removing failures before
+     * calculating variation would incorrectly compare successful samples that
+     * were not adjacent in time and understate/alter the measured jitter.
+     */
+    private fun phase(attempts: List<Long?>): PhaseStatistics {
+        val successfulSamples = attempts.count { it != null }
+        if (successfulSamples == 0) {
+            return PhaseStatistics(null, null, null, 0, attempts.size)
+        }
+        val summary = SampleStatistics.summarizeAttempts(attempts)
         return PhaseStatistics(
             medianMs = summary.medianMs,
             p95ObservedMs = summary.p95ObservedMs,
             meanAbsoluteVariationMs = summary.meanAbsoluteVariationMs,
-            successfulSamples = samples.size,
-            attemptedSamples = attempted
+            successfulSamples = successfulSamples,
+            attemptedSamples = attempts.size
         )
     }
 }
