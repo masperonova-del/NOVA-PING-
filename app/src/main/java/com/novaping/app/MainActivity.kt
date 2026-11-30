@@ -291,7 +291,7 @@ class MainActivity : Activity() {
         root.addView(networkCard)
         refreshNetworkInfo()
 
-        root.addView(sectionTitle("WI-FI LOCK — DEUX MODES"))
+        root.addView(sectionTitle("WI-FI LOCK — MODE MANUEL"))
         val wifiLockCard = card()
         wifiLockCard.addView(label(
             "Choisir un réseau Wi-Fi préféré",
@@ -1887,10 +1887,10 @@ class MainActivity : Activity() {
         }
         val activeNetworkIsWifi =
             activeCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        val preferredWifiIsUsable = enabled && matches && activeNetworkIsWifi &&
-            activeCapabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
         val tunnelTransportStatus = getSharedPreferences("nova_ping_vpn", Context.MODE_PRIVATE)
             .getString("wifi_transport_status", "disabled")
+        val tunnelSocketsBoundToWifi = tunnelTransportStatus == "bound"
+        val tunnelWifiSelected = tunnelTransportStatus == "selected"
         val tunnelTransportLabel = when (tunnelTransportStatus) {
             "selecting" -> "Sélection du Wi-Fi préféré…"
             "selected" -> "Wi-Fi préféré sélectionné pour le tunnel"
@@ -1911,15 +1911,17 @@ class MainActivity : Activity() {
             ssid.isNullOrBlank() ->
                 "Aucun réseau préféré enregistré.\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}"
             mode == "smart" ->
-                "Réseau préféré : $ssid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nLe mode intelligent n'est pas encore implémenté."
-            preferredWifiIsUsable ->
-                "WI-FI PRÉFÉRÉ UTILISÉ — INTERNET VALIDÉ\nRéseau : $ssid\nAndroid confirme cette connexion comme réseau actif."
+                "Réseau préféré : $ssid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nLe mode intelligent n'est pas encore disponible."
+            enabled && matches && tunnelSocketsBoundToWifi ->
+                "VERROUILLAGE ACTIF POUR LE TUNNEL\nWi-Fi préféré : $ssid\nLes sockets sortantes du tunnel sont liées à ce réseau."
+            enabled && matches && tunnelWifiSelected ->
+                "WI-FI PRÉFÉRÉ SÉLECTIONNÉ\nRéseau : $ssid\nLa liaison des sockets du tunnel sera confirmée au démarrage."
             enabled && matches && !activeNetworkIsWifi ->
-                "WI-FI PRÉFÉRÉ CONNECTÉ, MAIS PAS UTILISÉ PAR ANDROID\nWi-Fi : $ssid\nRéseau actif : $activeTransport. Android garde le contrôle du routage."
+                "WI-FI PRÉFÉRÉ CONNECTÉ\nRéseau : $ssid\nLe réseau par défaut Android est $activeTransport. Le verrouillage concerne uniquement le tunnel NOVA PING."
             enabled && matches ->
-                "WI-FI PRÉFÉRÉ CONNECTÉ, INTERNET NON VALIDÉ\nRéseau : $ssid\nAndroid n'a pas confirmé l'accès Internet sur le Wi-Fi."
+                "WI-FI PRÉFÉRÉ CONNECTÉ\nRéseau : $ssid\nLe tunnel n'a pas encore confirmé la liaison à ce réseau."
             enabled ->
-                "PRÉFÉRENCE ACTIVÉE — MAIS NON CONNECTÉE\nPréféré : $ssid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nOuvre les paramètres Android et connecte-toi au réseau préféré."
+                "PRÉFÉRENCE ACTIVÉE — MAIS NON CONNECTÉE\nPréféré : $ssid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nConnecte-toi au réseau préféré dans les paramètres Android avant de démarrer le tunnel."
             else ->
                 "Réseau préféré : $ssid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nPréférence enregistrée, mais désactivée."
         } + networkObservation
