@@ -20,6 +20,10 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         private const val KEY_EVIDENCE_HISTORY = "route_comparison_evidence_history"
         private const val KEY_ACKNOWLEDGED_CANDIDATE = "route_comparison_acknowledged_candidate"
         private const val KEY_ACKNOWLEDGEMENT_AT = "route_comparison_acknowledgement_at"
+        private const val KEY_ACK_NETWORK = "route_comparison_ack_network"
+        private const val KEY_ACK_TRANSPORT = "route_comparison_ack_transport"
+        private const val KEY_ACK_PROFILE = "route_comparison_ack_profile"
+        private const val KEY_ACK_TARGET = "route_comparison_ack_target"
         private const val MAX_BATCHES_PER_PATH = 3
         private const val MAX_EVIDENCE_HISTORY = 30
     }
@@ -144,10 +148,26 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
     ) {
         require(candidateId.isNotBlank())
         require(acknowledgedAtEpochMs > 0L)
-        preferences.edit()
-            .putString(KEY_ACKNOWLEDGED_CANDIDATE, candidateId)
-            .putLong(KEY_ACKNOWLEDGEMENT_AT, acknowledgedAtEpochMs)
-            .apply()
+        val latestEvidence = readArray(KEY_EVIDENCE_HISTORY).let { history ->
+            (0 until history.length()).mapNotNull { index ->
+                runCatching { decodeEvidence(history.getJSONObject(index)) }.getOrNull()
+            }.lastOrNull()?.takeIf { it.candidateId == candidateId }
+        }
+        preferences.edit().apply {
+            putString(KEY_ACKNOWLEDGED_CANDIDATE, candidateId)
+            putLong(KEY_ACKNOWLEDGEMENT_AT, acknowledgedAtEpochMs)
+            if (latestEvidence != null) {
+                putString(KEY_ACK_NETWORK, latestEvidence.networkFingerprint)
+                putString(KEY_ACK_TRANSPORT, latestEvidence.transport.name)
+                putString(KEY_ACK_PROFILE, latestEvidence.measurementProfile)
+                putString(KEY_ACK_TARGET, latestEvidence.targetFingerprint)
+            } else {
+                remove(KEY_ACK_NETWORK)
+                remove(KEY_ACK_TRANSPORT)
+                remove(KEY_ACK_PROFILE)
+                remove(KEY_ACK_TARGET)
+            }
+        }.apply()
     }
 
     @Synchronized
@@ -183,8 +203,14 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         val latestCandidateId = latestEvidence?.candidateId
         val acknowledgedCandidate = preferences.getString(KEY_ACKNOWLEDGED_CANDIDATE, null)
         val acknowledgementAt = preferences.getLong(KEY_ACKNOWLEDGEMENT_AT, 0L)
+        val acknowledgementMatchesLatestContext = latestEvidence != null &&
+            preferences.getString(KEY_ACK_NETWORK, null) == latestEvidence.networkFingerprint &&
+            preferences.getString(KEY_ACK_TRANSPORT, null) == latestEvidence.transport.name &&
+            preferences.getString(KEY_ACK_PROFILE, null) == latestEvidence.measurementProfile &&
+            preferences.getString(KEY_ACK_TARGET, null) == latestEvidence.targetFingerprint
         val recentAcknowledgement = acknowledgementAt.takeIf {
-            acknowledgedCandidate == latestCandidateId && it > 0L
+            acknowledgedCandidate == latestCandidateId &&
+                acknowledgementMatchesLatestContext && it > 0L
         }
         return AdaptivePathSelectionPolicy.evaluate(
             currentPathId = currentPathId,
