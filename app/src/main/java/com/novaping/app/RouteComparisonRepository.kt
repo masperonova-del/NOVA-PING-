@@ -163,14 +163,24 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         // one recommendation. Filtering the whole history by candidate ID would
         // let old evidence for candidate A survive an intervening candidate B
         // and be reused if the user later labels a different configuration A.
-        val latestCandidateId = decodedEvidence.lastOrNull()?.candidateId
-        val evidence = if (latestCandidateId == null) {
+        val latestEvidence = decodedEvidence.lastOrNull()
+        val evidence = if (latestEvidence == null) {
             emptyList()
         } else {
+            // A change of measurement context starts a new evidence sequence too.
+            // Old results from another Wi-Fi/cellular network or probe profile must
+            // neither inflate confidence nor permanently block a fresh sequence.
             decodedEvidence.asReversed()
-                .takeWhile { it.candidateId == latestCandidateId }
+                .takeWhile {
+                    it.candidateId == latestEvidence.candidateId &&
+                        it.networkFingerprint == latestEvidence.networkFingerprint &&
+                        it.transport == latestEvidence.transport &&
+                        it.measurementProfile == latestEvidence.measurementProfile &&
+                        it.targetFingerprint == latestEvidence.targetFingerprint
+                }
                 .asReversed()
         }
+        val latestCandidateId = latestEvidence?.candidateId
         val acknowledgedCandidate = preferences.getString(KEY_ACKNOWLEDGED_CANDIDATE, null)
         val acknowledgementAt = preferences.getLong(KEY_ACKNOWLEDGEMENT_AT, 0L)
         val recentAcknowledgement = acknowledgementAt.takeIf {
