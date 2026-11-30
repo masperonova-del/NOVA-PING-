@@ -123,4 +123,39 @@ class GameEndpointObservationSessionTest {
         assertEquals(0, session.observationCount())
         assertTrue(session.candidates().isEmpty())
     }
+    
+    @Test
+    fun recordsSessionIdentityLifecycleAndBufferEvictions() {
+        val session = GameEndpointObservationSession(
+            gameId = "codm",
+            gameAppPackage = "com.activision.callofduty.shooter",
+            endpointObservationOptInGranted = true,
+            sessionId = "session-123",
+            maxObservations = 2,
+            startedAtEpochMs = 1_000L
+        )
+
+        assertTrue(session.record(metadata("1.1.1.1"), 1_100L))
+        assertTrue(session.record(metadata("8.8.8.8"), 1_200L))
+        assertTrue(session.record(metadata("9.9.9.9"), 1_300L))
+
+        val active = session.summary()
+        assertEquals("session-123", active.sessionId)
+        assertEquals(1_000L, active.startedAtEpochMs)
+        assertEquals(null, active.endedAtEpochMs)
+        assertEquals(3L, active.totalRecordedObservations)
+        assertEquals(2, active.retainedObservations)
+        assertEquals(1L, active.evictedObservations)
+
+        val finished = session.finish("vpn_stopped", 1_500L)
+        assertEquals(1_500L, finished.endedAtEpochMs)
+        assertEquals("vpn_stopped", finished.endReason)
+        assertFalse(session.record(metadata("4.2.2.2"), 1_600L))
+
+        val repeatedFinish = session.finish("different_reason", 1_700L)
+        assertEquals(1_500L, repeatedFinish.endedAtEpochMs)
+        assertEquals("vpn_stopped", repeatedFinish.endReason)
+        assertEquals(3L, repeatedFinish.totalRecordedObservations)
+    }
+
 }
