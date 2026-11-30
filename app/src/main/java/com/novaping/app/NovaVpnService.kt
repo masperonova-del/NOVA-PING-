@@ -800,7 +800,34 @@ internal class NovaVpnService : VpnService() {
         val invalidPrecondition = socket.isClosed || socket.isConnected
         if (!requiresProtection) {
             // Per-app allowlisting keeps NOVA PING's upstream sockets outside the TUN.
-            // When requested, explicitly bind those sockets to the selected cellular network.
+            // When requested, explicitly bind those sockets to the selected upstream network.
+            val bound = bindToPreferredTransport(socket)
+            VpnDiagnostics.tracker.recordSocketProtection(
+                purpose = purpose,
+                outcome = if (bound) "bypassed_per_app_allowlist" else "preferred_network_bind_failed",
+                invalidPrecondition = invalidPrecondition
+            )
+            return !invalidPrecondition && bound
+        }
+        val protected = evaluateSocketProtection(
+            purpose = purpose,
+            invalidPrecondition = invalidPrecondition,
+            socketClosed = socket.isClosed,
+            socketConnected = socket.isConnected,
+            socketBound = socket.isBound
+        ) {
+            protect(socket)
+        }
+        return protected && bindToPreferredTransport(socket)
+    }
+
+    private fun protectSocket(
+        socket: DatagramSocket,
+        purpose: String,
+        requiresProtection: Boolean
+    ): Boolean {
+        val invalidPrecondition = socket.isClosed || socket.isConnected
+        if (!requiresProtection) {
             val bound = bindToPreferredTransport(socket)
             VpnDiagnostics.tracker.recordSocketProtection(
                 purpose = purpose,
@@ -818,34 +845,7 @@ internal class NovaVpnService : VpnService() {
         ) {
             protect(socket)
         }
-        return protected && bindToPreferredMobileNetwork(socket)
-    }
-
-    private fun protectSocket(
-        socket: DatagramSocket,
-        purpose: String,
-        requiresProtection: Boolean
-    ): Boolean {
-        val invalidPrecondition = socket.isClosed || socket.isConnected
-        if (!requiresProtection) {
-            val bound = bindToPreferredMobileNetwork(socket)
-            VpnDiagnostics.tracker.recordSocketProtection(
-                purpose = purpose,
-                outcome = if (bound) "bypassed_per_app_allowlist" else "mobile_network_bind_failed",
-                invalidPrecondition = invalidPrecondition
-            )
-            return !invalidPrecondition && bound
-        }
-        val protected = evaluateSocketProtection(
-            purpose = purpose,
-            invalidPrecondition = invalidPrecondition,
-            socketClosed = socket.isClosed,
-            socketConnected = socket.isConnected,
-            socketBound = socket.isBound
-        ) {
-            protect(socket)
-        }
-        return protected && bindToPreferredMobileNetwork(socket)
+        return protected && bindToPreferredTransport(socket)
     }
 
     private fun evaluateSocketProtection(
@@ -931,7 +931,16 @@ internal class NovaVpnService : VpnService() {
         preferredWifiNetwork = null
         preferredWifiSsid = null
         wifiTransportPreferenceEnabled = false
-        publishWifiTransportStatus("stopped")
+        val wifiTransportStatus = getSharedPreferences(
+            VPN_PREFERENCES, Context.MODE_PRIVATE
+        ).getString(KEY_WIFI_TRANSPORT_STATUS, null)
+        if (wifiTransportStatus !in setOf(
+                "wifi_lost", "wifi_capability_lost", "bind_failed",
+                "monitor_failed", "unavailable", "selection_failed", "start_failed"
+            )
+        ) {
+            publishWifiTransportStatus("stopped")
+        }
         val transportStatus = getSharedPreferences(
             VPN_PREFERENCES, Context.MODE_PRIVATE
         ).getString(KEY_MOBILE_TRANSPORT_STATUS, null)
@@ -979,7 +988,6 @@ internal class NovaVpnService : VpnService() {
         preferredWifiSsid = null
         wifiTransportPreferenceEnabled = false
         publishMobileTransportStatus("stopped")
-        publishWifiTransportStatus("stopped")
         runCatching { setUnderlyingNetworks(null) }
         super.onDestroy()
     }
