@@ -230,12 +230,12 @@ class RouteComparisonRepositoryTest {
         startedAt: Long = 1_000L,
         completedAt: Long = 2_000L
     ): RouteComparisonBatch {
-        fun phase(value: Long) = PhaseStatistics(value, value + 2L, 1L, 3, 3)
+        fun phase(value: Long) = PhaseStatistics(value, value + 2L, 1L, 5, 5)
         val aggregate = RouteAggregate(
             host = "cloudflare.com",
-            sampleCount = 3,
-            completeSamples = 3,
-            httpSuccessfulSamples = 3,
+            sampleCount = MeasurementPlan.ROUTE_SAMPLES_PER_TARGET,
+            completeSamples = MeasurementPlan.ROUTE_SAMPLES_PER_TARGET,
+            httpSuccessfulSamples = MeasurementPlan.ROUTE_SAMPLES_PER_TARGET,
             dns = phase(score),
             tcp = phase(score + 1L),
             tcpAttemptTotal = phase(score + 2L),
