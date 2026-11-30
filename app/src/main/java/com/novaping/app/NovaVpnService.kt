@@ -293,7 +293,7 @@ internal class NovaVpnService : VpnService() {
                 ?: run {
                     publishWifiTransportStatus("unavailable")
                     throw IllegalStateException(
-                        "Le Wi-Fi préféré '$selectedWifiSsid' n'est pas connecté avec Internet validé. Connecte-toi à ce Wi-Fi dans Android avant de démarrer le tunnel."
+                        "Le Wi-Fi préféré '$selectedWifiSsid' n'est pas connecté avec Internet validé ou son SSID est masqué. Vérifie l'autorisation de localisation Wi-Fi et connecte-toi à ce réseau avant de démarrer le tunnel."
                     )
                 }
         } else null
@@ -546,6 +546,10 @@ internal class NovaVpnService : VpnService() {
         connectivity: ConnectivityManager,
         selectedSsid: String
     ): Network? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return null
+
         fun normalize(value: String?): String? =
             value?.removeSurrounding("\"")?.takeIf {
                 it.isNotBlank() && it != "<unknown ssid>"
