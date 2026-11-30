@@ -1374,6 +1374,7 @@ class MainActivity : Activity() {
         routeResults.removeAllViews()
         routeResults.addView(label("5 essais indépendants par destination — analyse DNS, TCP, TLS et HTTP…", 13f, mutedColor, false, Gravity.START))
         val sessionStartedAtEpochMs = System.currentTimeMillis()
+        val comparisonGuard = comparisonSnapshot?.let { RouteExperimentGuard(it) }
         executor.execute {
             val samplesByTarget = targets.associateWith { mutableListOf<RouteProbeOutcome>() }
             var interrupted: String? = null
@@ -1392,11 +1393,23 @@ class MainActivity : Activity() {
                         }
                         networkIssue = sessionStartNetwork.issueComparedTo(currentNetworkObservation())
                         if (networkIssue != null) break@routeLoop
+                        if (comparisonGuard != null &&
+                            !comparisonGuard.validate(currentComparisonNetworkSnapshot())
+                        ) {
+                            interrupted = comparisonGuard.abortReason()
+                            break@routeLoop
+                        }
 
                         samplesByTarget.getValue(target).add(RouteProbe.measure(target.endpoint))
 
                         networkIssue = sessionStartNetwork.issueComparedTo(currentNetworkObservation())
                         if (networkIssue != null) break@routeLoop
+                        if (comparisonGuard != null &&
+                            !comparisonGuard.validate(currentComparisonNetworkSnapshot())
+                        ) {
+                            interrupted = comparisonGuard.abortReason()
+                            break@routeLoop
+                        }
                         if (targetIndex < cycleOrder.lastIndex) Thread.sleep(200)
                     }
                 }
