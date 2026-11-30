@@ -35,7 +35,7 @@ object AdaptivePathSelectionPolicy {
         currentPathId: String,
         evidence: List<PathExperimentEvidence>,
         nowMillis: Long,
-        lastPathChangeAtEpochMs: Long? = null,
+        lastAcknowledgementAtEpochMs: Long? = null,
         cooldownMillis: Long = 5L * 60L * 1000L
     ): PathSelectionDecision {
         require(nowMillis > 0L)
@@ -83,12 +83,12 @@ object AdaptivePathSelectionPolicy {
                 "Preuves favorables insuffisantes : $qualifying/$REQUIRED_INDEPENDENT_EXPERIMENTS expériences indépendantes. Conserve le chemin actuel.")
         }
 
-        if (lastPathChangeAtEpochMs != null &&
-            lastPathChangeAtEpochMs > 0L &&
-            nowMillis - lastPathChangeAtEpochMs < cooldownMillis
+        if (lastAcknowledgementAtEpochMs != null &&
+            lastAcknowledgementAtEpochMs > 0L &&
+            nowMillis - lastAcknowledgementAtEpochMs < cooldownMillis
         ) {
             return decision(PathSelectionAction.HOLD_CURRENT_PATH, candidateId, qualifying,
-                "La période anti-oscillation est active. Attends la fin du délai avant toute nouvelle décision.")
+                "Cette recommandation vient d'être confirmée. La période anti-répétition est active ; conserve le réseau actuel pendant ce délai.")
         }
 
         return decision(PathSelectionAction.REQUEST_USER_APPROVAL, candidateId, qualifying,
