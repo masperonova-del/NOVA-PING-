@@ -1789,7 +1789,40 @@ class MainActivity : Activity() {
             routeComparisonRepository.reset()
             refreshRouteComparisonStatus()
         }
-        showMeasurementDialog("Comparaison DIRECT / CANDIDATE", details)
+        if (selection.action == PathSelectionAction.REQUEST_USER_APPROVAL &&
+            !selection.candidateId.isNullOrBlank()
+        ) {
+            showAdaptiveRecommendationDialog(details, selection.candidateId)
+        } else {
+            showMeasurementDialog("Comparaison DIRECT / CANDIDATE", details)
+        }
+    }
+
+    private fun showAdaptiveRecommendationDialog(content: String, candidateId: String) {
+        val text = TextView(this).apply {
+            this.text = content
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setTextIsSelectable(true)
+        }
+        val scroll = ScrollView(this).apply {
+            addView(text)
+            setBackgroundColor(backgroundColor)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Recommandation adaptative")
+            .setView(scroll)
+            .setNegativeButton("FERMER", null)
+            .setPositiveButton("CONFIRMER LA RECOMMANDATION") { _, _ ->
+                routeComparisonRepository.recordRecommendationAcknowledgement(candidateId)
+                Toast.makeText(
+                    this,
+                    "Confirmation enregistrée. Aucun changement de réseau ou de routage n'a été effectué.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            .show()
     }
 
     private fun confirmResetRouteComparison() {
