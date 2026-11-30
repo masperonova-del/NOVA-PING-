@@ -181,7 +181,7 @@ internal class NovaVpnService : VpnService() {
                     preferredWifiNetwork = null
                     preferredWifiSsid = null
                     wifiTransportPreferenceEnabled = false
-                    publishWifiTransportStatus("start_failed")
+                    publishWifiTransportStatus(if (wifiTransportPreferenceEnabled) "start_failed" else "disabled")
                     runCatching { setUnderlyingNetworks(null) }
                     bridge?.close()
                     bridge = null
