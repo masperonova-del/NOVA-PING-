@@ -45,7 +45,7 @@ private const val ACTION_STABILITY_HISTORY_UPDATED = "com.novaping.app.action.ST
 
 private data class ProbeTarget(val name: String, val endpoint: String)
 private data class InstalledLaunchableApp(val label: String, val packageName: String)
-private data class ComparisonNetworkSnapshot(
+data class ComparisonNetworkSnapshot(
     val transport: NetworkTransport,
     val fingerprint: String,
     val vpnActive: Boolean
@@ -1417,6 +1417,13 @@ class MainActivity : Activity() {
                 interrupted = error.message ?: "Erreur inconnue pendant l'analyse"
             }
 
+            if (comparisonGuard != null && interrupted == null && networkIssue == null) {
+                if (!comparisonGuard.validate(currentComparisonNetworkSnapshot())) {
+                    interrupted = comparisonGuard.abortReason()
+                } else {
+                    comparisonGuard.complete()
+                }
+            }
             val sessionEndedAtEpochMs = System.currentTimeMillis()
             val sessionEndNetwork = currentNetworkObservation()
             if (networkIssue == null) {
