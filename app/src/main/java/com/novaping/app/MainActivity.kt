@@ -2104,6 +2104,25 @@ class MainActivity : Activity() {
                 failure = error.message ?: "Erreur inconnue pendant le diagnostic"
             }
 
+            var ncsiOutcome: NcsiProbeOutcome? = null
+            if (failure == null && networkIssue == null) {
+                val beforeNcsi = currentNetworkObservation()
+                networkIssue = sessionStartNetwork.issueComparedTo(beforeNcsi)
+                if (networkIssue == null) {
+                    runOnUiThread {
+                        status.text = "Vérification Microsoft NCSI — HTTP…"
+                        resultsContainer.removeAllViews()
+                        resultsContainer.addView(label(
+                            "Contrôle de connectivité Microsoft séparé des mesures HTTPS…",
+                            13f, mutedColor, false, Gravity.START
+                        ))
+                    }
+                    ncsiOutcome = MicrosoftNcsiProbe.measureOnce()
+                    val afterNcsi = currentNetworkObservation()
+                    networkIssue = sessionStartNetwork.issueComparedTo(afterNcsi)
+                }
+            }
+
             val sessionEndedAtEpochMs = System.currentTimeMillis()
             val sessionEndNetwork = currentNetworkObservation()
             if (networkIssue == null) {
@@ -2221,6 +2240,38 @@ class MainActivity : Activity() {
                     })
                     resultsContainer.addView(targetCard)
                 }
+
+                val ncsiCard = card()
+                ncsiCard.addView(label(
+                    "Microsoft NCSI — HTTP",
+                    14f, Color.WHITE, true, Gravity.START
+                ))
+                val ncsiDetail = when {
+                    ncsiOutcome == null ->
+                        "Contrôle non exécuté : diagnostic interrompu ou réseau modifié avant la vérification."
+                    ncsiOutcome.assessment?.successful == true ->
+                        "Résultat : contrôle Microsoft réussi\nHTTP : ${ncsiOutcome.httpStatus}\nTemps de réponse observé : ${ncsiOutcome.elapsedMs} ms\nContenu attendu confirmé."
+                    ncsiOutcome.assessment != null ->
+                        "Résultat : contrôle Microsoft échoué\nHTTP : ${ncsiOutcome.httpStatus}\nTemps de réponse observé : ${ncsiOutcome.elapsedMs} ms\nCause : ${ncsiOutcome.assessment.failure?.label ?: "Réponse non valide"}."
+                    else ->
+                        "Résultat : contrôle Microsoft impossible\nTransport : ${ncsiOutcome.transportFailure?.label ?: "Cause indéterminée"}."
+                }
+                ncsiCard.addView(label(
+                    ncsiDetail,
+                    12f,
+                    if (ncsiOutcome?.assessment?.successful == true) Color.rgb(100, 210, 150) else mutedColor,
+                    false,
+                    Gravity.START
+                ).apply {
+                    setPadding(dp(10), dp(10), dp(10), dp(10))
+                    setLineSpacing(dp(3).toFloat(), 1f)
+                    background = resultDetailBackground()
+                })
+                ncsiCard.addView(label(
+                    "Vérification HTTP NCSI uniquement : ce résultat n'est ni un ping de serveur CODM ni une mesure HTTPS, et n'entre pas dans le classement.",
+                    11f, mutedColor, false, Gravity.START
+                ).apply { setPadding(0, dp(8), 0, 0) })
+                resultsContainer.addView(ncsiCard)
 
                 if (failure == null) {
                     resultsContainer.addView(label(
