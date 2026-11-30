@@ -1531,11 +1531,33 @@ class MainActivity : Activity() {
                     routeResults.addView(detail)
                 }
 
+                val recentNetworkEvents = runCatching {
+                    val stored = JSONArray(
+                        getSharedPreferences("nova_ping_history", MODE_PRIVATE)
+                            .getString("stability_events", "[]")
+                    )
+                    buildList {
+                        for (index in 0 until stored.length()) {
+                            val item = stored.optJSONObject(index) ?: continue
+                            val type = runCatching {
+                                NetworkStabilityEventType.valueOf(item.optString("type"))
+                            }.getOrNull() ?: continue
+                            add(NetworkStabilityEvent(
+                                type = type,
+                                timestampMillis = item.optLong("timestamp", -1L),
+                                details = item.optString("details")
+                            ))
+                        }
+                    }
+                }.getOrDefault(emptyList())
+
                 val boostAssessment = if (networkIssue == null) {
                     NovaBoostEngine.assess(
                         context = context,
                         aggregates = aggregates,
-                        gameProfile = GameCatalog.findByDisplayName(gameSpinner.selectedItem?.toString() ?: "Autre jeu")
+                        gameProfile = GameCatalog.findByDisplayName(gameSpinner.selectedItem?.toString() ?: "Autre jeu"),
+                        recentNetworkEvents = recentNetworkEvents,
+                        nowMillis = System.currentTimeMillis()
                     )
                 } else null
 
