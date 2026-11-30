@@ -186,11 +186,7 @@ class MainActivity : Activity() {
         }
         if (::endpointObservationRefreshButton.isInitialized) {
             endpointObservationRefreshButton.isEnabled =
-                state == "ready" && endpointObservationOptInCheckBox.isChecked
-            if (state in setOf("stopped", "error", "replaced", "other_vpn")) {
-                endpointObservationResults.text =
-                    "Aucune observation conservée. Le tunnel est arrêté."
-            }
+                state != "starting" && endpointObservationOptInCheckBox.isChecked
         }
     }
 
