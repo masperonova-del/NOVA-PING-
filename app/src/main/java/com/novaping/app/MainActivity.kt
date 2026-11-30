@@ -3055,9 +3055,13 @@ class MainActivity : Activity() {
             }
 
             if (candidates.length() == 0) {
+                val sessionEnded = session?.optLong("ended_at_ms", 0L)?.let { it > 0L } == true
                 add(
-                    if (enabled) "Aucun endpoint public admissible dans l'échantillon conservé."
-                    else "Aucune liste d'endpoints conservée pour cette session terminée."
+                    when {
+                        sessionEnded -> "Session terminée : les adresses et agrégats d'endpoints n'ont pas été conservés. Seul le résumé de session reste disponible."
+                        enabled -> "Aucun endpoint public admissible dans l'échantillon conservé."
+                        else -> "Aucune liste d'endpoints conservée pour cette session terminée."
+                    }
                 )
             } else {
                 add("CANDIDATS OBSERVÉS — RÔLE SERVEUR NON CONFIRMÉ")
