@@ -70,6 +70,15 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
     ) {
         require(candidateId.isNotBlank())
         val id = experimentId()
+        val allBatches = batches(RouteComparisonPath.DIRECT) + batches(RouteComparisonPath.CANDIDATE)
+        require(allBatches.isNotEmpty()) { "Aucun lot de comparaison disponible." }
+        val reference = allBatches.first()
+        require(allBatches.all {
+            it.networkFingerprint == reference.networkFingerprint &&
+                it.transport == reference.transport &&
+                it.measurementProfile == reference.measurementProfile &&
+                it.targetFingerprint == reference.targetFingerprint
+        }) { "Les lots ne partagent pas le même contexte de mesure." }
         val history = readArray(KEY_EVIDENCE_HISTORY)
         if ((0 until history.length()).any { history.optJSONObject(it)?.optString("experimentId") == id }) {
             return
@@ -81,6 +90,10 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
             put("verdict", result.verdict.name)
             put("validPairs", result.validPairs)
             put("summary", result.summary)
+            put("networkFingerprint", reference.networkFingerprint)
+            put("transport", reference.transport.name)
+            put("measurementProfile", reference.measurementProfile)
+            put("targetFingerprint", reference.targetFingerprint)
         })
         val trimmed = JSONArray()
         val start = (history.length() - MAX_EVIDENCE_HISTORY).coerceAtLeast(0)
@@ -127,7 +140,11 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
                         validPairs = item.getInt("validPairs"),
                         summary = item.optString("summary"),
                         limitations = listOf("Historique local de comparaisons HTTPS.")
-                    )
+                    ),
+                    networkFingerprint = item.getString("networkFingerprint"),
+                    transport = NetworkTransport.valueOf(item.getString("transport")),
+                    measurementProfile = item.getString("measurementProfile"),
+                    targetFingerprint = item.getString("targetFingerprint")
                 )
             }.getOrNull()
         }
