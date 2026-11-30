@@ -2991,7 +2991,7 @@ class MainActivity : Activity() {
 
     private fun requestEndpointObservations() {
         if (!::endpointObservationOptInCheckBox.isInitialized ||
-            !endpointObservationOptInCheckBox.isChecked || !vpnTunnelStartRequested
+            !endpointObservationOptInCheckBox.isChecked
         ) return
         endpointObservationRefreshButton.isEnabled = false
         endpointObservationResults.text = "Récupération des observations en mémoire…"
@@ -3009,48 +3009,84 @@ class MainActivity : Activity() {
 
     private fun renderEndpointObservations(intent: Intent) {
         val enabled = intent.getBooleanExtra(NovaVpnService.EXTRA_ENDPOINTS_ENABLED, false)
-        if (!enabled) {
+        val sessionJson = intent.getStringExtra(NovaVpnService.EXTRA_ENDPOINT_SESSION_JSON)
+        val session = sessionJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (!enabled && session == null) {
             endpointObservationResults.text =
-                "Observation désactivée pour cette session. Elle doit être autorisée avant le démarrage du tunnel."
+                "Observation désactivée. Active l'autorisation dédiée avant de démarrer le tunnel."
             endpointObservationRefreshButton.isEnabled = false
             return
         }
+
         val raw = intent.getStringExtra(NovaVpnService.EXTRA_ENDPOINTS_JSON).orEmpty()
-        val candidates = runCatching { JSONArray(raw) }.getOrNull()
-        if (candidates == null || candidates.length() == 0) {
-            endpointObservationResults.text =
-                "Aucun endpoint public admissible observé pour le moment."
-            endpointObservationRefreshButton.isEnabled = true
-            return
-        }
+        val candidates = runCatching { JSONArray(raw) }.getOrNull() ?: JSONArray()
         val displayLimit = 20
+        val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
         val lines = buildList {
-            add("CANDIDATS OBSERVÉS — RÔLE SERVEUR NON CONFIRMÉ")
-            add("")
-            for (index in 0 until minOf(candidates.length(), displayLimit)) {
-                val item = candidates.optJSONObject(index) ?: continue
-                val address = item.optString("address")
-                val port = item.optInt("port")
-                val transport = item.optString("transport")
-                val observations = item.optInt("observations")
-                val outbound = item.optInt("outbound_packets")
-                val inbound = item.optInt("inbound_packets")
-                val totalBytes = item.optLong("total_observed_bytes")
-                val averageBytes = item.optDouble("average_packet_bytes")
-                val minBytes = item.optInt("min_packet_bytes")
-                val maxBytes = item.optInt("max_packet_bytes")
-                val endpoint = if (address.contains(':')) "[$address]:$port" else "$address:$port"
-                add("$endpoint • $transport")
-                add("Paquets : $observations (sortants $outbound / entrants $inbound)")
-                add("Volume IP observé : " + totalBytes + " octets • taille moyenne : " + averageBytes + " octets")
-                add("Taille des paquets : min. $minBytes / max. $maxBytes octets")
-            }
-            if (candidates.length() > displayLimit) {
+            if (session != null) {
+                val sessionId = session.optString("session_id", "inconnu")
+                val startedAt = session.optLong("started_at_ms", 0L)
+                val endedAt = session.optLong("ended_at_ms", 0L)
+                val endReason = session.optString("end_reason", "")
+                val totalRecorded = session.optLong("total_recorded_observations", 0L)
+                val retained = session.optInt("retained_observations", 0)
+                val evicted = session.optLong("evicted_observations", 0L)
+                add("SESSION D'OBSERVATION")
+                add("ID : $sessionId")
+                if (startedAt > 0L) add("Début : ${dateFormat.format(Date(startedAt))}")
+                if (endedAt > 0L) {
+                    add("Fin : ${dateFormat.format(Date(endedAt))}")
+                    val reasonLabel = when (endReason) {
+                        "vpn_stopped" -> "arrêt normal du VPN"
+                        "vpn_replaced" -> "remplacé par un autre VPN"
+                        "vpn_error", "start_failed" -> "arrêt sur erreur"
+                        "service_destroyed" -> "service détruit"
+                        "service_interrupted_or_restarted" -> "interruption ou redémarrage du service"
+                        else -> endReason.ifBlank { "fin non précisée" }
+                    }
+                    add("Fin de session : $reasonLabel")
+                } else {
+                    add("État : session active au dernier relevé")
+                }
+                add("Métadonnées acceptées : $totalRecorded")
+                add("Échantillons conservés : $retained • évincés de la mémoire : $evicted")
+                add("Les compteurs par endpoint utilisent uniquement les échantillons conservés.")
                 add("")
-                add("${candidates.length() - displayLimit} autre(s) candidat(s) non affiché(s).")
             }
-            add("")
-            add("Ces observations ne prouvent pas qu'une adresse héberge un serveur de match CODM.")
+
+            if (candidates.length() == 0) {
+                add(
+                    if (enabled) "Aucun endpoint public admissible dans l'échantillon conservé."
+                    else "Aucune liste d'endpoints conservée pour cette session terminée."
+                )
+            } else {
+                add("CANDIDATS OBSERVÉS — RÔLE SERVEUR NON CONFIRMÉ")
+                add("")
+                for (index in 0 until minOf(candidates.length(), displayLimit)) {
+                    val item = candidates.optJSONObject(index) ?: continue
+                    val address = item.optString("address")
+                    val port = item.optInt("port")
+                    val transport = item.optString("transport")
+                    val observations = item.optInt("observations")
+                    val outbound = item.optInt("outbound_packets")
+                    val inbound = item.optInt("inbound_packets")
+                    val totalBytes = item.optLong("total_observed_bytes")
+                    val averageBytes = item.optDouble("average_packet_bytes")
+                    val minBytes = item.optInt("min_packet_bytes")
+                    val maxBytes = item.optInt("max_packet_bytes")
+                    val endpoint = if (address.contains(':')) "[$address]:$port" else "$address:$port"
+                    add("$endpoint • $transport")
+                    add("Paquets : $observations (sortants $outbound / entrants $inbound)")
+                    add("Volume IP observé : " + totalBytes + " octets • taille moyenne : " + averageBytes + " octets")
+                    add("Taille des paquets : min. $minBytes / max. $maxBytes octets")
+                }
+                if (candidates.length() > displayLimit) {
+                    add("")
+                    add("${candidates.length() - displayLimit} autre(s) candidat(s) non affiché(s).")
+                }
+                add("")
+                add("Ces observations ne prouvent pas qu'une adresse héberge un serveur de match CODM.")
+            }
         }
         endpointObservationResults.text = lines.joinToString("\n")
         endpointObservationRefreshButton.isEnabled = true
