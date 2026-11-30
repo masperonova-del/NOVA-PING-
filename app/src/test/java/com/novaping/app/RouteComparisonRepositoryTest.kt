@@ -170,6 +170,32 @@ class RouteComparisonRepositoryTest {
     }
 
     @Test
+    fun evidenceBeforeAnInterveningCandidateCannotBeReused() {
+        val preferences = InMemorySharedPreferences()
+        repeat(2) {
+            val repository = RouteComparisonRepository(preferences)
+            val experimentId = repository.experimentId()
+            recordCompleteExperiment(repository, experimentId, "relay-A", candidateScore = 5L)
+            repository.reset()
+        }
+
+        val otherCandidateRepository = RouteComparisonRepository(preferences)
+        val otherCandidateExperiment = otherCandidateRepository.experimentId()
+        recordCompleteExperiment(otherCandidateRepository, otherCandidateExperiment, "relay-B", candidateScore = 5L)
+        otherCandidateRepository.reset()
+
+        val latestRepository = RouteComparisonRepository(preferences)
+        val latestExperiment = latestRepository.experimentId()
+        recordCompleteExperiment(latestRepository, latestExperiment, "relay-A", candidateScore = 5L)
+
+        val decision = RouteComparisonRepository(preferences)
+            .pathSelectionDecision("DIRECT", 20_000L)
+        assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, decision.action)
+        assertEquals("relay-A", decision.candidateId)
+        assertEquals(1, decision.qualifyingExperiments)
+    }
+
+    @Test
     fun malformedAndLegacyEvidenceDoNotHideValidHistory() {
         val preferences = InMemorySharedPreferences()
         val repository = RouteComparisonRepository(preferences)
