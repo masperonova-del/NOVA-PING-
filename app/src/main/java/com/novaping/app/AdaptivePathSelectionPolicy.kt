@@ -16,7 +16,11 @@ data class PathExperimentEvidence(
     val experimentId: String,
     val candidateId: String,
     val completedAtEpochMs: Long,
-    val result: RouteComparisonResult
+    val result: RouteComparisonResult,
+    val networkFingerprint: String,
+    val transport: NetworkTransport,
+    val measurementProfile: String,
+    val targetFingerprint: String
 )
 
 data class PathSelectionDecision(
@@ -45,7 +49,10 @@ object AdaptivePathSelectionPolicy {
             it.experimentId.isNotBlank() &&
                 it.candidateId.isNotBlank() &&
                 it.completedAtEpochMs in 1L..nowMillis &&
-                nowMillis - it.completedAtEpochMs <= MAX_EVIDENCE_AGE_MS
+                nowMillis - it.completedAtEpochMs <= MAX_EVIDENCE_AGE_MS &&
+                it.networkFingerprint.isNotBlank() &&
+                it.measurementProfile.isNotBlank() &&
+                it.targetFingerprint.isNotBlank()
         }.sortedByDescending { it.completedAtEpochMs }
 
         if (valid.isEmpty()) {
@@ -60,6 +67,17 @@ object AdaptivePathSelectionPolicy {
         }
 
         val candidateId = candidateIds.single()
+        val newest = valid.first()
+        val sameMeasurementContext = valid.all {
+            it.networkFingerprint == newest.networkFingerprint &&
+                it.transport == newest.transport &&
+                it.measurementProfile == newest.measurementProfile &&
+                it.targetFingerprint == newest.targetFingerprint
+        }
+        if (!sameMeasurementContext) {
+            return decision(PathSelectionAction.COLLECT_MORE_EVIDENCE, candidateId, 0,
+                "Les expériences proviennent de réseaux physiques, transports, profils ou destinations différents. Elles ne peuvent pas être cumulées ; recommence une série homogène.")
+        }
         if (candidateId == currentPathId) {
             return decision(PathSelectionAction.KEEP_ALREADY_SELECTED_PATH, candidateId, 0,
                 "Le candidat est déjà le chemin sélectionné ; aucun changement n'est nécessaire.")
