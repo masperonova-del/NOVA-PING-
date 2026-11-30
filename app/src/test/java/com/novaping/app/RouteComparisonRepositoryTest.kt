@@ -196,6 +196,29 @@ class RouteComparisonRepositoryTest {
     }
 
     @Test
+    fun evidenceFromAnOlderMeasurementContextCannotBlockTheCurrentSequence() {
+        val preferences = InMemorySharedPreferences()
+        val firstRepository = RouteComparisonRepository(preferences)
+        val firstExperiment = firstRepository.experimentId()
+        recordCompleteExperiment(firstRepository, firstExperiment, "relay-A", candidateScore = 5L)
+        firstRepository.reset()
+
+        val history = JSONArray(preferences.getString("route_comparison_evidence_history", "[]"))
+        history.getJSONObject(0).put("networkFingerprint", "wifi-old")
+        preferences.edit().putString("route_comparison_evidence_history", history.toString()).apply()
+
+        val latestRepository = RouteComparisonRepository(preferences)
+        val latestExperiment = latestRepository.experimentId()
+        recordCompleteExperiment(latestRepository, latestExperiment, "relay-A", candidateScore = 5L)
+
+        val decision = RouteComparisonRepository(preferences)
+            .pathSelectionDecision("DIRECT", 20_000L)
+        assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, decision.action)
+        assertEquals("relay-A", decision.candidateId)
+        assertEquals(1, decision.qualifyingExperiments)
+    }
+
+    @Test
     fun malformedAndLegacyEvidenceDoNotHideValidHistory() {
         val preferences = InMemorySharedPreferences()
         val repository = RouteComparisonRepository(preferences)
