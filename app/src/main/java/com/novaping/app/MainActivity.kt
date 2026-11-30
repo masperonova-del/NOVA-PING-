@@ -3022,6 +3022,7 @@ class MainActivity : Activity() {
             if (session != null) {
                 val sessionId = session.optString("session_id", "inconnu")
                 val startedAt = session.optLong("started_at_ms", 0L)
+                val snapshotAt = session.optLong("snapshot_at_ms", 0L)
                 val endedAt = session.optLong("ended_at_ms", 0L)
                 val endReason = session.optString("end_reason", "")
                 val totalRecorded = session.optLong("total_recorded_observations", 0L)
@@ -3030,6 +3031,7 @@ class MainActivity : Activity() {
                 add("SESSION D'OBSERVATION")
                 add("ID : $sessionId")
                 if (startedAt > 0L) add("Début : ${dateFormat.format(Date(startedAt))}")
+                if (snapshotAt > 0L) add("Dernier relevé : ${dateFormat.format(Date(snapshotAt))}")
                 if (endedAt > 0L) {
                     add("Fin : ${dateFormat.format(Date(endedAt))}")
                     val reasonLabel = when (endReason) {
@@ -3044,8 +3046,8 @@ class MainActivity : Activity() {
                 } else {
                     add("État : session active au dernier relevé")
                 }
-                add("Métadonnées acceptées : $totalRecorded")
-                add("Échantillons conservés : $retained • évincés de la mémoire : $evicted")
+                add("Métadonnées acceptées au dernier relevé : $totalRecorded")
+                add("Échantillons conservés au dernier relevé : $retained • évincés de la mémoire : $evicted")
                 add("Les compteurs par endpoint utilisent uniquement les échantillons conservés.")
                 add("")
             }
