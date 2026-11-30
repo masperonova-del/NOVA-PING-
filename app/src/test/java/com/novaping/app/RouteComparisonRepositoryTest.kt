@@ -101,6 +101,34 @@ class RouteComparisonRepositoryTest {
     }
 
     @Test
+    fun acknowledgementFromAnOlderMeasurementContextDoesNotSuppressApproval() {
+        val preferences = InMemorySharedPreferences()
+        repeat(3) {
+            val repository = RouteComparisonRepository(preferences)
+            val experimentId = repository.experimentId()
+            recordCompleteExperiment(repository, experimentId, "relay-A", candidateScore = 5L)
+            repository.reset()
+        }
+
+        RouteComparisonRepository(preferences).recordRecommendationAcknowledgement(
+            candidateId = "relay-A",
+            acknowledgedAtEpochMs = 19_000L
+        )
+
+        val history = JSONArray(preferences.getString("route_comparison_evidence_history", "[]"))
+        for (index in 0 until history.length()) {
+            history.getJSONObject(index).put("networkFingerprint", "wifi-new-context")
+        }
+        preferences.edit().putString("route_comparison_evidence_history", history.toString()).apply()
+
+        val decision = RouteComparisonRepository(preferences)
+            .pathSelectionDecision(currentPathId = "DIRECT", nowMillis = 20_000L)
+
+        assertEquals(PathSelectionAction.REQUEST_USER_APPROVAL, decision.action)
+        assertEquals(3, decision.qualifyingExperiments)
+    }
+
+    @Test
     fun threeIndependentExperimentsSurviveResetAndEnableApprovalRequest() {
         val preferences = InMemorySharedPreferences()
         repeat(3) {
