@@ -1,5 +1,6 @@
 package com.novaping.app
 
+import java.io.StringReader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -40,6 +41,7 @@ class MicrosoftNcsiValidatorTest {
         assertFalse(result.successful)
         assertEquals(NcsiHttpFailure.CONTENT_MISMATCH, result.failure)
     }
+
     @Test
     fun rejectsUnexpectedLeadingOrTrailingSpaces() {
         val result = MicrosoftNcsiValidator.assess(200, " Microsoft Connect Test ")
@@ -47,4 +49,14 @@ class MicrosoftNcsiValidatorTest {
         assertEquals(NcsiHttpFailure.CONTENT_MISMATCH, result.failure)
     }
 
+    @Test
+    fun boundsOversizedResponseBodyBeforeValidation() {
+        val oversizedBody = "Microsoft Connect Test\r\n" + "x".repeat(10_000)
+        val boundedBody = NcsiResponseBodyReader.read(StringReader(oversizedBody))
+
+        assertEquals("\u0000", boundedBody)
+        val result = MicrosoftNcsiValidator.assess(200, boundedBody)
+        assertFalse(result.successful)
+        assertEquals(NcsiHttpFailure.CONTENT_MISMATCH, result.failure)
+    }
 }

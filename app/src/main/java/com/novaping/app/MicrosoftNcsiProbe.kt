@@ -2,6 +2,7 @@ package com.novaping.app
 
 import android.os.SystemClock
 import java.io.IOException
+import java.io.Reader
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -21,6 +22,36 @@ data class NcsiProbeOutcome(
     val assessment: NcsiHttpAssessment? = null,
     val transportFailure: NcsiTransportFailure? = null
 )
+
+/**
+ * Reads only enough response text to validate the expected NCSI body.
+ * One extra character is read to detect an oversized or unexpected response.
+ */
+internal object NcsiResponseBodyReader {
+    private const val MAX_ALLOWED_TRAILING_LINE_ENDING_CHARS = 2
+
+    fun read(reader: Reader): String {
+        val maximumAcceptedLength =
+            MicrosoftNcsiValidator.EXPECTED_BODY.length + MAX_ALLOWED_TRAILING_LINE_ENDING_CHARS
+        val maximumReadLength = maximumAcceptedLength + 1
+        val result = StringBuilder(maximumReadLength)
+        val buffer = CharArray(32)
+
+        while (result.length < maximumReadLength) {
+            val count = reader.read(
+                buffer,
+                0,
+                minOf(buffer.size, maximumReadLength - result.length)
+            )
+            if (count < 0) break
+            result.append(buffer, 0, count)
+        }
+
+        // A sentinel guarantees that the validator rejects any response
+        // longer than the expected body plus one CRLF/LF/CR line ending.
+        return if (result.length > maximumAcceptedLength) "\u0000" else result.toString()
+    }
+}
 
 /**
  * Microsoft NCSI is an HTTP protocol check, not an HTTPS latency checkpoint.
@@ -44,8 +75,11 @@ object MicrosoftNcsiProbe {
             }
             val started = SystemClock.elapsedRealtime()
             val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val body = if (status == 200) {
+                connection.inputStream.reader(Charsets.UTF_8).use(NcsiResponseBodyReader::read)
+            } else {
+                ""
+            }
             val elapsed = SystemClock.elapsedRealtime() - started
             NcsiProbeOutcome(
                 elapsedMs = elapsed,
