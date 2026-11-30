@@ -92,7 +92,7 @@ object AdaptivePathSelectionPolicy {
         }
 
         return decision(PathSelectionAction.REQUEST_USER_APPROVAL, candidateId, qualifying,
-            "Trois expériences indépendantes sont favorables sur les points de contrôle HTTPS. Une validation humaine reste obligatoire ; cela ne prouve pas une amélioration du ping en partie CODM.")
+            "Trois expériences indépendantes sont favorables sur les points de contrôle HTTPS. L'identité du candidat repose toutefois sur le nom de profil et de serveur déclaré par l'utilisateur ; Android ne vérifie pas la destination VPN distante. Confirme que la configuration est strictement identique avant toute approbation. Cela ne prouve pas une amélioration du ping en partie CODM.")
     }
 
     private fun decision(
