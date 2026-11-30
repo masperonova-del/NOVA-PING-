@@ -70,8 +70,25 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
     ) {
         require(candidateId.isNotBlank())
         val id = experimentId()
-        val allBatches = batches(RouteComparisonPath.DIRECT) + batches(RouteComparisonPath.CANDIDATE)
-        require(allBatches.isNotEmpty()) { "Aucun lot de comparaison disponible." }
+        val directBatches = batches(RouteComparisonPath.DIRECT)
+        val candidateBatches = batches(RouteComparisonPath.CANDIDATE)
+        val requiredPairs = MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS
+        require(directBatches.size == requiredPairs && candidateBatches.size == requiredPairs) {
+            "Une expérience complète exige exactement $requiredPairs lots DIRECT et $requiredPairs lots CANDIDATE."
+        }
+        require(directBatches.all { it.label == RouteComparisonPath.DIRECT.name && it.vpnLabel == null }) {
+            "Les lots DIRECT ne correspondent pas au profil attendu."
+        }
+        require(candidateBatches.all {
+            it.label == RouteComparisonPath.CANDIDATE.name && it.vpnLabel == candidateId
+        }) { "Les lots CANDIDATE ne correspondent pas au candidat déclaré." }
+        val allBatches = directBatches + candidateBatches
+        require(allBatches.all { it.experimentId == id }) {
+            "Tous les lots doivent appartenir à la même expérience."
+        }
+        require(allBatches.map { it.batchId }.distinct().size == allBatches.size) {
+            "Chaque lot doit posséder un identifiant unique."
+        }
         val reference = allBatches.first()
         require(allBatches.all {
             it.networkFingerprint == reference.networkFingerprint &&
@@ -79,6 +96,13 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
                 it.measurementProfile == reference.measurementProfile &&
                 it.targetFingerprint == reference.targetFingerprint
         }) { "Les lots ne partagent pas le même contexte de mesure." }
+        val independentlyComputed = RouteComparisonEngine.compare(directBatches, candidateBatches)
+        require(
+            independentlyComputed.verdict == result.verdict &&
+                independentlyComputed.validPairs == result.validPairs &&
+                result.validPairs >= requiredPairs &&
+                result.verdict != RouteComparisonVerdict.INSUFFICIENT
+        ) { "Le verdict fourni ne correspond pas à la comparaison recalculée depuis les lots archivés." }
         val history = readArray(KEY_EVIDENCE_HISTORY)
         if ((0 until history.length()).any { history.optJSONObject(it)?.optString("experimentId") == id }) {
             return
