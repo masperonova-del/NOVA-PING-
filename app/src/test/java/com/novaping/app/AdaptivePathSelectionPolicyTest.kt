@@ -66,14 +66,14 @@ class AdaptivePathSelectionPolicyTest {
         assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, result.action)
     }
 
-    @Test fun cooldownPreventsRapidPathOscillation() {
+    @Test fun recentAcknowledgementPreventsRepeatedRecommendation() {
         val result = AdaptivePathSelectionPolicy.evaluate(
             "direct",
             listOf(evidence("e1", completed = 700_000L),
                 evidence("e2", completed = 800_000L),
                 evidence("e3", completed = 900_000L)),
             nowMillis = 1_000_000L,
-            lastPathChangeAtEpochMs = 950_000L,
+            lastAcknowledgementAtEpochMs = 950_000L,
             cooldownMillis = 60_000L
         )
         assertEquals(PathSelectionAction.HOLD_CURRENT_PATH, result.action)
