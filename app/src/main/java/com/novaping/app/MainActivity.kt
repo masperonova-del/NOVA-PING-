@@ -1558,6 +1558,14 @@ class MainActivity : Activity() {
                         11f, accentColor, true, Gravity.START
                     ).apply { setPadding(0, dp(2), 0, dp(6)) })
                     boostCard.addView(label(
+                        "DÉCISION ADAPTATIVE : ${boostAssessment.adaptiveDecision.title}",
+                        13f, Color.WHITE, true, Gravity.START
+                    ).apply { setPadding(0, dp(8), 0, dp(3)) })
+                    boostCard.addView(label(
+                        "${boostAssessment.adaptiveDecision.explanation}\\nTransitions récentes : ${boostAssessment.adaptiveDecision.recentTransitionCount}\\nConfiance : ${boostAssessment.adaptiveDecision.confidence}",
+                        11f, mutedColor, false, Gravity.START
+                    ).apply { setPadding(0, dp(2), 0, dp(6)) })
+                    boostCard.addView(label(
                         "Jeu : ${boostAssessment.gameProfile.displayName}\nRoutage automatique : non disponible\nVPN démarré : non",
                         11f, accentColor, false, Gravity.START
                     ).apply { setPadding(0, dp(4), 0, dp(4)) })
