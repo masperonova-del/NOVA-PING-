@@ -89,6 +89,12 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         require(allBatches.map { it.batchId }.distinct().size == allBatches.size) {
             "Chaque lot doit posséder un identifiant unique."
         }
+        require(completedAtEpochMs > 0L) {
+            "La date de fin de l'expérience doit être positive."
+        }
+        require(completedAtEpochMs >= allBatches.maxOf { it.completedAtEpochMs }) {
+            "Une expérience ne peut pas être archivée avant la fin de tous ses lots."
+        }
         val reference = allBatches.first()
         require(allBatches.all {
             it.networkFingerprint == reference.networkFingerprint &&
