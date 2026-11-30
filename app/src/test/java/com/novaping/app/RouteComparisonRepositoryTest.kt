@@ -3,6 +3,8 @@ package com.novaping.app
 import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.json.JSONArray
+import org.json.JSONObject
 
 class RouteComparisonRepositoryTest {
     @Test
@@ -95,6 +97,59 @@ class RouteComparisonRepositoryTest {
 
         assertEquals(PathSelectionAction.HOLD_CURRENT_PATH, restoredDecision.action)
         assertEquals(3, restoredDecision.qualifyingExperiments)
+    }
+
+    @Test
+    fun malformedAndLegacyEvidenceDoNotHideValidHistory() {
+        val preferences = InMemorySharedPreferences()
+        val repository = RouteComparisonRepository(preferences)
+        val experimentId = repository.experimentId()
+        repository.save(RouteComparisonPath.DIRECT, sampleBatch(experimentId))
+        repository.recordCompletedComparison(
+            RouteComparisonResult(RouteComparisonVerdict.PROMISING, 3, "valid", emptyList()),
+            candidateId = "relay-valid",
+            completedAtEpochMs = 10_000L
+        )
+
+        val history = JSONArray(preferences.getString("route_comparison_evidence_history", "[]"))
+        history.put(JSONObject().apply {
+            put("experimentId", "legacy")
+            put("candidateId", "relay-legacy")
+            put("completedAtEpochMs", 10_500L)
+            put("verdict", "PROMISING")
+            put("validPairs", 3)
+        })
+        history.put(JSONObject().apply {
+            put("experimentId", "bad-enum")
+            put("candidateId", "relay-invalid")
+            put("completedAtEpochMs", 10_750L)
+            put("verdict", "NOT_A_VERDICT")
+            put("validPairs", 3)
+            put("networkFingerprint", "wifi")
+            put("transport", "NOT_A_TRANSPORT")
+            put("measurementProfile", "HTTPS_CONTROL_V1")
+            put("targetFingerprint", "targets")
+        })
+        preferences.edit().putString("route_comparison_evidence_history", history.toString()).apply()
+
+        val decision = RouteComparisonRepository(preferences)
+            .pathSelectionDecision("DIRECT", 11_000L)
+
+        assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, decision.action)
+        assertEquals("relay-valid", decision.candidateId)
+        assertEquals(1, decision.qualifyingExperiments)
+    }
+
+    @Test
+    fun corruptEvidenceJsonDoesNotCrashRepositoryRestore() {
+        val preferences = InMemorySharedPreferences()
+        preferences.edit().putString("route_comparison_evidence_history", "{broken-json").apply()
+
+        val decision = RouteComparisonRepository(preferences)
+            .pathSelectionDecision("DIRECT", 11_000L)
+
+        assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, decision.action)
+        assertEquals(0, decision.qualifyingExperiments)
     }
 
     private fun sampleBatch(experimentId: String, batchId: String = "batch-1"): RouteComparisonBatch {
