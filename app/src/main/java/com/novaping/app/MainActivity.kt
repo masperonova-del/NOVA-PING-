@@ -1926,7 +1926,7 @@ class MainActivity : Activity() {
                 "Réseau préféré : $ssid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nPréférence enregistrée, mais désactivée."
         } + networkObservation
         wifiLockStatus.setTextColor(
-            if (preferredWifiIsUsable) Color.rgb(100, 210, 150)
+            if (tunnelSocketsBoundToWifi) Color.rgb(100, 210, 150)
             else if (enabled) Color.rgb(255, 185, 90)
             else accentColor
         )
