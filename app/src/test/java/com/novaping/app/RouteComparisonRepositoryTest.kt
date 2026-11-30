@@ -179,7 +179,7 @@ class RouteComparisonRepositoryTest {
         preferences.edit().putString("route_comparison_evidence_history", history.toString()).apply()
 
         val decision = RouteComparisonRepository(preferences)
-            .pathSelectionDecision("DIRECT", 11_000L)
+            .pathSelectionDecision("DIRECT", 20_000L)
         assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, decision.action)
         assertEquals("relay-valid", decision.candidateId)
         assertEquals(1, decision.qualifyingExperiments)
@@ -219,7 +219,7 @@ class RouteComparisonRepositoryTest {
             repository.batches(RouteComparisonPath.DIRECT),
             repository.batches(RouteComparisonPath.CANDIDATE)
         ).also {
-            repository.recordCompletedComparison(it, candidateId, completedAtEpochMs = 9_000L)
+            repository.recordCompletedComparison(it, candidateId, completedAtEpochMs = 13_000L)
         }
     }
 
