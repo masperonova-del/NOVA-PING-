@@ -100,6 +100,106 @@ class RouteComparisonRepositoryTest {
     }
 
     @Test
+    fun threeIndependentExperimentsSurviveResetAndEnableApprovalRequest() {
+        val preferences = InMemorySharedPreferences()
+
+        repeat(3) { index ->
+            val repository = RouteComparisonRepository(preferences)
+            val experimentId = repository.experimentId()
+            repository.save(
+                RouteComparisonPath.DIRECT,
+                sampleBatch(experimentId, batchId = "direct-$index")
+            )
+            repository.save(
+                RouteComparisonPath.CANDIDATE,
+                sampleBatch(experimentId, batchId = "candidate-$index").copy(
+                    label = "CANDIDATE",
+                    vpnLabel = "relay-A"
+                )
+            )
+            repository.recordCompletedComparison(
+                RouteComparisonResult(
+                    RouteComparisonVerdict.PROMISING,
+                    3,
+                    "HTTPS controls improved",
+                    listOf("HTTPS controls are not CODM match servers")
+                ),
+                candidateId = "relay-A",
+                completedAtEpochMs = 10_000L + index * 1_000L
+            )
+            repository.reset()
+        }
+
+        val decision = RouteComparisonRepository(preferences)
+            .pathSelectionDecision(currentPathId = "DIRECT", nowMillis = 14_000L)
+
+        assertEquals(PathSelectionAction.REQUEST_USER_APPROVAL, decision.action)
+        assertEquals("relay-A", decision.candidateId)
+        assertEquals(3, decision.qualifyingExperiments)
+    }
+
+    @Test
+    fun anyRecordedRegressionBlocksApprovalAcrossIndependentExperiments() {
+        val preferences = InMemorySharedPreferences()
+
+        repeat(3) { index ->
+            val repository = RouteComparisonRepository(preferences)
+            val experimentId = repository.experimentId()
+            repository.save(
+                RouteComparisonPath.DIRECT,
+                sampleBatch(experimentId, batchId = "direct-$index")
+            )
+            repository.recordCompletedComparison(
+                RouteComparisonResult(
+                    if (index == 1) RouteComparisonVerdict.REGRESSION
+                    else RouteComparisonVerdict.PROMISING,
+                    3,
+                    "experiment-$index",
+                    emptyList()
+                ),
+                candidateId = "relay-A",
+                completedAtEpochMs = 20_000L + index * 1_000L
+            )
+            repository.reset()
+        }
+
+        val decision = RouteComparisonRepository(preferences)
+            .pathSelectionDecision(currentPathId = "DIRECT", nowMillis = 24_000L)
+
+        assertEquals(PathSelectionAction.REJECT_CANDIDATE, decision.action)
+    }
+
+    @Test
+    fun refusesToArchiveAnExperimentWithMismatchedNetworkContexts() {
+        val preferences = InMemorySharedPreferences()
+        val repository = RouteComparisonRepository(preferences)
+        val experimentId = repository.experimentId()
+        repository.save(
+            RouteComparisonPath.DIRECT,
+            sampleBatch(experimentId, batchId = "direct")
+        )
+        repository.save(
+            RouteComparisonPath.CANDIDATE,
+            sampleBatch(experimentId, batchId = "candidate").copy(
+                label = "CANDIDATE",
+                vpnLabel = "relay-A",
+                networkFingerprint = "different-physical-network"
+            )
+        )
+
+        try {
+            repository.recordCompletedComparison(
+                RouteComparisonResult(RouteComparisonVerdict.PROMISING, 3, "test", emptyList()),
+                candidateId = "relay-A",
+                completedAtEpochMs = 30_000L
+            )
+            throw AssertionError("Expected mismatched contexts to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: evidence from different physical networks must not be combined.
+        }
+    }
+
+    @Test
     fun malformedAndLegacyEvidenceDoNotHideValidHistory() {
         val preferences = InMemorySharedPreferences()
         val repository = RouteComparisonRepository(preferences)
