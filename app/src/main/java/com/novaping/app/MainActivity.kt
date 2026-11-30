@@ -1731,15 +1731,33 @@ class MainActivity : Activity() {
     }
 
     private fun compareRouteComparison() {
-        val result = RouteComparisonEngine.compare(
-            routeComparisonRepository.batches(RouteComparisonPath.DIRECT),
-            routeComparisonRepository.batches(RouteComparisonPath.CANDIDATE)
-        )
+        val directBatches = routeComparisonRepository.batches(RouteComparisonPath.DIRECT)
+        val candidateBatches = routeComparisonRepository.batches(RouteComparisonPath.CANDIDATE)
+        val result = RouteComparisonEngine.compare(directBatches, candidateBatches)
+        val candidateId = candidateBatches.firstOrNull()?.vpnLabel
+        if (result.validPairs >= MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS &&
+            !candidateId.isNullOrBlank()
+        ) {
+            routeComparisonRepository.recordCompletedComparison(result, candidateId)
+        }
+        val selection = routeComparisonRepository.pathSelectionDecision(currentPathId = "DIRECT")
+        val selectionLabel = when (selection.action) {
+            PathSelectionAction.REQUEST_USER_APPROVAL -> "APPROBATION UTILISATEUR REQUISE"
+            PathSelectionAction.REJECT_CANDIDATE -> "CANDIDAT REJETÉ"
+            PathSelectionAction.HOLD_CURRENT_PATH -> "CONSERVER LE CHEMIN ACTUEL"
+            PathSelectionAction.KEEP_ALREADY_SELECTED_PATH -> "CHEMIN DÉJÀ SÉLECTIONNÉ"
+            PathSelectionAction.COLLECT_MORE_EVIDENCE -> "COLLECTER DAVANTAGE DE PREUVES"
+        }
         val details = buildString {
             append(result.summary)
             append("\n\nPaires valides : ${result.validPairs}/${MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS}")
             append("\nVerdict : ${result.verdict}")
             result.limitations.forEach { append("\n• ").append(it) }
+            append("\n\nSÉLECTION ADAPTATIVE — ${selectionLabel}")
+            append("\nCandidat : ${selection.candidateId ?: "aucun"}")
+            append("\nExpériences favorables indépendantes : ${selection.qualifyingExperiments}/${selection.requiredExperiments}")
+            append("\n${selection.explanation}")
+            append("\n\nAucun changement de routage n'est appliqué. Les résultats concernent uniquement les points de contrôle HTTPS, pas le ping CODM.")
         }
         showMeasurementDialog("Comparaison DIRECT / CANDIDATE", details)
     }
