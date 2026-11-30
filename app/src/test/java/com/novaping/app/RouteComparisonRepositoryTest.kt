@@ -194,6 +194,8 @@ class RouteComparisonRepositoryTest {
         override fun getBoolean(key: String?, defValue: Boolean): Boolean = values[key] as? Boolean ?: defValue
         override fun contains(key: String?): Boolean = values.containsKey(key)
         override fun edit(): SharedPreferences.Editor = Editor()
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
 
         private inner class Editor : SharedPreferences.Editor {
             private val updates = mutableMapOf<String, Any?>()
