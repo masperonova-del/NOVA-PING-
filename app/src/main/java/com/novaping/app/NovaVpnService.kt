@@ -42,6 +42,7 @@ internal class NovaVpnService : VpnService() {
         const val EXTRA_ENDPOINT_OBSERVATION_OPT_IN = "endpoint_observation_opt_in"
         const val EXTRA_ENDPOINTS_JSON = "endpoint_observations_json"
         const val EXTRA_ENDPOINTS_ENABLED = "endpoint_observations_enabled"
+        const val EXTRA_ENDPOINT_SESSION_JSON = "endpoint_observation_session_json"
         internal const val VPN_PREFERENCES = "nova_ping_vpn"
         internal const val KEY_MOBILE_TRANSPORT_STATUS = "mobile_transport_status"
         private const val CHANNEL_ID = "nova_ping_vpn"
@@ -49,6 +50,8 @@ internal class NovaVpnService : VpnService() {
         private const val KEY_SELECTED_GAME_PACKAGE = "selected_game_package"
         private const val KEY_LAST_TUNNEL_STATE = "last_tunnel_state"
         private const val KEY_LAST_TUNNEL_ERROR = "last_tunnel_error"
+        private const val KEY_LAST_ENDPOINT_SESSION_JSON = "last_endpoint_observation_session_json"
+        private const val KEY_ACTIVE_ENDPOINT_SESSION_JSON = "active_endpoint_observation_session_json"
         private const val TUN_IPV4 = "198.18.0.1"
         private const val TUN_IPV6 = "fc00::1"
         private const val HEV_READINESS_TIMEOUT_MS = 15_000L
@@ -166,8 +169,7 @@ internal class NovaVpnService : VpnService() {
                     tunnelEstablished = false
                     engineStarted = false
                     engineThread = null
-                    endpointObservationSession?.clear()
-                    endpointObservationSession = null
+                    finishEndpointObservationSession("start_failed")
                     endpointObservationOptInForStart = false
                     stopping.set(false)
                     publishState("error", terminalError)
@@ -194,6 +196,7 @@ internal class NovaVpnService : VpnService() {
             ?: throw IllegalStateException("Aucun jeu installé n'est sélectionné")
         // Android VPN consent authorizes the tunnel only. Endpoint observation
         // requires the separate in-app opt-in passed with ACTION_START.
+        recoverInterruptedEndpointObservationSession()
         endpointObservationSession?.clear()
         endpointObservationSession = if (endpointObservationOptInForStart) {
             GameEndpointObservationSession(
@@ -203,6 +206,13 @@ internal class NovaVpnService : VpnService() {
             )
         } else {
             null
+        }
+        endpointObservationSession?.let { session ->
+            val sessionJson = endpointObservationSessionJson(session.summary())
+            getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE).edit()
+                .putString(KEY_ACTIVE_ENDPOINT_SESSION_JSON, sessionJson)
+                .remove(KEY_LAST_ENDPOINT_SESSION_JSON)
+                .commit()
         }
         // In per-app mode, only the selected game is routed into TUN. NOVA PING's
         // own process is outside the VPN unless its package is explicitly allowed.
@@ -705,8 +715,12 @@ internal class NovaVpnService : VpnService() {
     private fun finishTunnel() {
         if (engineThread?.isAlive == true && engineStarted) return
         stopHevReadinessMonitor()
-        endpointObservationSession?.clear()
-        endpointObservationSession = null
+        val observationEndReason = when {
+            terminalState == "replaced" -> "vpn_replaced"
+            terminalError != null -> "vpn_error"
+            else -> "vpn_stopped"
+        }
+        finishEndpointObservationSession(observationEndReason)
         endpointObservationOptInForStart = false
         bridge?.close()
         bridge = null
@@ -756,8 +770,7 @@ internal class NovaVpnService : VpnService() {
 
     override fun onDestroy() {
         stopTunnel()
-        endpointObservationSession?.clear()
-        endpointObservationSession = null
+        finishEndpointObservationSession("service_destroyed")
         unregisterPreferredMobileNetworkMonitor()
         preferredMobileNetwork = null
         mobileTransportPreferenceEnabled = false
@@ -768,9 +781,59 @@ internal class NovaVpnService : VpnService() {
 
     override fun onBind(intent: Intent?) = super.onBind(intent)
 
-    /** Returns a one-time, in-memory snapshot only after the session opt-in was granted. */
-    private fun publishEndpointObservations() {
-        val session = endpointObservationSession
+    /** Builds a compact session marker; endpoint addresses are never persisted. */
+    private fun endpointObservationSessionJson(
+        summary: GameEndpointObservationSessionSummary
+    ): String = JSONObject().apply {
+        put("session_id", summary.sessionId)
+        put("started_at_ms", summary.startedAtEpochMs)
+        put("snapshot_at_ms", System.currentTimeMillis())
+        put("ended_at_ms", summary.endedAtEpochMs ?: JSONObject.NULL)
+        put("end_reason", summary.endReason ?: JSONObject.NULL)
+        put("total_recorded_observations", summary.totalRecordedObservations)
+        put("retained_observations", summary.retainedObservations)
+        put("evicted_observations", summary.evictedObservations)
+    }.toString()
+
+    /**
+     * A persisted active marker with no live in-memory session means the service
+     * disappeared or was recreated. Mark it as interrupted instead of merging it
+     * into a later VPN run.
+     */
+    private fun recoverInterruptedEndpointObservationSession() {
+        val preferences = getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE)
+        val activeJson = preferences.getString(KEY_ACTIVE_ENDPOINT_SESSION_JSON, null) ?: return
+        val recovered = runCatching { JSONObject(activeJson) }.getOrNull() ?: return
+        if (recovered.optLong("ended_at_ms", 0L) > 0L) {
+            preferences.edit().remove(KEY_ACTIVE_ENDPOINT_SESSION_JSON).commit()
+            return
+        }
+        recovered.put("ended_at_ms", System.currentTimeMillis())
+        recovered.put("end_reason", "service_interrupted_or_restarted")
+        preferences.edit()
+            .putString(KEY_LAST_ENDPOINT_SESSION_JSON, recovered.toString())
+            .remove(KEY_ACTIVE_ENDPOINT_SESSION_JSON)
+            .commit()
+    }
+
+    private fun finishEndpointObservationSession(reason: String) {
+        val session = endpointObservationSession ?: return
+        val summary = session.finish(reason)
+        val sessionJson = endpointObservationSessionJson(summary)
+        getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putString(KEY_LAST_ENDPOINT_SESSION_JSON, sessionJson)
+            .remove(KEY_ACTIVE_ENDPOINT_SESSION_JSON)
+            .commit()
+        publishEndpointObservations(session, sessionJson)
+        session.clear()
+        endpointObservationSession = null
+    }
+
+    /** Returns a snapshot of the current session or its last lifecycle marker. */
+    private fun publishEndpointObservations(
+        session: GameEndpointObservationSession? = endpointObservationSession,
+        sessionJsonOverride: String? = null
+    ) {
         val payload = JSONArray()
         session?.candidates()?.forEach { candidate ->
             payload.put(JSONObject().apply {
@@ -788,9 +851,20 @@ internal class NovaVpnService : VpnService() {
                 put("last_observed_at_ms", candidate.lastObservedAtEpochMs)
             })
         }
+        val preferences = getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE)
+        val sessionJson = sessionJsonOverride
+            ?: session?.let { endpointObservationSessionJson(it.summary()) }
+            ?: run {
+                recoverInterruptedEndpointObservationSession()
+                preferences.getString(KEY_LAST_ENDPOINT_SESSION_JSON, null)
+            }
+        if (session != null && sessionJson != null && session.summary().endedAtEpochMs == null) {
+            preferences.edit().putString(KEY_ACTIVE_ENDPOINT_SESSION_JSON, sessionJson).commit()
+        }
         sendBroadcast(Intent(ACTION_ENDPOINTS).setPackage(packageName).apply {
-            putExtra(EXTRA_ENDPOINTS_ENABLED, session != null)
+            putExtra(EXTRA_ENDPOINTS_ENABLED, session != null || sessionJson != null)
             putExtra(EXTRA_ENDPOINTS_JSON, payload.toString())
+            if (sessionJson != null) putExtra(EXTRA_ENDPOINT_SESSION_JSON, sessionJson)
         })
     }
 

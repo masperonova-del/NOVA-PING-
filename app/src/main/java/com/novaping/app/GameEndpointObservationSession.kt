@@ -6,29 +6,47 @@ import java.util.UUID
  * Bounded, in-memory metadata observations for one selected-app VPN session.
  * Only packet headers are represented; payloads and application contents are excluded.
  */
+internal data class GameEndpointObservationSessionSummary(
+    val sessionId: String,
+    val startedAtEpochMs: Long,
+    val endedAtEpochMs: Long?,
+    val endReason: String?,
+    val totalRecordedObservations: Long,
+    val retainedObservations: Int,
+    val evictedObservations: Long
+)
+
 internal class GameEndpointObservationSession(
     private val gameId: String,
     private val gameAppPackage: String,
     private val endpointObservationOptInGranted: Boolean,
-    private val sessionId: String = UUID.randomUUID().toString(),
-    private val maxObservations: Int = DEFAULT_MAX_OBSERVATIONS
+    val sessionId: String = UUID.randomUUID().toString(),
+    private val maxObservations: Int = DEFAULT_MAX_OBSERVATIONS,
+    val startedAtEpochMs: Long = System.currentTimeMillis()
 ) {
     companion object {
         const val DEFAULT_MAX_OBSERVATIONS = 512
     }
 
     private val observations = ArrayDeque<GameEndpointObservation>()
+    private var totalRecordedObservations = 0L
+    private var evictedObservations = 0L
+    private var endedAtEpochMs: Long? = null
+    private var endReason: String? = null
 
     init {
         require(gameId.isNotBlank())
         require(gameAppPackage.isNotBlank())
         require(sessionId.isNotBlank())
         require(maxObservations in 1..DEFAULT_MAX_OBSERVATIONS)
+        require(startedAtEpochMs > 0L)
     }
 
     @Synchronized
     fun record(metadata: HevPacketMetadata, observedAtEpochMs: Long): Boolean {
-        if (!endpointObservationOptInGranted || observedAtEpochMs <= 0L) return false
+        if (endedAtEpochMs != null || !endpointObservationOptInGranted || observedAtEpochMs <= 0L) {
+            return false
+        }
         val transport = when (metadata.transport) {
             6 -> GameEndpointTransport.TCP
             17 -> GameEndpointTransport.UDP
@@ -54,8 +72,12 @@ internal class GameEndpointObservationSession(
         if (!GameEndpointObservationRegistry.isAdmissible(observation, gameAppPackage)) {
             return false
         }
-        if (observations.size == maxObservations) observations.removeFirst()
+        if (observations.size == maxObservations) {
+            observations.removeFirst()
+            evictedObservations += 1
+        }
         observations.addLast(observation)
+        totalRecordedObservations += 1
         return true
     }
 
@@ -67,6 +89,32 @@ internal class GameEndpointObservationSession(
 
     @Synchronized
     fun observationCount(): Int = observations.size
+
+    @Synchronized
+    fun summary(): GameEndpointObservationSessionSummary =
+        GameEndpointObservationSessionSummary(
+            sessionId = sessionId,
+            startedAtEpochMs = startedAtEpochMs,
+            endedAtEpochMs = endedAtEpochMs,
+            endReason = endReason,
+            totalRecordedObservations = totalRecordedObservations,
+            retainedObservations = observations.size,
+            evictedObservations = evictedObservations
+        )
+
+    /** Marks the session ended once; subsequent calls preserve the original end marker. */
+    @Synchronized
+    fun finish(
+        reason: String,
+        atEpochMs: Long = System.currentTimeMillis()
+    ): GameEndpointObservationSessionSummary {
+        require(reason.isNotBlank())
+        if (endedAtEpochMs == null) {
+            endedAtEpochMs = atEpochMs.coerceAtLeast(startedAtEpochMs)
+            endReason = reason
+        }
+        return summary()
+    }
 
     /** Drops all endpoint metadata held by this session from memory. */
     @Synchronized

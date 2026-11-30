@@ -91,3 +91,35 @@ application payload sizes, throughput guarantees, round-trip latency, packet los
 or proof that an endpoint is a match server. The bounded session remains in memory
 only, is limited to the selected game package, and is cleared when the tunnel stops.
 No payload, credentials, or message content is collected.
+
+
+## Endpoint Observation Session Integrity V3
+
+Each opted-in endpoint observation run now has a unique session ID and a start timestamp.
+The in-memory collector tracks the total number of accepted metadata records separately
+from the bounded sample currently retained for endpoint aggregation. When the 512-record
+buffer evicts older observations, the eviction count is exposed so a smaller per-endpoint
+count or byte total is not mistaken for a reset-free cumulative counter.
+
+On a controlled tunnel stop, the session records its end timestamp and a coarse end
+reason. A compact lifecycle marker (session ID, timestamps, accepted/retained/evicted
+counts, and end reason) is stored locally so the app can distinguish a completed run
+from a service interruption discovered on the next request or start. Endpoint addresses,
+ports, packet metadata, and candidate aggregates are not persisted by this lifecycle
+marker; the candidate sample remains in memory and is cleared when the session ends.
+
+If a previously active marker is found without a live in-memory collector, NOVA PING
+marks it `service_interrupted_or_restarted`. This is evidence that the service session
+did not complete through the normal stop path; it does not identify whether Android,
+the user, or another process caused the interruption.
+
+Endpoint candidate statistics are calculated from the retained bounded sample, not
+from all historical packets. The session-level accepted count and buffer-eviction count
+must therefore be read alongside per-endpoint packet counts. These are observation
+integrity metrics, not proof of a match-server role, RTT, loss, or game performance.
+
+The stored lifecycle marker also includes the timestamp of the last published snapshot.
+For an unexpectedly interrupted service, accepted/retained/evicted counters are therefore
+the values from that last snapshot, not a guaranteed final count at the exact instant
+Android terminated the process. A controlled stop publishes a final in-memory summary
+before clearing the candidate sample.
