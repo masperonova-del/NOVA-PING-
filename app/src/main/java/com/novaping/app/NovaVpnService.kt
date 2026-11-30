@@ -803,7 +803,10 @@ internal class NovaVpnService : VpnService() {
         val preferences = getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE)
         val activeJson = preferences.getString(KEY_ACTIVE_ENDPOINT_SESSION_JSON, null) ?: return
         val recovered = runCatching { JSONObject(activeJson) }.getOrNull() ?: return
-        if (recovered.optLong("ended_at_ms", 0L) > 0L) return
+        if (recovered.optLong("ended_at_ms", 0L) > 0L) {
+            preferences.edit().remove(KEY_ACTIVE_ENDPOINT_SESSION_JSON).commit()
+            return
+        }
         recovered.put("ended_at_ms", System.currentTimeMillis())
         recovered.put("end_reason", "service_interrupted_or_restarted")
         preferences.edit()
@@ -854,7 +857,7 @@ internal class NovaVpnService : VpnService() {
                 recoverInterruptedEndpointObservationSession()
                 preferences.getString(KEY_LAST_ENDPOINT_SESSION_JSON, null)
             }
-        if (session != null && sessionJson != null) {
+        if (session != null && sessionJson != null && session.summary().endedAtEpochMs == null) {
             preferences.edit().putString(KEY_ACTIVE_ENDPOINT_SESSION_JSON, sessionJson).commit()
         }
         sendBroadcast(Intent(ACTION_ENDPOINTS).setPackage(packageName).apply {
