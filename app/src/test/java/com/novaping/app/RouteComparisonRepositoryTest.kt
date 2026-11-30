@@ -71,7 +71,7 @@ class RouteComparisonRepositoryTest {
             repository.recordCompletedComparison(
                 result,
                 candidateId = "relay-A",
-                completedAtEpochMs = 12_999L
+                completedAtEpochMs = 11_999L
             )
             throw AssertionError("Expected an experiment completion time earlier than its final batch to be rejected")
         } catch (_: IllegalArgumentException) {
