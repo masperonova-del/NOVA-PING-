@@ -82,8 +82,8 @@ class AdaptivePathSelectionPolicyTest {
     @Test fun rejectsStaleOrFutureEvidence() {
         val result = AdaptivePathSelectionPolicy.evaluate(
             "direct",
-            listOf(evidence("old", completed = 1L), evidence("future", completed = 1_100_000L)),
-            nowMillis = 1_000_000L
+            listOf(evidence("old", completed = 1L), evidence("future", completed = 100_100_000L)),
+            nowMillis = 100_000_000L
         )
         assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, result.action)
         assertEquals(0, result.qualifyingExperiments)
