@@ -122,32 +122,15 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
 
     @Synchronized
     fun pathSelectionDecision(currentPathId: String, nowMillis: Long = System.currentTimeMillis()): PathSelectionDecision {
-        val history = readArray(KEY_EVIDENCE_HISTORY)
-        val latestCandidateId = (history.length() - 1 downTo 0)
-            .firstNotNullOfOrNull { index ->
-                history.optJSONObject(index)?.optString("candidateId")?.takeIf { it.isNotBlank() }
+        // Decode each record independently. A malformed or legacy entry must not
+        // hide otherwise valid evidence that was persisted before it.
+        val decodedEvidence = readArray(KEY_EVIDENCE_HISTORY).let { history ->
+            (0 until history.length()).mapNotNull { index ->
+                runCatching { decodeEvidence(history.getJSONObject(index)) }.getOrNull()
             }
-        val evidence = (0 until history.length()).mapNotNull { index ->
-            runCatching {
-                val item = history.getJSONObject(index)
-                if (item.getString("candidateId") != latestCandidateId) return@runCatching null
-                PathExperimentEvidence(
-                    experimentId = item.getString("experimentId"),
-                    candidateId = item.getString("candidateId"),
-                    completedAtEpochMs = item.getLong("completedAtEpochMs"),
-                    result = RouteComparisonResult(
-                        verdict = RouteComparisonVerdict.valueOf(item.getString("verdict")),
-                        validPairs = item.getInt("validPairs"),
-                        summary = item.optString("summary"),
-                        limitations = listOf("Historique local de comparaisons HTTPS.")
-                    ),
-                    networkFingerprint = item.getString("networkFingerprint"),
-                    transport = NetworkTransport.valueOf(item.getString("transport")),
-                    measurementProfile = item.getString("measurementProfile"),
-                    targetFingerprint = item.getString("targetFingerprint")
-                )
-            }.getOrNull()
         }
+        val latestCandidateId = decodedEvidence.lastOrNull()?.candidateId
+        val evidence = decodedEvidence.filter { it.candidateId == latestCandidateId }
         val acknowledgedCandidate = preferences.getString(KEY_ACKNOWLEDGED_CANDIDATE, null)
         val acknowledgementAt = preferences.getLong(KEY_ACKNOWLEDGEMENT_AT, 0L)
         val recentAcknowledgement = acknowledgementAt.takeIf {
@@ -160,6 +143,23 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
             lastAcknowledgementAtEpochMs = recentAcknowledgement
         )
     }
+
+    private fun decodeEvidence(item: JSONObject): PathExperimentEvidence =
+        PathExperimentEvidence(
+            experimentId = item.getString("experimentId"),
+            candidateId = item.getString("candidateId"),
+            completedAtEpochMs = item.getLong("completedAtEpochMs"),
+            result = RouteComparisonResult(
+                verdict = RouteComparisonVerdict.valueOf(item.getString("verdict")),
+                validPairs = item.getInt("validPairs"),
+                summary = item.optString("summary"),
+                limitations = listOf("Historique local de comparaisons HTTPS.")
+            ),
+            networkFingerprint = item.getString("networkFingerprint"),
+            transport = NetworkTransport.valueOf(item.getString("transport")),
+            measurementProfile = item.getString("measurementProfile"),
+            targetFingerprint = item.getString("targetFingerprint")
+        )
 
     @Synchronized
     fun reset() {
