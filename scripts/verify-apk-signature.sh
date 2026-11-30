@@ -19,17 +19,27 @@ expected_sha256="$(
     sha256sum | awk '{print tolower($1)}'
 )"
 
-apk_output="$("$APKSIGNER" verify --print-certs "$APK")"
+# Keep the complete verifier output available for diagnostics if the SDK
+# changes its wording; never silently treat an unparseable result as valid.
+apk_output="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)"
 actual_sha256="$(
   printf '%s\n' "$apk_output" |
-    awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}' |
-    tr -d ':' | tr '[:upper:]' '[:lower:]'
+    sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([[:xdigit:]:]+).*/\1/ip' |
+    head -n 1 |
+    tr -d ':' |
+    tr '[:upper:]' '[:lower:]'
 )"
 
-if [[ -z "$actual_sha256" || "$actual_sha256" != "$expected_sha256" ]]; then
+if [[ -z "$actual_sha256" ]]; then
+  echo "Could not read the APK signer certificate digest. apksigner output:" >&2
+  printf '%s\n' "$apk_output" >&2
+  exit 1
+fi
+
+if [[ "$actual_sha256" != "$expected_sha256" ]]; then
   echo "APK signing certificate does not match the configured persistent keystore." >&2
   echo "Expected SHA-256: $expected_sha256" >&2
-  echo "APK SHA-256: ${actual_sha256:-not found}" >&2
+  echo "APK SHA-256: $actual_sha256" >&2
   exit 1
 fi
 
