@@ -109,6 +109,30 @@ class AdaptivePathSelectionPolicyTest {
         assertEquals(PathSelectionAction.KEEP_ALREADY_SELECTED_PATH, result.action)
     }
 
+
+    @Test fun refusesToCombineEvidenceFromDifferentPhysicalNetworks() {
+        val result = AdaptivePathSelectionPolicy.evaluate(
+            "direct",
+            listOf(evidence("e1", completed = 700_000L),
+                evidence("e2", completed = 800_000L),
+                evidence("e3", completed = 900_000L).copy(networkFingerprint = "wifi-fingerprint-2")),
+            1_000_000L
+        )
+        assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, result.action)
+        assertEquals(0, result.qualifyingExperiments)
+    }
+
+    @Test fun refusesToCombineEvidenceFromDifferentMeasurementProfiles() {
+        val result = AdaptivePathSelectionPolicy.evaluate(
+            "direct",
+            listOf(evidence("e1", completed = 700_000L),
+                evidence("e2", completed = 800_000L),
+                evidence("e3", completed = 900_000L).copy(measurementProfile = "HTTPS_CONTROL_V2")),
+            1_000_000L
+        )
+        assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, result.action)
+    }
+
     @Test fun refusesToMixDifferentCandidates() {
         val result = AdaptivePathSelectionPolicy.evaluate(
             "direct", listOf(evidence("e1", candidate = "relay-A"),
