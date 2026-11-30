@@ -1461,7 +1461,7 @@ class MainActivity : Activity() {
             }
 
             val recommendations = if (networkIssue == null) {
-                DecisionEngine.recommend(context, aggregates)
+                DecisionEngine.recommend(context, aggregates, samplesByTarget.values.flatMap { it })
             } else {
                 listOf(NetworkRecommendation(
                     "Analyse non classée",

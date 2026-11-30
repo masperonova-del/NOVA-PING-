@@ -12,7 +12,8 @@ data class NetworkRecommendation(
 object DecisionEngine {
     fun recommend(
         context: NetworkContext,
-        aggregates: List<RouteAggregate>
+        aggregates: List<RouteAggregate>,
+        measurementOutcomes: List<RouteProbeOutcome> = emptyList()
     ): List<NetworkRecommendation> {
         val recommendations = mutableListOf<NetworkRecommendation>()
 
@@ -106,6 +107,25 @@ object DecisionEngine {
                     "La médiane jusqu'à la ligne de statut HTTP de ${aggregate.host} atteint au moins 500 ms après TLS.",
                     "Comparer d'autres services : le délai peut venir du serveur distant ou du chemin réseau."
                 )
+            }
+        }
+
+        MeasurementQualityAssessor.assess(measurementOutcomes).forEach { quality ->
+            when (quality.repeatability) {
+                MeasurementRepeatability.VARIABLE -> recommendations += NetworkRecommendation(
+                    "Mesures HTTPS peu répétables",
+                    "${quality.host} présente ${quality.successfulSamples} mesures HTTPS complètes, une médiane de ${quality.medianTotalMs} ms et ${quality.outlierCount} valeur(s) atypique(s) détectée(s) par une règle statistique robuste. La dispersion médiane relative est ${quality.relativeMadPercent?.let { "%.1f".format(java.util.Locale.ROOT, it) + "%" } ?: "indéterminée"}.",
+                    "Répéter la mesure dans les mêmes conditions et comparer plusieurs sessions avant toute décision d'optimisation.",
+                    RecommendationConfidence.LOW
+                )
+                MeasurementRepeatability.MODERATE -> recommendations += NetworkRecommendation(
+                    "Répétabilité à confirmer",
+                    "Les mesures HTTPS complètes de ${quality.host} présentent une dispersion intermédiaire (MAD relative : ${quality.relativeMadPercent?.let { "%.1f".format(java.util.Locale.ROOT, it) + "%" } ?: "indéterminée"}).",
+                    "Confirmer avec plusieurs sessions avant de classer ce point de contrôle.",
+                    RecommendationConfidence.LOW
+                )
+                MeasurementRepeatability.STABLE,
+                MeasurementRepeatability.INSUFFICIENT_DATA -> Unit
             }
         }
 
