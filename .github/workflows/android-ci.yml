@@ -1,9 +1,9 @@
 name: Android CI
 on:
   push:
-    branches: [ "main", "nova-boost-foundation", "fix/session-network-provenance", "feature/nova-ping-1.11-session-compare", "feature/nova-ping-1.12-diagnostic-reliability", "feature/nova-ping-1.13-animated-ui-optimizer-bridge", "feature/nova-ping-1.14-dashboard-experience", "feature/nova-ping-1.15-reliability-engine", "feature/nova-ping-1.16-measurement-integrity", "audit/nova-ping-1.16-certification", "feature/nova-boost-ui-1.17", "feature/nova-ping-1.18-evidence-gating", "feature/nova-ping-1.19-comparison-integrity", "feature/nova-ping-1.20-game-evidence-registry", "feature/nova-ping-1.21-game-discovery", "feature/nova-ping-1.22-public-network-intelligence", "fix/game-evidence-endpoint-validation", "feature/nova-ping-hev-metadata-hooks", "fix/nova-ping-socket-protection-diagnostics", "feature/route-comparison-v1", "feature/wifi-lock-v2-android-api", "feature/mobile-data-lock-v1", "fix/socket-protection-preconditions-v1", "fix/mobile-network-capability-monitor-v2", "fix/hev-engine-unexpected-exit-v1", "fix/hev-start-stop-handshake-v1", "fix/hev-metadata-readiness-ci-v1", "feat/endpoint-observation-ui-v1", "feat/endpoint-intelligence-v2", "feat/endpoint-session-integrity-v3" ]
+    branches: [ "main", "nova-boost-foundation", "fix/session-network-provenance", "feature/nova-ping-1.11-session-compare", "feature/nova-ping-1.12-diagnostic-reliability", "feature/nova-ping-1.13-animated-ui-optimizer-bridge", "feature/nova-ping-1.14-dashboard-experience", "feature/nova-ping-1.15-reliability-engine", "feature/nova-ping-1.16-measurement-integrity", "audit/nova-ping-1.16-certification", "feature/nova-boost-ui-1.17", "feature/nova-ping-1.18-evidence-gating", "feature/nova-ping-1.19-comparison-integrity", "feature/nova-ping-1.20-game-evidence-registry", "feature/nova-ping-1.21-game-discovery", "feature/nova-ping-1.22-public-network-intelligence", "fix/game-evidence-endpoint-validation", "feature/nova-ping-hev-metadata-hooks", "fix/nova-ping-socket-protection-diagnostics", "feature/route-comparison-v1", "feature/wifi-lock-v2-android-api", "feature/mobile-data-lock-v1", "fix/socket-protection-preconditions-v1", "fix/mobile-network-capability-monitor-v2", "fix/hev-engine-unexpected-exit-v1", "fix/hev-start-stop-handshake-v1", "fix/hev-metadata-readiness-ci-v1", "feat/endpoint-observation-ui-v1", "feat/endpoint-intelligence-v2", "feat/endpoint-session-integrity-v3", "feature/measurement-repeatability-v1" ]
   pull_request:
-    branches: [ "main", "fix/game-evidence-endpoint-validation", "fix/hev-engine-unexpected-exit-v1", "fix/hev-start-stop-handshake-v1", "fix/hev-metadata-readiness-ci-v1", "feat/hev-game-endpoint-observation-v1", "fix/explicit-endpoint-observation-optin-v1", "feat/endpoint-observation-ui-v1", "feat/endpoint-intelligence-v2" ]
+    branches: [ "main", "fix/game-evidence-endpoint-validation", "fix/hev-engine-unexpected-exit-v1", "fix/hev-start-stop-handshake-v1", "fix/hev-metadata-readiness-ci-v1", "feat/hev-game-endpoint-observation-v1", "fix/explicit-endpoint-observation-optin-v1", "feat/endpoint-observation-ui-v1", "feat/endpoint-intelligence-v2", "feat/endpoint-session-integrity-v3" ]
   workflow_dispatch:
 jobs:
   build:
@@ -223,13 +223,45 @@ jobs:
           done
       - name: Generate release dependency inventory
         run: gradle :app:dependencies --configuration releaseRuntimeClasspath > dependency-report.txt
-      - name: Upload debug and release APKs
+      # Pull-request builds cannot access repository signing secrets. They remain
+      # test-only and must never publish an installable APK signed by an ephemeral key.
+      - name: Verify persistent debug APK signing certificate
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          NOVA_KEYSTORE_PASSWORD: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
+          NOVA_KEY_ALIAS: ${{ secrets.NOVA_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "${NOVA_KEYSTORE_PATH:-}" || {
+            echo "Persistent signing keystore is unavailable; refusing to publish an APK." >&2
+            exit 1
+          }
+          test -n "${NOVA_KEYSTORE_PASSWORD:-}" || {
+            echo "Signing password is unavailable; refusing to publish an APK." >&2
+            exit 1
+          }
+          test -n "${NOVA_KEY_ALIAS:-}" || {
+            echo "Signing alias is unavailable; refusing to publish an APK." >&2
+            exit 1
+          }
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          bash scripts/verify-apk-signature.sh "$APK" "$NOVA_KEYSTORE_PATH" "$NOVA_KEY_ALIAS" "$APKSIGNER" | tee signing-certificate.txt
+
+      - name: Explain pull-request artifact restriction
+        if: github.event_name == 'pull_request'
+        run: echo "PR build passed, but no APK artifact is published because PR jobs cannot access the persistent signing key."
+
+      - name: Upload installable signed Debug APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: nova-ping-certification-apks
+          name: nova-ping-installable-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/app-release-unsigned.apk
+            signing-certificate.txt
       - name: Upload dependency inventory
         uses: actions/upload-artifact@v4
         with:

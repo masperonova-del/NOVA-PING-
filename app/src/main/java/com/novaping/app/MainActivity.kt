@@ -219,7 +219,7 @@ class MainActivity : Activity() {
     private val targets = listOf(
         ProbeTarget("Google Connectivity", "https://connectivitycheck.gstatic.com/generate_204"),
         ProbeTarget("Cloudflare Connectivity", "https://cp.cloudflare.com/generate_204"),
-        ProbeTarget("Microsoft Connectivity", "https://www.msftconnecttest.com/connecttest.txt")
+        ProbeTarget("Microsoft Web HTTPS", "https://www.microsoft.com/")
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -623,7 +623,7 @@ class MainActivity : Activity() {
             14f, accentColor, true, Gravity.START
         ).apply { setPadding(0, dp(18), 0, dp(6)) })
         routeCard.addView(label(
-            "Effectue trois paires dans l'ordre : DIRECT, puis CANDIDATE, puis recommence. Pour CANDIDATE, utilise un VPN déjà configuré, distinct du tunnel NOVA PING actuel, et garde le même nom de profil/serveur. Désactive-le avant la capture DIRECT suivante. Les mesures restent des contrôles HTTPS.",
+            "Compare trois paires DIRECT puis CANDIDATE. DIRECT mesure ta connexion normale. CANDIDATE nécessite un VPN externe déjà actif, distinct du tunnel NOVA PING. Sans VPN externe, la capture CANDIDATE reste désactivée : aucun nom de profil ne remplace une connexion réelle. Mesures HTTPS uniquement.",
             12f, mutedColor, false, Gravity.START
         ).apply { setPadding(0, dp(2), 0, dp(8)) })
         comparisonStatusView = label("", 12f, Color.WHITE, true, Gravity.START)
@@ -649,7 +649,8 @@ class MainActivity : Activity() {
         }
         routeCard.addView(comparisonDirectButton)
         comparisonCandidateButton = Button(this).apply {
-            text = "CAPTURER CANDIDATE (VPN)"
+            text = "CANDIDATE — VPN EXTERNE REQUIS"
+            isEnabled = false
             isAllCaps = false
             setTextColor(Color.WHITE)
             background = actionButtonBackground()
@@ -1129,6 +1130,7 @@ class MainActivity : Activity() {
             if (::wifiLockStatus.isInitialized) refreshWifiLockUi()
             if (::mobileDataLockStatus.isInitialized) refreshMobileDataLockUi()
             if (::status.isInitialized) refreshNetworkInfo()
+        if (::comparisonStatusView.isInitialized) refreshRouteComparisonStatus()
         }
     }
 
@@ -1461,7 +1463,7 @@ class MainActivity : Activity() {
             }
 
             val recommendations = if (networkIssue == null) {
-                DecisionEngine.recommend(context, aggregates)
+                DecisionEngine.recommend(context, aggregates, samplesByTarget.values.flatMap { it })
             } else {
                 listOf(NetworkRecommendation(
                     "Analyse non classée",
@@ -1679,10 +1681,23 @@ class MainActivity : Activity() {
         if (!::comparisonStatusView.isInitialized) return
         val direct = routeComparisonRepository.batches(RouteComparisonPath.DIRECT).size
         val candidate = routeComparisonRepository.batches(RouteComparisonPath.CANDIDATE).size
+        val snapshot = currentComparisonNetworkSnapshot()
+        val ownVpnState = NovaVpnService.readLastTunnelState(this).first
+        val ownNovaTunnelActive = ownVpnState in setOf("starting", "ready")
+        val externalCandidateAvailable = snapshot?.vpnActive == true && !ownNovaTunnelActive
+        val directAvailable = snapshot != null && !snapshot.vpnActive
+        val availability = when {
+            externalCandidateAvailable -> "VPN externe détecté. Tu peux capturer CANDIDATE avec le même profil pour les trois paires."
+            ownNovaTunnelActive -> "Tunnel NOVA PING actif : il ne peut pas servir de candidat tant qu'il n'utilise pas un relais distant vérifié."
+            snapshot?.vpnActive == true -> "VPN actif, mais réseau physique sous-jacent non identifiable de façon unique : candidat non accepté."
+            else -> "Aucun VPN candidat externe détecté. DIRECT reste disponible ; CANDIDATE est verrouillé jusqu'à l'activation d'un VPN externe."
+        }
         comparisonStatusView.text =
-            "EXPÉRIENCE ${routeComparisonRepository.experimentId().take(8)}\nDIRECT : $direct/3   •   CANDIDATE : $candidate/3"
-        comparisonDirectButton.isEnabled = direct < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS
-        comparisonCandidateButton.isEnabled = candidate < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS
+            "EXPÉRIENCE ${routeComparisonRepository.experimentId().take(8)}\nDIRECT : $direct/3   •   CANDIDATE : $candidate/3\n$availability"
+        comparisonDirectButton.isEnabled = direct < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS && directAvailable
+        comparisonCandidateButton.isEnabled = candidate < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS && externalCandidateAvailable
+        comparisonCandidateLabelInput.isEnabled = externalCandidateAvailable
+        comparisonCandidateLabelInput.alpha = if (externalCandidateAvailable) 1f else 0.55f
     }
 
     private fun compareRouteComparison() {
@@ -2104,6 +2119,25 @@ class MainActivity : Activity() {
                 failure = error.message ?: "Erreur inconnue pendant le diagnostic"
             }
 
+            var ncsiOutcome: NcsiProbeOutcome? = null
+            if (failure == null && networkIssue == null) {
+                val beforeNcsi = currentNetworkObservation()
+                networkIssue = sessionStartNetwork.issueComparedTo(beforeNcsi)
+                if (networkIssue == null) {
+                    runOnUiThread {
+                        status.text = "Vérification Microsoft NCSI — HTTP…"
+                        resultsContainer.removeAllViews()
+                        resultsContainer.addView(label(
+                            "Contrôle de connectivité Microsoft séparé des mesures HTTPS…",
+                            13f, mutedColor, false, Gravity.START
+                        ))
+                    }
+                    ncsiOutcome = MicrosoftNcsiProbe.measureOnce()
+                    val afterNcsi = currentNetworkObservation()
+                    networkIssue = sessionStartNetwork.issueComparedTo(afterNcsi)
+                }
+            }
+
             val sessionEndedAtEpochMs = System.currentTimeMillis()
             val sessionEndNetwork = currentNetworkObservation()
             if (networkIssue == null) {
@@ -2221,6 +2255,38 @@ class MainActivity : Activity() {
                     })
                     resultsContainer.addView(targetCard)
                 }
+
+                val ncsiCard = card()
+                ncsiCard.addView(label(
+                    "Microsoft NCSI — HTTP",
+                    14f, Color.WHITE, true, Gravity.START
+                ))
+                val ncsiDetail = when {
+                    ncsiOutcome == null ->
+                        "Contrôle non exécuté : diagnostic interrompu ou réseau modifié avant la vérification."
+                    ncsiOutcome.assessment?.successful == true ->
+                        "Résultat : contrôle Microsoft réussi\nHTTP : ${ncsiOutcome.httpStatus}\nTemps de réponse observé : ${ncsiOutcome.elapsedMs} ms\nContenu attendu confirmé."
+                    ncsiOutcome.assessment != null ->
+                        "Résultat : contrôle Microsoft échoué\nHTTP : ${ncsiOutcome.httpStatus}\nTemps de réponse observé : ${ncsiOutcome.elapsedMs} ms\nCause : ${ncsiOutcome.assessment.failure?.label ?: "Réponse non valide"}."
+                    else ->
+                        "Résultat : contrôle Microsoft impossible\nTransport : ${ncsiOutcome.transportFailure?.label ?: "Cause indéterminée"}."
+                }
+                ncsiCard.addView(label(
+                    ncsiDetail,
+                    12f,
+                    if (ncsiOutcome?.assessment?.successful == true) Color.rgb(100, 210, 150) else mutedColor,
+                    false,
+                    Gravity.START
+                ).apply {
+                    setPadding(dp(10), dp(10), dp(10), dp(10))
+                    setLineSpacing(dp(3).toFloat(), 1f)
+                    background = resultDetailBackground()
+                })
+                ncsiCard.addView(label(
+                    "Vérification HTTP NCSI uniquement : ce résultat n'est ni un ping de serveur CODM ni une mesure HTTPS, et n'entre pas dans le classement.",
+                    11f, mutedColor, false, Gravity.START
+                ).apply { setPadding(0, dp(8), 0, 0) })
+                resultsContainer.addView(ncsiCard)
 
                 if (failure == null) {
                     resultsContainer.addView(label(
