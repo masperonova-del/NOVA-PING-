@@ -2,7 +2,6 @@ package com.novaping.app
 
 import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class RouteComparisonRepositoryTest {
@@ -61,7 +60,44 @@ class RouteComparisonRepositoryTest {
         assertEquals(batch.aggregates.single().dns, restored.single().aggregates.single().dns)
     }
 
-    private fun sampleBatch(experimentId: String): RouteComparisonBatch {
+
+    @Test
+    fun acknowledgementSurvivesRepositoryRecreation() {
+        val preferences = InMemorySharedPreferences()
+        val repository = RouteComparisonRepository(preferences)
+
+        repeat(3) { index ->
+            val experimentId = repository.experimentId()
+            repository.save(
+                RouteComparisonPath.DIRECT,
+                sampleBatch(experimentId, batchId = "batch-$index")
+            )
+            repository.recordCompletedComparison(
+                RouteComparisonResult(
+                    RouteComparisonVerdict.PROMISING,
+                    3,
+                    "HTTPS checkpoints improved",
+                    emptyList()
+                ),
+                candidateId = "relay-A",
+                completedAtEpochMs = 10_000L + index * 1_000L
+            )
+            repository.reset()
+        }
+
+        repository.recordRecommendationAcknowledgement(
+            candidateId = "relay-A",
+            acknowledgedAtEpochMs = 13_000L
+        )
+
+        val restoredDecision = RouteComparisonRepository(preferences)
+            .pathSelectionDecision(currentPathId = "DIRECT", nowMillis = 14_000L)
+
+        assertEquals(PathSelectionAction.HOLD_CURRENT_PATH, restoredDecision.action)
+        assertEquals(3, restoredDecision.qualifyingExperiments)
+    }
+
+    private fun sampleBatch(experimentId: String, batchId: String = "batch-1"): RouteComparisonBatch {
         fun phase(value: Long) = PhaseStatistics(value, value + 2L, 1L, 3, 3)
         val aggregate = RouteAggregate(
             host = "cloudflare.com",
@@ -82,7 +118,7 @@ class RouteComparisonRepositoryTest {
             vpnLabel = null,
             aggregates = listOf(aggregate),
             experimentId = experimentId,
-            batchId = "batch-1",
+            batchId = batchId,
             networkFingerprint = "wifi-fingerprint-1",
             startedAtEpochMs = 1_000L,
             completedAtEpochMs = 2_000L
