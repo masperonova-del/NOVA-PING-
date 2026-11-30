@@ -17,7 +17,9 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         private const val KEY_EXPERIMENT_ID = "route_comparison_experiment_id"
         private const val KEY_DIRECT = "route_comparison_direct_batches"
         private const val KEY_CANDIDATE = "route_comparison_candidate_batches"
+        private const val KEY_EVIDENCE_HISTORY = "route_comparison_evidence_history"
         private const val MAX_BATCHES_PER_PATH = 3
+        private const val MAX_EVIDENCE_HISTORY = 30
     }
 
     @Synchronized
@@ -52,6 +54,60 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         return (0 until array.length()).mapNotNull { index ->
             runCatching { decode(array.getJSONObject(index)) }.getOrNull()
         }
+    }
+
+    /**
+     * Stores one completed experiment exactly once. Evidence survives reset so
+     * independent experiments can accumulate without retaining raw probe data.
+     */
+    @Synchronized
+    fun recordCompletedComparison(
+        result: RouteComparisonResult,
+        candidateId: String,
+        completedAtEpochMs: Long = System.currentTimeMillis()
+    ) {
+        require(candidateId.isNotBlank())
+        val id = experimentId()
+        val history = readArray(KEY_EVIDENCE_HISTORY)
+        if ((0 until history.length()).any { history.optJSONObject(it)?.optString("experimentId") == id }) {
+            return
+        }
+        history.put(JSONObject().apply {
+            put("experimentId", id)
+            put("candidateId", candidateId)
+            put("completedAtEpochMs", completedAtEpochMs)
+            put("verdict", result.verdict.name)
+            put("validPairs", result.validPairs)
+            put("summary", result.summary)
+        })
+        val trimmed = JSONArray()
+        val start = (history.length() - MAX_EVIDENCE_HISTORY).coerceAtLeast(0)
+        for (index in start until history.length()) {
+            history.optJSONObject(index)?.let(trimmed::put)
+        }
+        preferences.edit().putString(KEY_EVIDENCE_HISTORY, trimmed.toString()).apply()
+    }
+
+    @Synchronized
+    fun pathSelectionDecision(currentPathId: String, nowMillis: Long = System.currentTimeMillis()): PathSelectionDecision {
+        val history = readArray(KEY_EVIDENCE_HISTORY)
+        val evidence = (0 until history.length()).mapNotNull { index ->
+            runCatching {
+                val item = history.getJSONObject(index)
+                PathExperimentEvidence(
+                    experimentId = item.getString("experimentId"),
+                    candidateId = item.getString("candidateId"),
+                    completedAtEpochMs = item.getLong("completedAtEpochMs"),
+                    result = RouteComparisonResult(
+                        verdict = RouteComparisonVerdict.valueOf(item.getString("verdict")),
+                        validPairs = item.getInt("validPairs"),
+                        summary = item.optString("summary"),
+                        limitations = listOf("Historique local de comparaisons HTTPS.")
+                    )
+                )
+            }.getOrNull()
+        }
+        return AdaptivePathSelectionPolicy.evaluate(currentPathId, evidence, nowMillis)
     }
 
     @Synchronized
