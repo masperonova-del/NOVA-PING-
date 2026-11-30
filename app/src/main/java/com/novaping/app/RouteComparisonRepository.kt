@@ -18,6 +18,8 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         private const val KEY_DIRECT = "route_comparison_direct_batches"
         private const val KEY_CANDIDATE = "route_comparison_candidate_batches"
         private const val KEY_EVIDENCE_HISTORY = "route_comparison_evidence_history"
+        private const val KEY_ACKNOWLEDGED_CANDIDATE = "route_comparison_acknowledged_candidate"
+        private const val KEY_ACKNOWLEDGEMENT_AT = "route_comparison_acknowledgement_at"
         private const val MAX_BATCHES_PER_PATH = 3
         private const val MAX_EVIDENCE_HISTORY = 30
     }
@@ -88,6 +90,23 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         preferences.edit().putString(KEY_EVIDENCE_HISTORY, trimmed.toString()).apply()
     }
 
+    /**
+     * Records that the user acknowledged a recommendation. This is not a route
+     * change and must never be interpreted as proof that Android changed paths.
+     */
+    @Synchronized
+    fun recordRecommendationAcknowledgement(
+        candidateId: String,
+        acknowledgedAtEpochMs: Long = System.currentTimeMillis()
+    ) {
+        require(candidateId.isNotBlank())
+        require(acknowledgedAtEpochMs > 0L)
+        preferences.edit()
+            .putString(KEY_ACKNOWLEDGED_CANDIDATE, candidateId)
+            .putLong(KEY_ACKNOWLEDGEMENT_AT, acknowledgedAtEpochMs)
+            .apply()
+    }
+
     @Synchronized
     fun pathSelectionDecision(currentPathId: String, nowMillis: Long = System.currentTimeMillis()): PathSelectionDecision {
         val history = readArray(KEY_EVIDENCE_HISTORY)
@@ -112,7 +131,17 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
                 )
             }.getOrNull()
         }
-        return AdaptivePathSelectionPolicy.evaluate(currentPathId, evidence, nowMillis)
+        val acknowledgedCandidate = preferences.getString(KEY_ACKNOWLEDGED_CANDIDATE, null)
+        val acknowledgementAt = preferences.getLong(KEY_ACKNOWLEDGEMENT_AT, 0L)
+        val recentAcknowledgement = acknowledgementAt.takeIf {
+            acknowledgedCandidate == latestCandidateId && it > 0L
+        }
+        return AdaptivePathSelectionPolicy.evaluate(
+            currentPathId = currentPathId,
+            evidence = evidence,
+            nowMillis = nowMillis,
+            lastAcknowledgementAtEpochMs = recentAcknowledgement
+        )
     }
 
     @Synchronized
