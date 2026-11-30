@@ -135,6 +135,7 @@ class MainActivity : Activity() {
                     val state = intent.getStringExtra(NovaVpnService.EXTRA_STATE) ?: return
                     applyVpnUiState(state, intent.getStringExtra(NovaVpnService.EXTRA_ERROR))
                     refreshMobileDataLockUi()
+                    if (::wifiLockStatus.isInitialized) refreshWifiLockUi()
                     if (state == "ready" && ::endpointObservationOptInCheckBox.isInitialized &&
                         endpointObservationOptInCheckBox.isChecked
                     ) requestEndpointObservations()
@@ -290,14 +291,14 @@ class MainActivity : Activity() {
         root.addView(networkCard)
         refreshNetworkInfo()
 
-        root.addView(sectionTitle("WI-FI LOCK — DEUX MODES"))
+        root.addView(sectionTitle("WI-FI LOCK — MODE MANUEL"))
         val wifiLockCard = card()
         wifiLockCard.addView(label(
             "Choisir un réseau Wi-Fi préféré",
             16f, Color.WHITE, true, Gravity.START
         ))
         wifiLockCard.addView(label(
-            "NOVA PING mémorise le réseau choisi et vérifie le réseau Wi-Fi réellement connecté. Si le réseau diffère, Android ouvre ses paramètres pour que tu confirmes la connexion. Android garde le contrôle final : aucun changement silencieux ni mot de passe récupéré.",
+            "Le verrouillage manuel lie les connexions sortantes du tunnel de jeu au Wi-Fi choisi. Le Wi-Fi doit déjà être connecté et validé par Android. Si ce Wi-Fi disparaît, NOVA PING arrête le tunnel plutôt que de basculer silencieusement vers les données mobiles. Le réseau par défaut des autres applications reste contrôlé par Android.",
             12f, mutedColor, false, Gravity.START
         ).apply { setPadding(0, dp(6), 0, dp(10)) })
         wifiLockStatus = label(
@@ -332,23 +333,19 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             background = actionButtonBackground()
             setOnClickListener {
-                val modes = arrayOf("Verrouillage manuel", "Verrouillage intelligent")
-                val current = wifiLockPreferences.getString("mode", "manual")
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Mode Wi-Fi Lock")
-                    .setSingleChoiceItems(modes, if (current == "smart") 1 else 0) { dialog, which ->
-                        dialog.dismiss()
-                        if (which == 1) {
+                    .setItems(arrayOf("Verrouillage manuel", "Verrouillage intelligent — bientôt disponible")) { _, which ->
+                        if (which == 0) {
                             wifiLockPreferences.edit().putString("mode", "manual").apply()
+                            refreshWifiLockUi()
+                        } else {
                             Toast.makeText(
                                 this@MainActivity,
-                                "Le verrouillage intelligent n'est pas encore implémenté. Le mode manuel reste sélectionné.",
+                                "Le mode intelligent n'est pas encore disponible. Le mode manuel reste le seul mode opérationnel.",
                                 Toast.LENGTH_LONG
                             ).show()
-                        } else {
-                            wifiLockPreferences.edit().putString("mode", "manual").apply()
                         }
-                        refreshWifiLockUi()
                     }
                     .setNegativeButton("ANNULER", null)
                     .show()
@@ -373,6 +370,8 @@ class MainActivity : Activity() {
                     refreshWifiLockUi()
                 } else if (ssid.isNullOrBlank()) {
                     Toast.makeText(this@MainActivity, "Sélectionne d'abord un réseau Wi-Fi.", Toast.LENGTH_SHORT).show()
+                } else if (mobileDataLockPreferences.getBoolean("enabled", false)) {
+                    Toast.makeText(this@MainActivity, "Désactive Mobile Data Lock avant d'activer Wi-Fi Lock.", Toast.LENGTH_LONG).show()
                 } else {
                     wifiLockPreferences.edit().putBoolean("enabled", true).apply()
                     refreshWifiLockUi()
@@ -433,6 +432,10 @@ class MainActivity : Activity() {
             setOnClickListener {
                 val enabled = mobileDataLockPreferences.getBoolean("enabled", false)
                 val nextEnabled = !enabled
+                if (nextEnabled && wifiLockPreferences.getBoolean("enabled", false)) {
+                    Toast.makeText(this@MainActivity, "Désactive Wi-Fi Lock avant d'activer Mobile Data Lock.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
                 mobileDataLockPreferences.edit().putBoolean("enabled", nextEnabled).apply()
                 if (nextEnabled) {
                     refreshMobileDataLockUi()
@@ -1788,13 +1791,22 @@ class MainActivity : Activity() {
                 .setTitle("Choisir le réseau prioritaire")
                 .setItems(labels) { _, index ->
                     val selected = visible[index]
+                    val mobileLockEnabled = mobileDataLockPreferences.getBoolean("enabled", false)
                     wifiLockPreferences.edit()
                         .putString("preferred_ssid", selected.SSID)
                         .putString("preferred_bssid", selected.BSSID)
-                        .putBoolean("enabled", true)
+                        .putBoolean("enabled", !mobileLockEnabled)
                         .putString("mode", "manual")
                         .apply()
                     refreshWifiLockUi()
+                    if (mobileLockEnabled) {
+                        Toast.makeText(
+                            this,
+                            "Réseau mémorisé, mais Mobile Data Lock est actif. Désactive-le pour utiliser ce Wi-Fi comme transport du tunnel.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@setItems
+                    }
                     val connected = currentConnectedWifiSsid()
                     if (connected != selected.SSID) {
                         Toast.makeText(
@@ -1875,27 +1887,46 @@ class MainActivity : Activity() {
         }
         val activeNetworkIsWifi =
             activeCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        val preferredWifiIsUsable = enabled && matches && activeNetworkIsWifi &&
-            activeCapabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-        val networkObservation = "\nRéseau utilisé par Android : $activeTransport · Internet : $internetState"
+        val tunnelTransportStatus = getSharedPreferences("nova_ping_vpn", Context.MODE_PRIVATE)
+            .getString("wifi_transport_status", "disabled")
+        val tunnelSocketsBoundToWifi = tunnelTransportStatus == "bound"
+        val tunnelWifiSelected = tunnelTransportStatus == "selected"
+        val tunnelTransportLabel = when (tunnelTransportStatus) {
+            "selecting" -> "Sélection du Wi-Fi préféré…"
+            "selected" -> "Wi-Fi préféré sélectionné pour le tunnel"
+            "bound" -> "Sockets du tunnel liées au Wi-Fi préféré"
+            "unavailable" -> "Wi-Fi préféré indisponible ou sans Internet validé"
+            "wifi_lost" -> "Tunnel arrêté : Wi-Fi préféré perdu"
+            "wifi_capability_lost" -> "Tunnel arrêté : Internet Wi-Fi perdu"
+            "bind_failed" -> "Échec de liaison des sockets au Wi-Fi"
+            "monitor_failed" -> "Surveillance du Wi-Fi indisponible"
+            "selection_failed" -> "Échec de sélection du Wi-Fi pour le tunnel"
+            "start_failed" -> "Échec au démarrage du verrouillage Wi-Fi"
+            "stopped" -> "Tunnel arrêté"
+            else -> "Non utilisé par le tunnel"
+        }
+        val networkObservation = "\nRéseau par défaut Android : $activeTransport · Internet : $internetState" +
+            "\nTransport du tunnel : $tunnelTransportLabel"
         wifiLockStatus.text = when {
             ssid.isNullOrBlank() ->
                 "Aucun réseau préféré enregistré.\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}"
             mode == "smart" ->
-                "Réseau préféré : $ssid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nLe mode intelligent n'est pas encore implémenté."
-            preferredWifiIsUsable ->
-                "WI-FI PRÉFÉRÉ UTILISÉ — INTERNET VALIDÉ\nRéseau : $ssid\nAndroid confirme cette connexion comme réseau actif."
+                "Réseau préféré : $ssid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nLe mode intelligent n'est pas encore disponible."
+            enabled && matches && tunnelSocketsBoundToWifi ->
+                "VERROUILLAGE ACTIF POUR LE TUNNEL\nWi-Fi préféré : $ssid\nLes sockets sortantes du tunnel sont liées à ce réseau."
+            enabled && matches && tunnelWifiSelected ->
+                "WI-FI PRÉFÉRÉ SÉLECTIONNÉ\nRéseau : $ssid\nLa liaison des sockets du tunnel sera confirmée au démarrage."
             enabled && matches && !activeNetworkIsWifi ->
-                "WI-FI PRÉFÉRÉ CONNECTÉ, MAIS PAS UTILISÉ PAR ANDROID\nWi-Fi : $ssid\nRéseau actif : $activeTransport. Android garde le contrôle du routage."
+                "WI-FI PRÉFÉRÉ CONNECTÉ\nRéseau : $ssid\nLe réseau par défaut Android est $activeTransport. Le verrouillage concerne uniquement le tunnel NOVA PING."
             enabled && matches ->
-                "WI-FI PRÉFÉRÉ CONNECTÉ, INTERNET NON VALIDÉ\nRéseau : $ssid\nAndroid n'a pas confirmé l'accès Internet sur le Wi-Fi."
+                "WI-FI PRÉFÉRÉ CONNECTÉ\nRéseau : $ssid\nLe tunnel n'a pas encore confirmé la liaison à ce réseau."
             enabled ->
-                "PRÉFÉRENCE ACTIVÉE — MAIS NON CONNECTÉE\nPréféré : $ssid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nOuvre les paramètres Android et connecte-toi au réseau préféré."
+                "PRÉFÉRENCE ACTIVÉE — MAIS NON CONNECTÉE\nPréféré : $ssid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nConnecte-toi au réseau préféré dans les paramètres Android avant de démarrer le tunnel."
             else ->
                 "Réseau préféré : $ssid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nPréférence enregistrée, mais désactivée."
         } + networkObservation
         wifiLockStatus.setTextColor(
-            if (preferredWifiIsUsable) Color.rgb(100, 210, 150)
+            if (tunnelSocketsBoundToWifi) Color.rgb(100, 210, 150)
             else if (enabled) Color.rgb(255, 185, 90)
             else accentColor
         )
