@@ -63,42 +63,20 @@ class RouteComparisonRepositoryTest {
     @Test
     fun acknowledgementSurvivesRepositoryRecreation() {
         val preferences = InMemorySharedPreferences()
-        val repository = RouteComparisonRepository(preferences)
-
         repeat(3) { index ->
+            val repository = RouteComparisonRepository(preferences)
             val experimentId = repository.experimentId()
-            repository.save(
-                RouteComparisonPath.DIRECT,
-                sampleBatch(experimentId, batchId = "direct-$index")
-            )
-            repository.save(
-                RouteComparisonPath.CANDIDATE,
-                sampleBatch(experimentId, batchId = "candidate-$index").copy(
-                    label = "CANDIDATE", vpnLabel = "relay-A",
-                    startedAtEpochMs = 3_000L, completedAtEpochMs = 4_000L
-                )
-            )
-            repository.recordCompletedComparison(
-                RouteComparisonResult(
-                    RouteComparisonVerdict.PROMISING,
-                    3,
-                    "HTTPS checkpoints improved",
-                    emptyList()
-                ),
-                candidateId = "relay-A",
-                completedAtEpochMs = 10_000L + index * 1_000L
-            )
+            val result = recordCompleteExperiment(repository, experimentId, "relay-A", candidateScore = 5L)
+            assertEquals(RouteComparisonVerdict.PROMISING, result.verdict)
             repository.reset()
         }
 
-        repository.recordRecommendationAcknowledgement(
+        RouteComparisonRepository(preferences).recordRecommendationAcknowledgement(
             candidateId = "relay-A",
             acknowledgedAtEpochMs = 13_000L
         )
-
         val restoredDecision = RouteComparisonRepository(preferences)
             .pathSelectionDecision(currentPathId = "DIRECT", nowMillis = 14_000L)
-
         assertEquals(PathSelectionAction.HOLD_CURRENT_PATH, restoredDecision.action)
         assertEquals(3, restoredDecision.qualifyingExperiments)
     }
@@ -106,39 +84,16 @@ class RouteComparisonRepositoryTest {
     @Test
     fun threeIndependentExperimentsSurviveResetAndEnableApprovalRequest() {
         val preferences = InMemorySharedPreferences()
-
-        repeat(3) { index ->
+        repeat(3) {
             val repository = RouteComparisonRepository(preferences)
             val experimentId = repository.experimentId()
-            repository.save(
-                RouteComparisonPath.DIRECT,
-                sampleBatch(experimentId, batchId = "direct-$index")
-            )
-            repository.save(
-                RouteComparisonPath.CANDIDATE,
-                sampleBatch(experimentId, batchId = "candidate-$index").copy(
-                    label = "CANDIDATE",
-                    vpnLabel = "relay-A",
-                    startedAtEpochMs = 3_000L,
-                    completedAtEpochMs = 4_000L
-                )
-            )
-            repository.recordCompletedComparison(
-                RouteComparisonResult(
-                    RouteComparisonVerdict.PROMISING,
-                    3,
-                    "HTTPS controls improved",
-                    listOf("HTTPS controls are not CODM match servers")
-                ),
-                candidateId = "relay-A",
-                completedAtEpochMs = 10_000L + index * 1_000L
-            )
+            val result = recordCompleteExperiment(repository, experimentId, "relay-A", candidateScore = 5L)
+            assertEquals(RouteComparisonVerdict.PROMISING, result.verdict)
             repository.reset()
         }
 
         val decision = RouteComparisonRepository(preferences)
-            .pathSelectionDecision(currentPathId = "DIRECT", nowMillis = 14_000L)
-
+            .pathSelectionDecision(currentPathId = "DIRECT", nowMillis = 20_000L)
         assertEquals(PathSelectionAction.REQUEST_USER_APPROVAL, decision.action)
         assertEquals("relay-A", decision.candidateId)
         assertEquals(3, decision.qualifyingExperiments)
@@ -147,38 +102,21 @@ class RouteComparisonRepositoryTest {
     @Test
     fun anyRecordedRegressionBlocksApprovalAcrossIndependentExperiments() {
         val preferences = InMemorySharedPreferences()
-
         repeat(3) { index ->
             val repository = RouteComparisonRepository(preferences)
             val experimentId = repository.experimentId()
-            repository.save(
-                RouteComparisonPath.DIRECT,
-                sampleBatch(experimentId, batchId = "direct-$index")
-            )
-            repository.save(
-                RouteComparisonPath.CANDIDATE,
-                sampleBatch(experimentId, batchId = "candidate-$index").copy(
-                    label = "CANDIDATE", vpnLabel = "relay-A",
-                    startedAtEpochMs = 3_000L, completedAtEpochMs = 4_000L
-                )
-            )
-            repository.recordCompletedComparison(
-                RouteComparisonResult(
-                    RouteComparisonVerdict.INCONCLUSIVE,
-                    3,
-                    "experiment-$index",
-                    emptyList()
-                ),
-                candidateId = "relay-A",
-                completedAtEpochMs = 20_000L + index * 1_000L
+            val score = if (index == 1) 20L else 5L
+            val result = recordCompleteExperiment(repository, experimentId, "relay-A", candidateScore = score)
+            assertEquals(
+                if (index == 1) RouteComparisonVerdict.REGRESSION else RouteComparisonVerdict.PROMISING,
+                result.verdict
             )
             repository.reset()
         }
 
         val decision = RouteComparisonRepository(preferences)
-            .pathSelectionDecision(currentPathId = "DIRECT", nowMillis = 24_000L)
-
-        assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, decision.action)
+            .pathSelectionDecision(currentPathId = "DIRECT", nowMillis = 20_000L)
+        assertEquals(PathSelectionAction.REJECT_CANDIDATE, decision.action)
     }
 
     @Test
@@ -186,30 +124,29 @@ class RouteComparisonRepositoryTest {
         val preferences = InMemorySharedPreferences()
         val repository = RouteComparisonRepository(preferences)
         val experimentId = repository.experimentId()
-        repository.save(
-            RouteComparisonPath.DIRECT,
-            sampleBatch(experimentId, batchId = "direct")
-        )
-        repository.save(
-            RouteComparisonPath.CANDIDATE,
-            sampleBatch(experimentId, batchId = "candidate").copy(
-                label = "CANDIDATE",
-                vpnLabel = "relay-A",
-                startedAtEpochMs = 3_000L,
-                completedAtEpochMs = 4_000L,
-                networkFingerprint = "different-physical-network"
+        repeat(3) { index ->
+            val start = 1_000L + index * 4_000L
+            repository.save(
+                RouteComparisonPath.DIRECT,
+                sampleBatch(experimentId, "direct-$index", 10L, start, start + 1_000L)
             )
-        )
+            repository.save(
+                RouteComparisonPath.CANDIDATE,
+                sampleBatch(experimentId, "candidate-$index", 5L, start + 2_000L, start + 3_000L)
+                    .copy(label = "CANDIDATE", vpnLabel = "relay-A",
+                        networkFingerprint = if (index == 2) "different-physical-network" else "wifi-fingerprint-1")
+            )
+        }
 
         try {
             repository.recordCompletedComparison(
-                RouteComparisonResult(RouteComparisonVerdict.PROMISING, 3, "test", emptyList()),
+                RouteComparisonResult(RouteComparisonVerdict.PROMISING, 3, "forged", emptyList()),
                 candidateId = "relay-A",
                 completedAtEpochMs = 30_000L
             )
             throw AssertionError("Expected mismatched contexts to be rejected")
         } catch (_: IllegalArgumentException) {
-            // Expected: evidence from different physical networks must not be combined.
+            // Different physical-network fingerprints must never be combined.
         }
     }
 
@@ -218,12 +155,7 @@ class RouteComparisonRepositoryTest {
         val preferences = InMemorySharedPreferences()
         val repository = RouteComparisonRepository(preferences)
         val experimentId = repository.experimentId()
-        repository.save(RouteComparisonPath.DIRECT, sampleBatch(experimentId))
-        repository.recordCompletedComparison(
-            RouteComparisonResult(RouteComparisonVerdict.PROMISING, 3, "valid", emptyList()),
-            candidateId = "relay-valid",
-            completedAtEpochMs = 10_000L
-        )
+        recordCompleteExperiment(repository, experimentId, "relay-valid", candidateScore = 5L)
 
         val history = JSONArray(preferences.getString("route_comparison_evidence_history", "[]"))
         history.put(JSONObject().apply {
@@ -242,13 +174,12 @@ class RouteComparisonRepositoryTest {
             put("networkFingerprint", "wifi")
             put("transport", "NOT_A_TRANSPORT")
             put("measurementProfile", "HTTPS_CONTROL_V1")
-            put("targetFingerprint", "targets")
+            put("targetFingerprint", "cloudflare.com")
         })
         preferences.edit().putString("route_comparison_evidence_history", history.toString()).apply()
 
         val decision = RouteComparisonRepository(preferences)
             .pathSelectionDecision("DIRECT", 11_000L)
-
         assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, decision.action)
         assertEquals("relay-valid", decision.candidateId)
         assertEquals(1, decision.qualifyingExperiments)
@@ -266,18 +197,50 @@ class RouteComparisonRepositoryTest {
         assertEquals(0, decision.qualifyingExperiments)
     }
 
-    private fun sampleBatch(experimentId: String, batchId: String = "batch-1"): RouteComparisonBatch {
+    private fun recordCompleteExperiment(
+        repository: RouteComparisonRepository,
+        experimentId: String,
+        candidateId: String,
+        candidateScore: Long
+    ): RouteComparisonResult {
+        repeat(MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS) { index ->
+            val start = 1_000L + index * 4_000L
+            repository.save(
+                RouteComparisonPath.DIRECT,
+                sampleBatch(experimentId, "direct-$index", 10L, start, start + 1_000L)
+            )
+            repository.save(
+                RouteComparisonPath.CANDIDATE,
+                sampleBatch(experimentId, "candidate-$index", candidateScore, start + 2_000L, start + 3_000L)
+                    .copy(label = "CANDIDATE", vpnLabel = candidateId)
+            )
+        }
+        return RouteComparisonEngine.compare(
+            repository.batches(RouteComparisonPath.DIRECT),
+            repository.batches(RouteComparisonPath.CANDIDATE)
+        ).also {
+            repository.recordCompletedComparison(it, candidateId, completedAtEpochMs = 15_000L)
+        }
+    }
+
+    private fun sampleBatch(
+        experimentId: String,
+        batchId: String = "batch-1",
+        score: Long = 10L,
+        startedAt: Long = 1_000L,
+        completedAt: Long = 2_000L
+    ): RouteComparisonBatch {
         fun phase(value: Long) = PhaseStatistics(value, value + 2L, 1L, 3, 3)
         val aggregate = RouteAggregate(
             host = "cloudflare.com",
             sampleCount = 3,
             completeSamples = 3,
             httpSuccessfulSamples = 3,
-            dns = phase(10),
-            tcp = phase(11),
-            tcpAttemptTotal = phase(12),
-            tls = phase(13),
-            httpStatusLine = phase(14),
+            dns = phase(score),
+            tcp = phase(score + 1L),
+            tcpAttemptTotal = phase(score + 2L),
+            tls = phase(score + 3L),
+            httpStatusLine = phase(score + 4L),
             failures = emptyMap(),
             httpStatuses = emptyMap()
         )
@@ -289,8 +252,8 @@ class RouteComparisonRepositoryTest {
             experimentId = experimentId,
             batchId = batchId,
             networkFingerprint = "wifi-fingerprint-1",
-            startedAtEpochMs = 1_000L,
-            completedAtEpochMs = 2_000L
+            startedAtEpochMs = startedAt,
+            completedAtEpochMs = completedAt
         )
     }
 
