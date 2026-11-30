@@ -73,10 +73,10 @@ class RouteComparisonRepositoryTest {
 
         RouteComparisonRepository(preferences).recordRecommendationAcknowledgement(
             candidateId = "relay-A",
-            acknowledgedAtEpochMs = 13_000L
+            acknowledgedAtEpochMs = 19_000L
         )
         val restoredDecision = RouteComparisonRepository(preferences)
-            .pathSelectionDecision(currentPathId = "DIRECT", nowMillis = 14_000L)
+            .pathSelectionDecision(currentPathId = "DIRECT", nowMillis = 20_000L)
         assertEquals(PathSelectionAction.HOLD_CURRENT_PATH, restoredDecision.action)
         assertEquals(3, restoredDecision.qualifyingExperiments)
     }
@@ -219,7 +219,7 @@ class RouteComparisonRepositoryTest {
             repository.batches(RouteComparisonPath.DIRECT),
             repository.batches(RouteComparisonPath.CANDIDATE)
         ).also {
-            repository.recordCompletedComparison(it, candidateId, completedAtEpochMs = 15_000L)
+            repository.recordCompletedComparison(it, candidateId, completedAtEpochMs = 9_000L)
         }
     }
 
