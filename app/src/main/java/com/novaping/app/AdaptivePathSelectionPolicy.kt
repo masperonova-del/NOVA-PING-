@@ -84,7 +84,7 @@ object AdaptivePathSelectionPolicy {
         }
 
         if (lastAcknowledgementAtEpochMs != null &&
-            lastAcknowledgementAtEpochMs > 0L &&
+            lastAcknowledgementAtEpochMs in 1L..nowMillis &&
             nowMillis - lastAcknowledgementAtEpochMs < cooldownMillis
         ) {
             return decision(PathSelectionAction.HOLD_CURRENT_PATH, candidateId, qualifying,
