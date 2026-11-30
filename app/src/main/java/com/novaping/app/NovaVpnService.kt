@@ -12,6 +12,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
+import android.net.wifi.WifiInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -45,6 +47,7 @@ internal class NovaVpnService : VpnService() {
         const val EXTRA_ENDPOINT_SESSION_JSON = "endpoint_observation_session_json"
         internal const val VPN_PREFERENCES = "nova_ping_vpn"
         internal const val KEY_MOBILE_TRANSPORT_STATUS = "mobile_transport_status"
+        internal const val KEY_WIFI_TRANSPORT_STATUS = "wifi_transport_status"
         private const val CHANNEL_ID = "nova_ping_vpn"
         private const val NOTIFICATION_ID = 4201
         private const val KEY_SELECTED_GAME_PACKAGE = "selected_game_package"
@@ -102,6 +105,11 @@ internal class NovaVpnService : VpnService() {
     @Volatile private var preferredMobileNetwork: Network? = null
     @Volatile private var mobileNetworkCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var connectivityManager: ConnectivityManager? = null
+    @Volatile private var wifiTransportPreferenceEnabled = false
+    @Volatile private var preferredWifiNetwork: Network? = null
+    @Volatile private var preferredWifiSsid: String? = null
+    @Volatile private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var wifiConnectivityManager: ConnectivityManager? = null
     @Volatile private var endpointObservationSession: GameEndpointObservationSession? = null
     @Volatile private var endpointObservationOptInForStart = false
 
@@ -112,6 +120,16 @@ internal class NovaVpnService : VpnService() {
         sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).apply {
             putExtra(EXTRA_STATE, readLastTunnelState(this@NovaVpnService).first)
             putExtra(EXTRA_TRANSPORT_STATUS, status)
+        })
+    }
+
+    private fun publishWifiTransportStatus(status: String) {
+        getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putString(KEY_WIFI_TRANSPORT_STATUS, status)
+            .commit()
+        sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).apply {
+            putExtra(EXTRA_STATE, readLastTunnelState(this@NovaVpnService).first)
+            putExtra(KEY_WIFI_TRANSPORT_STATUS, status)
         })
     }
 
@@ -159,6 +177,11 @@ internal class NovaVpnService : VpnService() {
                     unregisterPreferredMobileNetworkMonitor()
                     preferredMobileNetwork = null
                     mobileTransportPreferenceEnabled = false
+                    unregisterPreferredWifiNetworkMonitor()
+                    preferredWifiNetwork = null
+                    preferredWifiSsid = null
+                    wifiTransportPreferenceEnabled = false
+                    publishWifiTransportStatus("start_failed")
                     runCatching { setUnderlyingNetworks(null) }
                     bridge?.close()
                     bridge = null
@@ -224,7 +247,14 @@ internal class NovaVpnService : VpnService() {
         mobileTransportPreferenceEnabled = getSharedPreferences(
             "nova_mobile_data_lock", Context.MODE_PRIVATE
         ).getBoolean("enabled", false)
+        wifiTransportPreferenceEnabled = getSharedPreferences(
+            "nova_wifi_lock", Context.MODE_PRIVATE
+        ).getBoolean("enabled", false)
+        check(!(mobileTransportPreferenceEnabled && wifiTransportPreferenceEnabled)) {
+            "Wi-Fi Lock et Mobile Data Lock ne peuvent pas être actifs simultanément. Choisis un seul réseau pour le tunnel."
+        }
         publishMobileTransportStatus(if (mobileTransportPreferenceEnabled) "selecting" else "disabled")
+        publishWifiTransportStatus(if (wifiTransportPreferenceEnabled) "selecting" else "disabled")
 
         val mobileNetwork = if (mobileTransportPreferenceEnabled) {
             connectivity.allNetworks
@@ -248,7 +278,30 @@ internal class NovaVpnService : VpnService() {
 
         preferredMobileNetwork = mobileNetwork
 
-        val underlying = mobileNetwork ?: connectivity.activeNetwork
+        val wifiPreferences = getSharedPreferences("nova_wifi_lock", Context.MODE_PRIVATE)
+        val selectedWifiSsid = wifiPreferences.getString("preferred_ssid", null)?.trim()?.takeIf { it.isNotEmpty() }
+        if (wifiTransportPreferenceEnabled) {
+            check(wifiPreferences.getString("mode", "manual") != "smart") {
+                "Le mode Wi-Fi intelligent n'est pas encore disponible. Sélectionne le verrouillage manuel."
+            }
+            check(!selectedWifiSsid.isNullOrBlank()) {
+                "Wi-Fi Lock est activé, mais aucun SSID préféré n'est enregistré."
+            }
+        }
+        val wifiNetwork = if (wifiTransportPreferenceEnabled) {
+            findPreferredWifiNetwork(connectivity, selectedWifiSsid!!)
+                ?: run {
+                    publishWifiTransportStatus("unavailable")
+                    throw IllegalStateException(
+                        "Le Wi-Fi préféré '$selectedWifiSsid' n'est pas connecté avec Internet validé. Connecte-toi à ce Wi-Fi dans Android avant de démarrer le tunnel."
+                    )
+                }
+        } else null
+        preferredWifiNetwork = wifiNetwork
+        preferredWifiSsid = selectedWifiSsid
+        if (wifiNetwork != null) publishWifiTransportStatus("selected")
+
+        val underlying = mobileNetwork ?: wifiNetwork ?: connectivity.activeNetwork
             ?: throw IllegalStateException("Aucun réseau Internet actif")
         val linkProperties: LinkProperties = connectivity.getLinkProperties(underlying)
             ?: throw IllegalStateException("Configuration du réseau indisponible")
@@ -281,14 +334,17 @@ internal class NovaVpnService : VpnService() {
 
         // Configure the VPN's underlying network before establish().
         // VpnService.setUnderlyingNetworks() is only valid after the VPN is established.
-        if (mobileNetwork != null) {
+        if (mobileNetwork != null || wifiNetwork != null) {
+            val selectedUnderlying = mobileNetwork ?: wifiNetwork!!
             try {
-                builder.setUnderlyingNetworks(arrayOf(mobileNetwork))
-                publishMobileTransportStatus("selected")
+                builder.setUnderlyingNetworks(arrayOf(selectedUnderlying))
+                if (mobileNetwork != null) publishMobileTransportStatus("selected")
+                if (wifiNetwork != null) publishWifiTransportStatus("selected")
             } catch (error: Exception) {
-                publishMobileTransportStatus("selection_failed")
+                if (mobileNetwork != null) publishMobileTransportStatus("selection_failed")
+                if (wifiNetwork != null) publishWifiTransportStatus("selection_failed")
                 throw IllegalStateException(
-                    "Impossible de configurer le réseau mobile sous-jacent du VPN.",
+                    "Impossible de configurer le réseau sous-jacent sélectionné pour le VPN.",
                     error
                 )
             }
@@ -314,6 +370,9 @@ internal class NovaVpnService : VpnService() {
         tunnelEstablished = true
         if (mobileTransportPreferenceEnabled && mobileNetwork != null) {
             registerPreferredMobileNetworkMonitor(connectivity, mobileNetwork)
+        }
+        if (wifiTransportPreferenceEnabled && wifiNetwork != null && selectedWifiSsid != null) {
+            registerPreferredWifiNetworkMonitor(connectivity, wifiNetwork, selectedWifiSsid)
         }
         publishState("starting", null)
         val thread = Thread({
@@ -478,6 +537,132 @@ internal class NovaVpnService : VpnService() {
     }
 
     /**
+     * Resolves the exact user-selected Wi-Fi SSID to a validated Android Network.
+     * This preference applies to NOVA PING's VPN upstream sockets, not to the
+     * phone-wide Android default network.
+     */
+    @Suppress("DEPRECATION")
+    private fun findPreferredWifiNetwork(
+        connectivity: ConnectivityManager,
+        selectedSsid: String
+    ): Network? {
+        fun normalize(value: String?): String? =
+            value?.removeSurrounding("\"")?.takeIf {
+                it.isNotBlank() && it != "<unknown ssid>"
+            }
+
+        val activeNetwork = connectivity.activeNetwork
+        val wifiManager = getSystemService(Context.WIFI_SERVICE) as WifiManager
+        return connectivity.allNetworks.mapNotNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            ) return@mapNotNull null
+
+            val transportSsid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                normalize((capabilities.transportInfo as? WifiInfo)?.ssid)
+            } else null
+            val fallbackSsid = if (transportSsid == null && network == activeNetwork) {
+                normalize(wifiManager.connectionInfo?.ssid)
+            } else null
+            val observedSsid = transportSsid ?: fallbackSsid
+            if (observedSsid == selectedSsid) network else null
+        }.firstOrNull()
+    }
+
+    private fun registerPreferredWifiNetworkMonitor(
+        connectivity: ConnectivityManager,
+        selectedNetwork: Network,
+        selectedSsid: String
+    ) {
+        wifiConnectivityManager = connectivity
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: Network) {
+                if (network == selectedNetwork) {
+                    failClosedForPreferredWifiNetworkChange(selectedNetwork, "wifi_lost")
+                }
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                capabilities: NetworkCapabilities
+            ) {
+                if (network != selectedNetwork) return
+                val observedSsid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    (capabilities.transportInfo as? WifiInfo)?.ssid
+                        ?.removeSurrounding("\"")
+                        ?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+                } else null
+                val stillUsable =
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                    (observedSsid == null || observedSsid == selectedSsid)
+                if (!stillUsable) {
+                    failClosedForPreferredWifiNetworkChange(selectedNetwork, "wifi_capability_lost")
+                }
+            }
+        }
+        try {
+            connectivity.registerNetworkCallback(request, callback)
+            wifiNetworkCallback = callback
+        } catch (error: Exception) {
+            publishWifiTransportStatus("monitor_failed")
+            throw IllegalStateException(
+                "Impossible de surveiller le Wi-Fi préféré. Le tunnel ne sera pas lancé sans cette protection.",
+                error
+            )
+        }
+
+        val capabilities = connectivity.getNetworkCapabilities(selectedNetwork)
+        val stillAvailable =
+            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        if (!stillAvailable) {
+            publishWifiTransportStatus("wifi_lost")
+            throw IllegalStateException("Le Wi-Fi préféré a perdu son accès Internet pendant le démarrage du tunnel.")
+        }
+    }
+
+    private fun failClosedForPreferredWifiNetworkChange(
+        selectedNetwork: Network,
+        reason: String
+    ) {
+        mainHandler.post {
+            if (!wifiTransportPreferenceEnabled ||
+                preferredWifiNetwork != selectedNetwork ||
+                !tunnelEstablished
+            ) return@post
+
+            val message = if (reason == "wifi_lost") {
+                "Le Wi-Fi préféré a disparu. NOVA PING arrête le tunnel pour éviter un basculement silencieux vers les données mobiles."
+            } else {
+                "Le Wi-Fi préféré a perdu son accès Internet validé. NOVA PING arrête le tunnel plutôt que de basculer silencieusement vers un autre réseau."
+            }
+            terminalError = message
+            publishWifiTransportStatus(reason)
+            publishState("error", message)
+            stopTunnel()
+        }
+    }
+
+    private fun unregisterPreferredWifiNetworkMonitor() {
+        val callback = wifiNetworkCallback
+        wifiNetworkCallback = null
+        val connectivity = wifiConnectivityManager
+        wifiConnectivityManager = null
+        if (callback != null && connectivity != null) {
+            runCatching { connectivity.unregisterNetworkCallback(callback) }
+        }
+    }
+
+    /**
      * Fail closed if the selected cellular network disappears. Existing TCP/UDP
      * sockets are bound to that Network and cannot be transparently migrated;
      * stopping the VPN avoids an unannounced fallback through Wi-Fi.
@@ -571,28 +756,38 @@ internal class NovaVpnService : VpnService() {
      * socket address is retained. Android's protect() boolean is authoritative;
      * a false result is never bypassed or retried on the same socket.
      */
-    private fun bindToPreferredMobileNetwork(socket: Socket): Boolean {
-        if (!mobileTransportPreferenceEnabled) return true
-        val network = preferredMobileNetwork ?: return false
+    private fun bindToPreferredTransport(socket: Socket): Boolean {
+        val network = when {
+            mobileTransportPreferenceEnabled -> preferredMobileNetwork
+            wifiTransportPreferenceEnabled -> preferredWifiNetwork
+            else -> return true
+        } ?: return false
         return try {
             network.bindSocket(socket)
-            publishMobileTransportStatus("bound")
+            if (mobileTransportPreferenceEnabled) publishMobileTransportStatus("bound")
+            if (wifiTransportPreferenceEnabled) publishWifiTransportStatus("bound")
             true
         } catch (_: Exception) {
-            publishMobileTransportStatus("bind_failed")
+            if (mobileTransportPreferenceEnabled) publishMobileTransportStatus("bind_failed")
+            if (wifiTransportPreferenceEnabled) publishWifiTransportStatus("bind_failed")
             false
         }
     }
 
-    private fun bindToPreferredMobileNetwork(socket: DatagramSocket): Boolean {
-        if (!mobileTransportPreferenceEnabled) return true
-        val network = preferredMobileNetwork ?: return false
+    private fun bindToPreferredTransport(socket: DatagramSocket): Boolean {
+        val network = when {
+            mobileTransportPreferenceEnabled -> preferredMobileNetwork
+            wifiTransportPreferenceEnabled -> preferredWifiNetwork
+            else -> return true
+        } ?: return false
         return try {
             network.bindSocket(socket)
-            publishMobileTransportStatus("bound")
+            if (mobileTransportPreferenceEnabled) publishMobileTransportStatus("bound")
+            if (wifiTransportPreferenceEnabled) publishWifiTransportStatus("bound")
             true
         } catch (_: Exception) {
-            publishMobileTransportStatus("bind_failed")
+            if (mobileTransportPreferenceEnabled) publishMobileTransportStatus("bind_failed")
+            if (wifiTransportPreferenceEnabled) publishWifiTransportStatus("bind_failed")
             false
         }
     }
@@ -606,7 +801,7 @@ internal class NovaVpnService : VpnService() {
         if (!requiresProtection) {
             // Per-app allowlisting keeps NOVA PING's upstream sockets outside the TUN.
             // When requested, explicitly bind those sockets to the selected cellular network.
-            val bound = bindToPreferredMobileNetwork(socket)
+            val bound = bindToPreferredTransport(socket)
             VpnDiagnostics.tracker.recordSocketProtection(
                 purpose = purpose,
                 outcome = if (bound) "bypassed_per_app_allowlist" else "mobile_network_bind_failed",
@@ -732,6 +927,11 @@ internal class NovaVpnService : VpnService() {
         unregisterPreferredMobileNetworkMonitor()
         preferredMobileNetwork = null
         mobileTransportPreferenceEnabled = false
+        unregisterPreferredWifiNetworkMonitor()
+        preferredWifiNetwork = null
+        preferredWifiSsid = null
+        wifiTransportPreferenceEnabled = false
+        publishWifiTransportStatus("stopped")
         val transportStatus = getSharedPreferences(
             VPN_PREFERENCES, Context.MODE_PRIVATE
         ).getString(KEY_MOBILE_TRANSPORT_STATUS, null)
@@ -774,7 +974,12 @@ internal class NovaVpnService : VpnService() {
         unregisterPreferredMobileNetworkMonitor()
         preferredMobileNetwork = null
         mobileTransportPreferenceEnabled = false
+        unregisterPreferredWifiNetworkMonitor()
+        preferredWifiNetwork = null
+        preferredWifiSsid = null
+        wifiTransportPreferenceEnabled = false
         publishMobileTransportStatus("stopped")
+        publishWifiTransportStatus("stopped")
         runCatching { setUnderlyingNetworks(null) }
         super.onDestroy()
     }
