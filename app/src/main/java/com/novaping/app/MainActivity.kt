@@ -219,7 +219,7 @@ class MainActivity : Activity() {
     private val targets = listOf(
         ProbeTarget("Google Connectivity", "https://connectivitycheck.gstatic.com/generate_204"),
         ProbeTarget("Cloudflare Connectivity", "https://cp.cloudflare.com/generate_204"),
-        ProbeTarget("Microsoft Connectivity", "https://www.msftconnecttest.com/connecttest.txt")
+        ProbeTarget("Microsoft Web HTTPS", "https://www.microsoft.com/")
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
