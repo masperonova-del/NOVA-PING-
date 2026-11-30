@@ -40,4 +40,11 @@ class MicrosoftNcsiValidatorTest {
         assertFalse(result.successful)
         assertEquals(NcsiHttpFailure.CONTENT_MISMATCH, result.failure)
     }
+    @Test
+    fun rejectsUnexpectedLeadingOrTrailingSpaces() {
+        val result = MicrosoftNcsiValidator.assess(200, " Microsoft Connect Test ")
+        assertFalse(result.successful)
+        assertEquals(NcsiHttpFailure.CONTENT_MISMATCH, result.failure)
+    }
+
 }
