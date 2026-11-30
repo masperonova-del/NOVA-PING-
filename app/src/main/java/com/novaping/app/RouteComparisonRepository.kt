@@ -83,7 +83,7 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         val trimmed = JSONArray()
         val start = (history.length() - MAX_EVIDENCE_HISTORY).coerceAtLeast(0)
         for (index in start until history.length()) {
-            history.optJSONObject(index)?.let(trimmed::put)
+            history.optJSONObject(index)?.let { trimmed.put(it) }
         }
         preferences.edit().putString(KEY_EVIDENCE_HISTORY, trimmed.toString()).apply()
     }
@@ -91,9 +91,14 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
     @Synchronized
     fun pathSelectionDecision(currentPathId: String, nowMillis: Long = System.currentTimeMillis()): PathSelectionDecision {
         val history = readArray(KEY_EVIDENCE_HISTORY)
+        val latestCandidateId = (history.length() - 1 downTo 0)
+            .firstNotNullOfOrNull { index ->
+                history.optJSONObject(index)?.optString("candidateId")?.takeIf { it.isNotBlank() }
+            }
         val evidence = (0 until history.length()).mapNotNull { index ->
             runCatching {
                 val item = history.getJSONObject(index)
+                if (item.getString("candidateId") != latestCandidateId) return@runCatching null
                 PathExperimentEvidence(
                     experimentId = item.getString("experimentId"),
                     candidateId = item.getString("candidateId"),
