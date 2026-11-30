@@ -117,3 +117,9 @@ Endpoint candidate statistics are calculated from the retained bounded sample, n
 from all historical packets. The session-level accepted count and buffer-eviction count
 must therefore be read alongside per-endpoint packet counts. These are observation
 integrity metrics, not proof of a match-server role, RTT, loss, or game performance.
+
+The stored lifecycle marker also includes the timestamp of the last published snapshot.
+For an unexpectedly interrupted service, accepted/retained/evicted counters are therefore
+the values from that last snapshot, not a guaranteed final count at the exact instant
+Android terminated the process. A controlled stop publishes a final in-memory summary
+before clearing the candidate sample.
