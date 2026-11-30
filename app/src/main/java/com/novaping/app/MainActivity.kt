@@ -1670,7 +1670,7 @@ class MainActivity : Activity() {
         if (path == RouteComparisonPath.CANDIDATE && candidateLabel.isNullOrBlank()) {
             showMeasurementDialog(
                 "Nom du candidat requis",
-                "Saisis un nom stable pour ce profil ou serveur candidat. Le même nom devra être conservé pour les trois captures."
+                "Saisis un nom stable pour le profil et le serveur candidat. Ce nom est une déclaration, pas une identité vérifiée par Android. Conserve exactement la même configuration pour les trois captures et les expériences suivantes."
             )
             return
         }
@@ -1737,7 +1737,7 @@ class MainActivity : Activity() {
         val externalCandidateAvailable = snapshot?.vpnActive == true && !ownNovaTunnelActive
         val directAvailable = snapshot != null && !snapshot.vpnActive
         val availability = when {
-            externalCandidateAvailable -> "VPN externe détecté. Tu peux capturer CANDIDATE avec le même profil pour les trois paires."
+            externalCandidateAvailable -> "VPN externe détecté. CANDIDATE disponible. Le nom saisi identifie une configuration déclarée par l'utilisateur ; Android ne vérifie pas le serveur VPN distant. Garde exactement le même profil et serveur pour les trois paires."
             ownNovaTunnelActive -> "Tunnel NOVA PING actif : il ne peut pas servir de candidat tant qu'il n'utilise pas un relais distant vérifié."
             snapshot?.vpnActive == true -> "VPN actif, mais réseau physique sous-jacent non identifiable de façon unique : candidat non accepté."
             else -> "Aucun VPN candidat externe détecté. DIRECT reste disponible ; CANDIDATE est verrouillé jusqu'à l'activation d'un VPN externe."
