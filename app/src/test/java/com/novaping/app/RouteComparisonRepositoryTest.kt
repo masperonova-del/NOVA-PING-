@@ -61,6 +61,25 @@ class RouteComparisonRepositoryTest {
 
 
     @Test
+    fun refusesToArchiveEvidenceBeforeTheLastBatchHasCompleted() {
+        val preferences = InMemorySharedPreferences()
+        val repository = RouteComparisonRepository(preferences)
+        val experimentId = repository.experimentId()
+        val result = recordCompleteExperiment(repository, experimentId, "relay-A", candidateScore = 5L)
+
+        try {
+            repository.recordCompletedComparison(
+                result,
+                candidateId = "relay-A",
+                completedAtEpochMs = 12_999L
+            )
+            throw AssertionError("Expected an experiment completion time earlier than its final batch to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // The archive timestamp cannot precede the final measured batch.
+        }
+    }
+
+    @Test
     fun acknowledgementSurvivesRepositoryRecreation() {
         val preferences = InMemorySharedPreferences()
         repeat(3) { index ->
