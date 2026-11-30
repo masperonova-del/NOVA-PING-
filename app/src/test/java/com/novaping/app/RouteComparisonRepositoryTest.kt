@@ -8,7 +8,7 @@ import org.json.JSONObject
 
 class RouteComparisonRepositoryTest {
     @Test
-    fun completedEvidenceSurvivesResetAndRepositoryRecreation() {
+    fun refusesToArchiveEvidenceWithoutBothCompletePaths() {
         val preferences = InMemorySharedPreferences()
         val repository = RouteComparisonRepository(preferences)
         val experimentId = repository.experimentId()
@@ -17,29 +17,26 @@ class RouteComparisonRepositoryTest {
             RouteComparisonPath.DIRECT,
             sampleBatch(experimentId)
         )
-        repository.recordCompletedComparison(
-            RouteComparisonResult(
-                RouteComparisonVerdict.PROMISING,
-                3,
-                "HTTPS checkpoints improved",
-                listOf("HTTPS controls are not CODM match servers")
-            ),
-            candidateId = "relay-A",
-            completedAtEpochMs = 10_000L
-        )
+        try {
+            repository.recordCompletedComparison(
+                RouteComparisonResult(
+                    RouteComparisonVerdict.PROMISING,
+                    3,
+                    "HTTPS checkpoints improved",
+                    listOf("HTTPS controls are not CODM match servers")
+                ),
+                candidateId = "relay-A",
+                completedAtEpochMs = 10_000L
+            )
+            throw AssertionError("Expected incomplete DIRECT/CANDIDATE paths to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Both complete paths are mandatory before evidence can be archived.
+        }
 
-        repository.reset()
-
-        val recreatedRepository = RouteComparisonRepository(preferences)
-        val decision = recreatedRepository.pathSelectionDecision(
-            currentPathId = "DIRECT",
-            nowMillis = 11_000L
-        )
-
+        val decision = RouteComparisonRepository(preferences)
+            .pathSelectionDecision(currentPathId = "DIRECT", nowMillis = 11_000L)
         assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, decision.action)
-        assertEquals("relay-A", decision.candidateId)
-        assertEquals(1, decision.qualifyingExperiments)
-        assertEquals(3, decision.requiredExperiments)
+        assertEquals(0, decision.qualifyingExperiments)
     }
 
     @Test
@@ -72,7 +69,14 @@ class RouteComparisonRepositoryTest {
             val experimentId = repository.experimentId()
             repository.save(
                 RouteComparisonPath.DIRECT,
-                sampleBatch(experimentId, batchId = "batch-$index")
+                sampleBatch(experimentId, batchId = "direct-$index")
+            )
+            repository.save(
+                RouteComparisonPath.CANDIDATE,
+                sampleBatch(experimentId, batchId = "candidate-$index").copy(
+                    label = "CANDIDATE", vpnLabel = "relay-A",
+                    startedAtEpochMs = 3_000L, completedAtEpochMs = 4_000L
+                )
             )
             repository.recordCompletedComparison(
                 RouteComparisonResult(
@@ -114,7 +118,9 @@ class RouteComparisonRepositoryTest {
                 RouteComparisonPath.CANDIDATE,
                 sampleBatch(experimentId, batchId = "candidate-$index").copy(
                     label = "CANDIDATE",
-                    vpnLabel = "relay-A"
+                    vpnLabel = "relay-A",
+                    startedAtEpochMs = 3_000L,
+                    completedAtEpochMs = 4_000L
                 )
             )
             repository.recordCompletedComparison(
@@ -149,10 +155,16 @@ class RouteComparisonRepositoryTest {
                 RouteComparisonPath.DIRECT,
                 sampleBatch(experimentId, batchId = "direct-$index")
             )
+            repository.save(
+                RouteComparisonPath.CANDIDATE,
+                sampleBatch(experimentId, batchId = "candidate-$index").copy(
+                    label = "CANDIDATE", vpnLabel = "relay-A",
+                    startedAtEpochMs = 3_000L, completedAtEpochMs = 4_000L
+                )
+            )
             repository.recordCompletedComparison(
                 RouteComparisonResult(
-                    if (index == 1) RouteComparisonVerdict.REGRESSION
-                    else RouteComparisonVerdict.PROMISING,
+                    RouteComparisonVerdict.INCONCLUSIVE,
                     3,
                     "experiment-$index",
                     emptyList()
@@ -166,7 +178,7 @@ class RouteComparisonRepositoryTest {
         val decision = RouteComparisonRepository(preferences)
             .pathSelectionDecision(currentPathId = "DIRECT", nowMillis = 24_000L)
 
-        assertEquals(PathSelectionAction.REJECT_CANDIDATE, decision.action)
+        assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, decision.action)
     }
 
     @Test
@@ -183,6 +195,8 @@ class RouteComparisonRepositoryTest {
             sampleBatch(experimentId, batchId = "candidate").copy(
                 label = "CANDIDATE",
                 vpnLabel = "relay-A",
+                startedAtEpochMs = 3_000L,
+                completedAtEpochMs = 4_000L,
                 networkFingerprint = "different-physical-network"
             )
         )
