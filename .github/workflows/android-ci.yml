@@ -223,13 +223,45 @@ jobs:
           done
       - name: Generate release dependency inventory
         run: gradle :app:dependencies --configuration releaseRuntimeClasspath > dependency-report.txt
-      - name: Upload debug and release APKs
+      # Pull-request builds cannot access repository signing secrets. They remain
+      # test-only and must never publish an installable APK signed by an ephemeral key.
+      - name: Verify persistent debug APK signing certificate
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          NOVA_KEYSTORE_PASSWORD: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
+          NOVA_KEY_ALIAS: ${{ secrets.NOVA_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "${NOVA_KEYSTORE_PATH:-}" || {
+            echo "Persistent signing keystore is unavailable; refusing to publish an APK." >&2
+            exit 1
+          }
+          test -n "${NOVA_KEYSTORE_PASSWORD:-}" || {
+            echo "Signing password is unavailable; refusing to publish an APK." >&2
+            exit 1
+          }
+          test -n "${NOVA_KEY_ALIAS:-}" || {
+            echo "Signing alias is unavailable; refusing to publish an APK." >&2
+            exit 1
+          }
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          bash scripts/verify-apk-signature.sh "$APK" "$NOVA_KEYSTORE_PATH" "$NOVA_KEY_ALIAS" "$APKSIGNER" | tee signing-certificate.txt
+
+      - name: Explain pull-request artifact restriction
+        if: github.event_name == 'pull_request'
+        run: echo "PR build passed, but no APK artifact is published because PR jobs cannot access the persistent signing key."
+
+      - name: Upload installable signed Debug APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: nova-ping-certification-apks
+          name: nova-ping-installable-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/app-release-unsigned.apk
+            signing-certificate.txt
       - name: Upload dependency inventory
         uses: actions/upload-artifact@v4
         with:
