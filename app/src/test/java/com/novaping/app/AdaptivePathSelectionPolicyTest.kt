@@ -14,7 +14,11 @@ class AdaptivePathSelectionPolicyTest {
         experiment,
         candidate,
         completed,
-        RouteComparisonResult(verdict, pairs, "test", listOf("HTTPS control endpoints only"))
+        RouteComparisonResult(verdict, pairs, "test", listOf("HTTPS control endpoints only")),
+        networkFingerprint = "wifi-fingerprint-1",
+        transport = NetworkTransport.WIFI,
+        measurementProfile = "HTTPS_CONTROL_V1",
+        targetFingerprint = "cloudflare|google|microsoft"
     )
 
     @Test fun requiresThreeIndependentPromisingExperiments() {
