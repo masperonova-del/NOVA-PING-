@@ -216,7 +216,9 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
                         it.networkFingerprint == latestEvidence.networkFingerprint &&
                         it.transport == latestEvidence.transport &&
                         it.measurementProfile == latestEvidence.measurementProfile &&
-                        it.targetFingerprint == latestEvidence.targetFingerprint
+                        it.targetFingerprint == latestEvidence.targetFingerprint &&
+                        it.directProvenanceLevel == latestEvidence.directProvenanceLevel &&
+                        it.candidateProvenanceLevel == latestEvidence.candidateProvenanceLevel
                 }
                 .asReversed()
         }
