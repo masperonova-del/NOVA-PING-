@@ -45,10 +45,13 @@ private const val ACTION_STABILITY_HISTORY_UPDATED = "com.novaping.app.action.ST
 
 private data class ProbeTarget(val name: String, val endpoint: String)
 private data class InstalledLaunchableApp(val label: String, val packageName: String)
-private data class ComparisonNetworkSnapshot(
+data class ComparisonNetworkSnapshot(
     val transport: NetworkTransport,
     val fingerprint: String,
-    val vpnActive: Boolean
+    val vpnActive: Boolean,
+    /** Android network used for the actual probe sockets (VPN network for candidate runs). */
+    val probeNetworkHandle: Long = 0L,
+    val probeNetwork: Network? = null
 )
 private data class TargetResult(
     val target: ProbeTarget,
@@ -1374,6 +1377,7 @@ class MainActivity : Activity() {
         routeResults.removeAllViews()
         routeResults.addView(label("5 essais indépendants par destination — analyse DNS, TCP, TLS et HTTP…", 13f, mutedColor, false, Gravity.START))
         val sessionStartedAtEpochMs = System.currentTimeMillis()
+        val comparisonGuard = comparisonSnapshot?.let { RouteExperimentGuard(it) }
         executor.execute {
             val samplesByTarget = targets.associateWith { mutableListOf<RouteProbeOutcome>() }
             var interrupted: String? = null
@@ -1392,11 +1396,28 @@ class MainActivity : Activity() {
                         }
                         networkIssue = sessionStartNetwork.issueComparedTo(currentNetworkObservation())
                         if (networkIssue != null) break@routeLoop
+                        if (comparisonGuard != null &&
+                            !comparisonGuard.validate(currentComparisonNetworkSnapshot())
+                        ) {
+                            interrupted = comparisonGuard.abortReason()
+                            break@routeLoop
+                        }
 
-                        samplesByTarget.getValue(target).add(RouteProbe.measure(target.endpoint))
+                        samplesByTarget.getValue(target).add(
+                            RouteProbe.measure(
+                                target.endpoint,
+                                network = comparisonSnapshot?.probeNetwork
+                            )
+                        )
 
                         networkIssue = sessionStartNetwork.issueComparedTo(currentNetworkObservation())
                         if (networkIssue != null) break@routeLoop
+                        if (comparisonGuard != null &&
+                            !comparisonGuard.validate(currentComparisonNetworkSnapshot())
+                        ) {
+                            interrupted = comparisonGuard.abortReason()
+                            break@routeLoop
+                        }
                         if (targetIndex < cycleOrder.lastIndex) Thread.sleep(200)
                     }
                 }
@@ -1404,6 +1425,13 @@ class MainActivity : Activity() {
                 interrupted = error.message ?: "Erreur inconnue pendant l'analyse"
             }
 
+            if (comparisonGuard != null && interrupted == null && networkIssue == null) {
+                if (!comparisonGuard.validate(currentComparisonNetworkSnapshot())) {
+                    interrupted = comparisonGuard.abortReason()
+                } else {
+                    comparisonGuard.complete()
+                }
+            }
             val sessionEndedAtEpochMs = System.currentTimeMillis()
             val sessionEndNetwork = currentNetworkObservation()
             if (networkIssue == null) {
@@ -1531,11 +1559,33 @@ class MainActivity : Activity() {
                     routeResults.addView(detail)
                 }
 
+                val recentNetworkEvents = runCatching {
+                    val stored = JSONArray(
+                        getSharedPreferences("nova_ping_history", MODE_PRIVATE)
+                            .getString("stability_events", "[]")
+                    )
+                    buildList {
+                        for (index in 0 until stored.length()) {
+                            val item = stored.optJSONObject(index) ?: continue
+                            val type = runCatching {
+                                NetworkStabilityEventType.valueOf(item.optString("type"))
+                            }.getOrNull() ?: continue
+                            add(NetworkStabilityEvent(
+                                type = type,
+                                timestampMillis = item.optLong("timestamp", -1L),
+                                details = item.optString("details")
+                            ))
+                        }
+                    }
+                }.getOrDefault(emptyList())
+
                 val boostAssessment = if (networkIssue == null) {
                     NovaBoostEngine.assess(
                         context = context,
                         aggregates = aggregates,
-                        gameProfile = GameCatalog.findByDisplayName(gameSpinner.selectedItem?.toString() ?: "Autre jeu")
+                        gameProfile = GameCatalog.findByDisplayName(gameSpinner.selectedItem?.toString() ?: "Autre jeu"),
+                        recentNetworkEvents = recentNetworkEvents,
+                        nowMillis = System.currentTimeMillis()
                     )
                 } else null
 
@@ -1556,6 +1606,14 @@ class MainActivity : Activity() {
                     boostCard.addView(label(
                         boostAssessment.evidenceSummary,
                         11f, accentColor, true, Gravity.START
+                    ).apply { setPadding(0, dp(2), 0, dp(6)) })
+                    boostCard.addView(label(
+                        "DÉCISION ADAPTATIVE : ${boostAssessment.adaptiveDecision.title}",
+                        13f, Color.WHITE, true, Gravity.START
+                    ).apply { setPadding(0, dp(8), 0, dp(3)) })
+                    boostCard.addView(label(
+                        "${boostAssessment.adaptiveDecision.explanation}\nTransitions récentes : ${boostAssessment.adaptiveDecision.recentTransitionCount}\nConfiance : ${boostAssessment.adaptiveDecision.confidence}",
+                        11f, mutedColor, false, Gravity.START
                     ).apply { setPadding(0, dp(2), 0, dp(6)) })
                     boostCard.addView(label(
                         "Jeu : ${boostAssessment.gameProfile.displayName}\nRoutage automatique : non disponible\nVPN démarré : non",
@@ -1620,7 +1678,7 @@ class MainActivity : Activity() {
         if (path == RouteComparisonPath.CANDIDATE && candidateLabel.isNullOrBlank()) {
             showMeasurementDialog(
                 "Nom du candidat requis",
-                "Saisis un nom stable pour ce profil ou serveur candidat. Le même nom devra être conservé pour les trois captures."
+                "Saisis un nom stable pour le profil et le serveur candidat. Ce nom est une déclaration, pas une identité vérifiée par Android. Conserve exactement la même configuration pour les trois captures et les expériences suivantes."
             )
             return
         }
@@ -1649,6 +1707,23 @@ class MainActivity : Activity() {
             else -> null
         }
 
+        // Android's public SDK does not expose NetworkCapabilities.getUnderlyingNetworks()
+        // (it is hidden/SystemApi). The legacy TYPE_VPN lookup can report one VPN
+        // underlay; require it to agree with the sole validated physical network.
+        val reportedVpnUnderlayTransport = if (vpnActive) {
+            @Suppress("DEPRECATION")
+            val vpnNetworkInfo = manager.getNetworkInfo(ConnectivityManager.TYPE_VPN) ?: return null
+            @Suppress("DEPRECATION")
+            when (vpnNetworkInfo.type) {
+                ConnectivityManager.TYPE_WIFI -> NetworkTransport.WIFI
+                ConnectivityManager.TYPE_MOBILE -> NetworkTransport.CELLULAR
+                ConnectivityManager.TYPE_ETHERNET -> NetworkTransport.ETHERNET
+                else -> return null
+            }
+        } else {
+            null
+        }
+
         val selected = if (!vpnActive) {
             val transport = physicalTransport(activeCapabilities) ?: return null
             if (!activeCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
@@ -1670,10 +1745,15 @@ class MainActivity : Activity() {
         }
 
         val (physicalNetwork, transport) = selected
+        if (vpnActive &&
+            !VpnUnderlayConsistency.matches(transport, reportedVpnUnderlayTransport)
+        ) return null
         return ComparisonNetworkSnapshot(
             transport = transport,
             fingerprint = "${transport.name}:${physicalNetwork.networkHandle}",
-            vpnActive = vpnActive
+            vpnActive = vpnActive,
+            probeNetworkHandle = active.networkHandle,
+            probeNetwork = active
         )
     }
 
@@ -1687,7 +1767,7 @@ class MainActivity : Activity() {
         val externalCandidateAvailable = snapshot?.vpnActive == true && !ownNovaTunnelActive
         val directAvailable = snapshot != null && !snapshot.vpnActive
         val availability = when {
-            externalCandidateAvailable -> "VPN externe détecté. Tu peux capturer CANDIDATE avec le même profil pour les trois paires."
+            externalCandidateAvailable -> "VPN externe détecté. CANDIDATE disponible. Le nom saisi identifie une configuration déclarée par l'utilisateur ; Android ne vérifie pas le serveur VPN distant. Garde exactement le même profil et serveur pour les trois paires."
             ownNovaTunnelActive -> "Tunnel NOVA PING actif : il ne peut pas servir de candidat tant qu'il n'utilise pas un relais distant vérifié."
             snapshot?.vpnActive == true -> "VPN actif, mais réseau physique sous-jacent non identifiable de façon unique : candidat non accepté."
             else -> "Aucun VPN candidat externe détecté. DIRECT reste disponible ; CANDIDATE est verrouillé jusqu'à l'activation d'un VPN externe."
@@ -1701,17 +1781,96 @@ class MainActivity : Activity() {
     }
 
     private fun compareRouteComparison() {
-        val result = RouteComparisonEngine.compare(
-            routeComparisonRepository.batches(RouteComparisonPath.DIRECT),
-            routeComparisonRepository.batches(RouteComparisonPath.CANDIDATE)
-        )
+        val directBatches = routeComparisonRepository.batches(RouteComparisonPath.DIRECT)
+        val candidateBatches = routeComparisonRepository.batches(RouteComparisonPath.CANDIDATE)
+        val result = RouteComparisonEngine.compare(directBatches, candidateBatches)
+        val candidateId = candidateBatches.firstOrNull()?.vpnLabel
+        val experimentEligible =
+            result.validPairs >= MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS &&
+                !candidateId.isNullOrBlank()
+        var archiveError: String? = null
+        val experimentArchived = if (experimentEligible) {
+            runCatching {
+                routeComparisonRepository.recordCompletedComparison(result, candidateId!!)
+            }.onFailure { error ->
+                archiveError = error.message ?: "validation de l'archive refusée"
+            }.isSuccess
+        } else {
+            false
+        }
+        val selection = if (experimentArchived) {
+            routeComparisonRepository.pathSelectionDecision(currentPathId = "DIRECT")
+        } else {
+            PathSelectionDecision(
+                action = PathSelectionAction.COLLECT_MORE_EVIDENCE,
+                candidateId = candidateId,
+                qualifyingExperiments = 0,
+                requiredExperiments = AdaptivePathSelectionPolicy.REQUIRED_INDEPENDENT_EXPERIMENTS,
+                explanation = archiveError?.let {
+                    "Expérience non archivée : $it. Corrige ou recommence la comparaison ; aucune recommandation n'est émise."
+                } ?: "Comparaison incomplète ou insuffisante : aucune nouvelle preuve adaptative n'a été ajoutée."
+            )
+        }
+        val selectionLabel = when (selection.action) {
+            PathSelectionAction.REQUEST_USER_APPROVAL -> "APPROBATION UTILISATEUR REQUISE"
+            PathSelectionAction.REJECT_CANDIDATE -> "CANDIDAT REJETÉ"
+            PathSelectionAction.HOLD_CURRENT_PATH -> "CONSERVER LE CHEMIN ACTUEL"
+            PathSelectionAction.KEEP_ALREADY_SELECTED_PATH -> "CHEMIN DÉJÀ SÉLECTIONNÉ"
+            PathSelectionAction.COLLECT_MORE_EVIDENCE -> "COLLECTER DAVANTAGE DE PREUVES"
+        }
         val details = buildString {
             append(result.summary)
             append("\n\nPaires valides : ${result.validPairs}/${MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS}")
             append("\nVerdict : ${result.verdict}")
             result.limitations.forEach { append("\n• ").append(it) }
+            append("\n\nSÉLECTION ADAPTATIVE — ${selectionLabel}")
+            append("\nCandidat : ${selection.candidateId ?: "aucun"}")
+            append("\nExpériences favorables indépendantes : ${selection.qualifyingExperiments}/${selection.requiredExperiments}")
+            append("\n${selection.explanation}")
+            if (experimentArchived) {
+                append("\n\nExpérience archivée. Une nouvelle expérience indépendante est prête ; l'historique des preuves est conservé.")
+            }
+            append("\n\nAucun changement de routage n'est appliqué. Les résultats concernent uniquement les points de contrôle HTTPS, pas le ping CODM.")
         }
-        showMeasurementDialog("Comparaison DIRECT / CANDIDATE", details)
+        if (experimentArchived) {
+            // Rotate the working experiment only after its evidence was safely archived.
+            routeComparisonRepository.reset()
+            refreshRouteComparisonStatus()
+        }
+        if (selection.action == PathSelectionAction.REQUEST_USER_APPROVAL &&
+            !selection.candidateId.isNullOrBlank()
+        ) {
+            showAdaptiveRecommendationDialog(details, selection.candidateId)
+        } else {
+            showMeasurementDialog("Comparaison DIRECT / CANDIDATE", details)
+        }
+    }
+
+    private fun showAdaptiveRecommendationDialog(content: String, candidateId: String) {
+        val text = TextView(this).apply {
+            this.text = content
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setTextIsSelectable(true)
+        }
+        val scroll = ScrollView(this).apply {
+            addView(text)
+            setBackgroundColor(backgroundColor)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Recommandation adaptative")
+            .setView(scroll)
+            .setNegativeButton("FERMER", null)
+            .setPositiveButton("CONFIRMER LA RECOMMANDATION") { _, _ ->
+                routeComparisonRepository.recordRecommendationAcknowledgement(candidateId)
+                Toast.makeText(
+                    this,
+                    "Confirmation enregistrée. Aucun changement de réseau ou de routage n'a été effectué.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            .show()
     }
 
     private fun confirmResetRouteComparison() {

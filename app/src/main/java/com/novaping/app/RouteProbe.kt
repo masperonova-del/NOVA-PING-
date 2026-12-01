@@ -1,5 +1,6 @@
 package com.novaping.app
 
+import android.net.Network
 import android.os.SystemClock
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -88,7 +89,7 @@ data class RouteProbeOutcome(
 
 /** Measures fresh HTTPS connections to public control endpoints, not game servers. */
 object RouteProbe {
-    fun measure(endpoint: String, timeoutMs: Int = 1800): RouteProbeOutcome {
+    fun measure(endpoint: String, timeoutMs: Int = 1800, network: Network? = null): RouteProbeOutcome {
         require(timeoutMs > 0) { "timeoutMs must be positive" }
         val totalStart = SystemClock.elapsedRealtime()
         var dnsMs: Long? = null
@@ -116,14 +117,16 @@ object RouteProbe {
             val port = if (url.port > 0) url.port else 443
 
             val dnsStart = SystemClock.elapsedRealtime()
-            val addresses = InetAddress.getAllByName(host)
+            // Bind DNS and TCP to the exact Android Network selected for this comparison.
+            // A VPN candidate therefore uses the VPN Network, not an implicit process default.
+            val addresses = network?.getAllByName(host) ?: InetAddress.getAllByName(host)
             dnsMs = SystemClock.elapsedRealtime() - dnsStart
             resolvedAddresses = addresses.map { it.hostAddress ?: it.toString() }
             if (addresses.isEmpty()) throw java.net.UnknownHostException(host)
 
             var lastConnectError: java.io.IOException? = null
             for (address in addresses) {
-                val candidate = Socket()
+                val candidate = network?.socketFactory?.createSocket() ?: Socket()
                 val connectStart = SystemClock.elapsedRealtime()
                 val family = if (address is Inet6Address) "IPv6" else "IPv4"
                 try {

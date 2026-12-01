@@ -17,7 +17,15 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         private const val KEY_EXPERIMENT_ID = "route_comparison_experiment_id"
         private const val KEY_DIRECT = "route_comparison_direct_batches"
         private const val KEY_CANDIDATE = "route_comparison_candidate_batches"
+        private const val KEY_EVIDENCE_HISTORY = "route_comparison_evidence_history"
+        private const val KEY_ACKNOWLEDGED_CANDIDATE = "route_comparison_acknowledged_candidate"
+        private const val KEY_ACKNOWLEDGEMENT_AT = "route_comparison_acknowledgement_at"
+        private const val KEY_ACK_NETWORK = "route_comparison_ack_network"
+        private const val KEY_ACK_TRANSPORT = "route_comparison_ack_transport"
+        private const val KEY_ACK_PROFILE = "route_comparison_ack_profile"
+        private const val KEY_ACK_TARGET = "route_comparison_ack_target"
         private const val MAX_BATCHES_PER_PATH = 3
+        private const val MAX_EVIDENCE_HISTORY = 30
     }
 
     @Synchronized
@@ -53,6 +61,187 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
             runCatching { decode(array.getJSONObject(index)) }.getOrNull()
         }
     }
+
+    /**
+     * Stores one completed experiment exactly once. Evidence survives reset so
+     * independent experiments can accumulate without retaining raw probe data.
+     */
+    @Synchronized
+    fun recordCompletedComparison(
+        result: RouteComparisonResult,
+        candidateId: String,
+        completedAtEpochMs: Long = System.currentTimeMillis()
+    ) {
+        require(candidateId.isNotBlank())
+        val id = experimentId()
+        val directBatches = batches(RouteComparisonPath.DIRECT)
+        val candidateBatches = batches(RouteComparisonPath.CANDIDATE)
+        val requiredPairs = MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS
+        require(directBatches.size == requiredPairs && candidateBatches.size == requiredPairs) {
+            "Une expérience complète exige exactement $requiredPairs lots DIRECT et $requiredPairs lots CANDIDATE."
+        }
+        require(directBatches.all { it.label == RouteComparisonPath.DIRECT.name && it.vpnLabel == null }) {
+            "Les lots DIRECT ne correspondent pas au profil attendu."
+        }
+        require(candidateBatches.all {
+            it.label == RouteComparisonPath.CANDIDATE.name && it.vpnLabel == candidateId
+        }) { "Les lots CANDIDATE ne correspondent pas au candidat déclaré." }
+        val allBatches = directBatches + candidateBatches
+        require(allBatches.all { it.experimentId == id }) {
+            "Tous les lots doivent appartenir à la même expérience."
+        }
+        require(allBatches.map { it.batchId }.distinct().size == allBatches.size) {
+            "Chaque lot doit posséder un identifiant unique."
+        }
+        require(completedAtEpochMs > 0L) {
+            "La date de fin de l'expérience doit être positive."
+        }
+        require(completedAtEpochMs >= allBatches.maxOf { it.completedAtEpochMs }) {
+            "Une expérience ne peut pas être archivée avant la fin de tous ses lots."
+        }
+        val reference = allBatches.first()
+        require(allBatches.all {
+            it.networkFingerprint == reference.networkFingerprint &&
+                it.transport == reference.transport &&
+                it.measurementProfile == reference.measurementProfile &&
+                it.targetFingerprint == reference.targetFingerprint
+        }) { "Les lots ne partagent pas le même contexte de mesure." }
+        val independentlyComputed = RouteComparisonEngine.compare(directBatches, candidateBatches)
+        require(
+            independentlyComputed.verdict == result.verdict &&
+                independentlyComputed.validPairs == result.validPairs &&
+                result.validPairs >= requiredPairs &&
+                result.verdict != RouteComparisonVerdict.INSUFFICIENT
+        ) { "Le verdict fourni ne correspond pas à la comparaison recalculée depuis les lots archivés." }
+        val history = readArray(KEY_EVIDENCE_HISTORY)
+        if ((0 until history.length()).any { history.optJSONObject(it)?.optString("experimentId") == id }) {
+            return
+        }
+        val latestArchivedAt = (0 until history.length()).mapNotNull { index ->
+            history.optJSONObject(index)?.optLong("completedAtEpochMs")?.takeIf { it > 0L }
+        }.maxOrNull()
+        require(latestArchivedAt == null || completedAtEpochMs >= latestArchivedAt) {
+            "Une expérience ne peut pas être ajoutée après une preuve plus récente si sa date de fin est antérieure."
+        }
+        history.put(JSONObject().apply {
+            put("experimentId", id)
+            put("candidateId", candidateId)
+            put("completedAtEpochMs", completedAtEpochMs)
+            put("verdict", result.verdict.name)
+            put("validPairs", result.validPairs)
+            put("summary", result.summary)
+            put("networkFingerprint", reference.networkFingerprint)
+            put("transport", reference.transport.name)
+            put("measurementProfile", reference.measurementProfile)
+            put("targetFingerprint", reference.targetFingerprint)
+        })
+        val trimmed = JSONArray()
+        val start = (history.length() - MAX_EVIDENCE_HISTORY).coerceAtLeast(0)
+        for (index in start until history.length()) {
+            history.optJSONObject(index)?.let { trimmed.put(it) }
+        }
+        preferences.edit().putString(KEY_EVIDENCE_HISTORY, trimmed.toString()).apply()
+    }
+
+    /**
+     * Records that the user acknowledged a recommendation. This is not a route
+     * change and must never be interpreted as proof that Android changed paths.
+     */
+    @Synchronized
+    fun recordRecommendationAcknowledgement(
+        candidateId: String,
+        acknowledgedAtEpochMs: Long = System.currentTimeMillis()
+    ) {
+        require(candidateId.isNotBlank())
+        require(acknowledgedAtEpochMs > 0L)
+        val latestEvidence = readArray(KEY_EVIDENCE_HISTORY).let { history ->
+            (0 until history.length()).mapNotNull { index ->
+                runCatching { decodeEvidence(history.getJSONObject(index)) }.getOrNull()
+            }.lastOrNull()?.takeIf { it.candidateId == candidateId }
+        }
+        preferences.edit().apply {
+            putString(KEY_ACKNOWLEDGED_CANDIDATE, candidateId)
+            putLong(KEY_ACKNOWLEDGEMENT_AT, acknowledgedAtEpochMs)
+            if (latestEvidence != null) {
+                putString(KEY_ACK_NETWORK, latestEvidence.networkFingerprint)
+                putString(KEY_ACK_TRANSPORT, latestEvidence.transport.name)
+                putString(KEY_ACK_PROFILE, latestEvidence.measurementProfile)
+                putString(KEY_ACK_TARGET, latestEvidence.targetFingerprint)
+            } else {
+                remove(KEY_ACK_NETWORK)
+                remove(KEY_ACK_TRANSPORT)
+                remove(KEY_ACK_PROFILE)
+                remove(KEY_ACK_TARGET)
+            }
+        }.apply()
+    }
+
+    @Synchronized
+    fun pathSelectionDecision(currentPathId: String, nowMillis: Long = System.currentTimeMillis()): PathSelectionDecision {
+        // Decode each record independently. A malformed or legacy entry must not
+        // hide otherwise valid evidence that was persisted before it.
+        val decodedEvidence = readArray(KEY_EVIDENCE_HISTORY).let { history ->
+            (0 until history.length()).mapNotNull { index ->
+                runCatching { decodeEvidence(history.getJSONObject(index)) }.getOrNull()
+            }
+        }
+        // Only the newest uninterrupted candidate sequence may contribute to
+        // one recommendation. Filtering the whole history by candidate ID would
+        // let old evidence for candidate A survive an intervening candidate B
+        // and be reused if the user later labels a different configuration A.
+        val latestEvidence = decodedEvidence.lastOrNull()
+        val evidence = if (latestEvidence == null) {
+            emptyList()
+        } else {
+            // A change of measurement context starts a new evidence sequence too.
+            // Old results from another Wi-Fi/cellular network or probe profile must
+            // neither inflate confidence nor permanently block a fresh sequence.
+            decodedEvidence.asReversed()
+                .takeWhile {
+                    it.candidateId == latestEvidence.candidateId &&
+                        it.networkFingerprint == latestEvidence.networkFingerprint &&
+                        it.transport == latestEvidence.transport &&
+                        it.measurementProfile == latestEvidence.measurementProfile &&
+                        it.targetFingerprint == latestEvidence.targetFingerprint
+                }
+                .asReversed()
+        }
+        val latestCandidateId = latestEvidence?.candidateId
+        val acknowledgedCandidate = preferences.getString(KEY_ACKNOWLEDGED_CANDIDATE, null)
+        val acknowledgementAt = preferences.getLong(KEY_ACKNOWLEDGEMENT_AT, 0L)
+        val acknowledgementMatchesLatestContext = latestEvidence != null &&
+            preferences.getString(KEY_ACK_NETWORK, null) == latestEvidence.networkFingerprint &&
+            preferences.getString(KEY_ACK_TRANSPORT, null) == latestEvidence.transport.name &&
+            preferences.getString(KEY_ACK_PROFILE, null) == latestEvidence.measurementProfile &&
+            preferences.getString(KEY_ACK_TARGET, null) == latestEvidence.targetFingerprint
+        val recentAcknowledgement = acknowledgementAt.takeIf {
+            acknowledgedCandidate == latestCandidateId &&
+                acknowledgementMatchesLatestContext && it > 0L
+        }
+        return AdaptivePathSelectionPolicy.evaluate(
+            currentPathId = currentPathId,
+            evidence = evidence,
+            nowMillis = nowMillis,
+            lastAcknowledgementAtEpochMs = recentAcknowledgement
+        )
+    }
+
+    private fun decodeEvidence(item: JSONObject): PathExperimentEvidence =
+        PathExperimentEvidence(
+            experimentId = item.getString("experimentId"),
+            candidateId = item.getString("candidateId"),
+            completedAtEpochMs = item.getLong("completedAtEpochMs"),
+            result = RouteComparisonResult(
+                verdict = RouteComparisonVerdict.valueOf(item.getString("verdict")),
+                validPairs = item.getInt("validPairs"),
+                summary = item.optString("summary"),
+                limitations = listOf("Historique local de comparaisons HTTPS.")
+            ),
+            networkFingerprint = item.getString("networkFingerprint"),
+            transport = NetworkTransport.valueOf(item.getString("transport")),
+            measurementProfile = item.getString("measurementProfile"),
+            targetFingerprint = item.getString("targetFingerprint")
+        )
 
     @Synchronized
     fun reset() {
