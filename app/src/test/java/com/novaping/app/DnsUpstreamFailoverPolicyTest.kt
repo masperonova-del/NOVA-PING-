@@ -18,6 +18,16 @@ class DnsUpstreamFailoverPolicyTest {
     }
 
     @Test
+    fun usesPrimaryAloneWhenNetworkAdvertisesNoFallback() {
+        val primary = InetAddress.getByName("192.0.2.1")
+
+        assertEquals(
+            listOf(primary),
+            DnsUpstreamFailoverPolicy.ordered(primary, emptyList())
+        )
+    }
+
+    @Test
     fun removesDuplicateAdvertisedServersWithoutChangingPriority() {
         val primary = InetAddress.getByName("192.0.2.1")
         val fallback = InetAddress.getByName("192.0.2.2")
