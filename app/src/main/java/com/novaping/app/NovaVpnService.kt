@@ -252,13 +252,17 @@ internal class NovaVpnService : VpnService() {
             ?: throw IllegalStateException("Aucun réseau Internet actif")
         val linkProperties: LinkProperties = connectivity.getLinkProperties(underlying)
             ?: throw IllegalStateException("Configuration du réseau indisponible")
-        val dnsServer = linkProperties.dnsServers.firstOrNull()
+        val dnsServers = linkProperties.dnsServers
+        val dnsServer = dnsServers.firstOrNull()
             ?: throw IllegalStateException("Aucun serveur DNS numérique fourni par le réseau")
+        val fallbackDnsServers = DnsUpstreamFailoverPolicy.ordered(dnsServer, dnsServers.drop(1))
+            .drop(1)
 
         val resolver = ProtectedDnsResolver(
             resolverAddress = dnsServer,
             protectDatagramSocket = { protectSocket(it, "DNS_UDP", upstreamSocketsRequireProtection) },
-            protectTcpSocket = { protectSocket(it, "DNS_TCP", upstreamSocketsRequireProtection) }
+            protectTcpSocket = { protectSocket(it, "DNS_TCP", upstreamSocketsRequireProtection) },
+            fallbackResolverAddresses = fallbackDnsServers
         )
         val localBridge = LocalSocks5Bridge(
             protectUpstreamSocket = { protectSocket(it, "TCP_CONNECT", upstreamSocketsRequireProtection) },
