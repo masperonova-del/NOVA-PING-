@@ -269,6 +269,7 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         put("completedAtEpochMs", batch.completedAtEpochMs)
         put("measurementProfile", batch.measurementProfile)
         put("targetFingerprint", batch.targetFingerprint)
+        put("provenanceLevel", batch.provenanceLevel.name)
         put("aggregates", JSONArray().apply {
             batch.aggregates.forEach { aggregate ->
                 put(JSONObject().apply {
@@ -325,7 +326,10 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
             startedAtEpochMs = json.getLong("startedAtEpochMs"),
             completedAtEpochMs = json.getLong("completedAtEpochMs"),
             measurementProfile = json.getString("measurementProfile"),
-            targetFingerprint = json.getString("targetFingerprint")
+            targetFingerprint = json.getString("targetFingerprint"),
+            provenanceLevel = runCatching {
+                NetworkProvenanceLevel.valueOf(json.getString("provenanceLevel"))
+            }.getOrDefault(NetworkProvenanceLevel.UNKNOWN)
         )
     }
 
