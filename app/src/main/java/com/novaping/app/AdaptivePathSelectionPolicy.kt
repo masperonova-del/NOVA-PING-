@@ -82,7 +82,7 @@ object AdaptivePathSelectionPolicy {
         }
         if (!sameMeasurementContext) {
             return decision(PathSelectionAction.COLLECT_MORE_EVIDENCE, candidateId, 0,
-                "Les expériences proviennent de réseaux physiques, transports, profils ou destinations différents. Elles ne peuvent pas être cumulées ; recommence une série homogène.")
+                "Les expériences proviennent de contextes réseau, profils, destinations ou niveaux de provenance différents. Elles ne peuvent pas être cumulées ; une nouvelle série homogène est nécessaire.")
         }
         if (candidateId == currentPathId) {
             return decision(PathSelectionAction.KEEP_ALREADY_SELECTED_PATH, candidateId, 0,
