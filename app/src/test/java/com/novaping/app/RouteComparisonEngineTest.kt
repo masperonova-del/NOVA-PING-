@@ -256,6 +256,24 @@ class RouteComparisonEngineTest {
         assertEquals(2, result.validPairs)
     }
 
+    @Test fun rejectsMixedProvenanceLevelsInsideDirectSeries() {
+        val direct = directSeries().mapIndexed { index, batch ->
+            if (index == 2) batch.copy(provenanceLevel = NetworkProvenanceLevel.INFERRED_SINGLE_VISIBLE_UNDERLAY) else batch
+        }
+        val result = RouteComparisonEngine.compare(direct, candidateSeries())
+        assertEquals(RouteComparisonVerdict.INSUFFICIENT, result.verdict)
+        assertEquals(0, result.validPairs)
+    }
+
+    @Test fun rejectsMixedProvenanceLevelsInsideCandidateSeries() {
+        val candidate = candidateSeries().mapIndexed { index, batch ->
+            if (index == 2) batch.copy(provenanceLevel = NetworkProvenanceLevel.OBSERVED_ACTIVE_NETWORK) else batch
+        }
+        val result = RouteComparisonEngine.compare(directSeries(), candidate)
+        assertEquals(RouteComparisonVerdict.INSUFFICIENT, result.verdict)
+        assertEquals(0, result.validPairs)
+    }
+
     @Test fun acceptsExplicitlyInferredVpnUnderlayWithoutCallingItObserved() {
         val candidate = candidateSeries().map {
             it.copy(provenanceLevel = NetworkProvenanceLevel.INFERRED_SINGLE_VISIBLE_UNDERLAY)
