@@ -24,6 +24,8 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         private const val KEY_ACK_TRANSPORT = "route_comparison_ack_transport"
         private const val KEY_ACK_PROFILE = "route_comparison_ack_profile"
         private const val KEY_ACK_TARGET = "route_comparison_ack_target"
+        private const val KEY_ACK_DIRECT_PROVENANCE = "route_comparison_ack_direct_provenance"
+        private const val KEY_ACK_CANDIDATE_PROVENANCE = "route_comparison_ack_candidate_provenance"
         private const val MAX_BATCHES_PER_PATH = 3
         private const val MAX_EVIDENCE_HISTORY = 30
     }
@@ -99,6 +101,12 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         require(completedAtEpochMs >= allBatches.maxOf { it.completedAtEpochMs }) {
             "Une expérience ne peut pas être archivée avant la fin de tous ses lots."
         }
+        val directProvenance = directBatches.map { it.provenanceLevel }.distinct()
+        val candidateProvenance = candidateBatches.map { it.provenanceLevel }.distinct()
+        require(directProvenance.size == 1 && candidateProvenance.size == 1 &&
+            directProvenance.single() != NetworkProvenanceLevel.UNKNOWN &&
+            candidateProvenance.single() != NetworkProvenanceLevel.UNKNOWN
+        ) { "La provenance doit être connue et stable séparément pour DIRECT et CANDIDATE." }
         val reference = allBatches.first()
         require(allBatches.all {
             it.networkFingerprint == reference.networkFingerprint &&
@@ -134,6 +142,8 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
             put("transport", reference.transport.name)
             put("measurementProfile", reference.measurementProfile)
             put("targetFingerprint", reference.targetFingerprint)
+            put("directProvenanceLevel", directProvenance.single().name)
+            put("candidateProvenanceLevel", candidateProvenance.single().name)
         })
         val trimmed = JSONArray()
         val start = (history.length() - MAX_EVIDENCE_HISTORY).coerceAtLeast(0)
@@ -167,11 +177,15 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
                 putString(KEY_ACK_TRANSPORT, latestEvidence.transport.name)
                 putString(KEY_ACK_PROFILE, latestEvidence.measurementProfile)
                 putString(KEY_ACK_TARGET, latestEvidence.targetFingerprint)
+                putString(KEY_ACK_DIRECT_PROVENANCE, latestEvidence.directProvenanceLevel.name)
+                putString(KEY_ACK_CANDIDATE_PROVENANCE, latestEvidence.candidateProvenanceLevel.name)
             } else {
                 remove(KEY_ACK_NETWORK)
                 remove(KEY_ACK_TRANSPORT)
                 remove(KEY_ACK_PROFILE)
                 remove(KEY_ACK_TARGET)
+                remove(KEY_ACK_DIRECT_PROVENANCE)
+                remove(KEY_ACK_CANDIDATE_PROVENANCE)
             }
         }.apply()
     }
@@ -213,7 +227,9 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
             preferences.getString(KEY_ACK_NETWORK, null) == latestEvidence.networkFingerprint &&
             preferences.getString(KEY_ACK_TRANSPORT, null) == latestEvidence.transport.name &&
             preferences.getString(KEY_ACK_PROFILE, null) == latestEvidence.measurementProfile &&
-            preferences.getString(KEY_ACK_TARGET, null) == latestEvidence.targetFingerprint
+            preferences.getString(KEY_ACK_TARGET, null) == latestEvidence.targetFingerprint &&
+            preferences.getString(KEY_ACK_DIRECT_PROVENANCE, null) == latestEvidence.directProvenanceLevel.name &&
+            preferences.getString(KEY_ACK_CANDIDATE_PROVENANCE, null) == latestEvidence.candidateProvenanceLevel.name
         val recentAcknowledgement = acknowledgementAt.takeIf {
             acknowledgedCandidate == latestCandidateId &&
                 acknowledgementMatchesLatestContext && it > 0L
@@ -240,7 +256,13 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
             networkFingerprint = item.getString("networkFingerprint"),
             transport = NetworkTransport.valueOf(item.getString("transport")),
             measurementProfile = item.getString("measurementProfile"),
-            targetFingerprint = item.getString("targetFingerprint")
+            targetFingerprint = item.getString("targetFingerprint"),
+            directProvenanceLevel = runCatching {
+                NetworkProvenanceLevel.valueOf(item.getString("directProvenanceLevel"))
+            }.getOrDefault(NetworkProvenanceLevel.UNKNOWN),
+            candidateProvenanceLevel = runCatching {
+                NetworkProvenanceLevel.valueOf(item.getString("candidateProvenanceLevel"))
+            }.getOrDefault(NetworkProvenanceLevel.UNKNOWN)
         )
 
     @Synchronized
