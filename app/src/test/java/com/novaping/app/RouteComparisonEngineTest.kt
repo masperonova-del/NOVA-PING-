@@ -186,7 +186,8 @@ class RouteComparisonEngineTest {
         }
         val result = RouteComparisonEngine.compare(direct, candidate)
         assertEquals(RouteComparisonVerdict.INSUFFICIENT, result.verdict)
-        assertEquals(0, result.validPairs)
+        assertEquals(2, result.validPairs)
+        assertTrue(result.pairDiagnostics[2].contains("réseau physique différent"))
     }
 
     @Test fun rejectsPairSeriesCapturedOutOfOrder() {
