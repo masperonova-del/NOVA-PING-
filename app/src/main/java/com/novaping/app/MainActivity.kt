@@ -49,6 +49,7 @@ data class ComparisonNetworkSnapshot(
     val transport: NetworkTransport,
     val fingerprint: String,
     val vpnActive: Boolean,
+    val provenance: NetworkProvenanceAssessment = NetworkProvenanceAssessment.unknown("Provenance non évaluée."),
     /** Android network used for the actual probe sockets (VPN network for candidate runs). */
     val probeNetworkHandle: Long = 0L,
     val probeNetwork: Network? = null
@@ -1712,6 +1713,7 @@ class MainActivity : Activity() {
         // not the physical transport. When a VPN is active, accept only one unique,
         // validated, non-VPN Internet network as the sole visible physical candidate.
         // If Wi-Fi/mobile are both viable, or no physical network is visible, fail closed.
+        var validatedPhysicalCandidateCount = 0
         val selected = if (!vpnActive) {
             val transport = physicalTransport(activeCapabilities) ?: return null
             if (!activeCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
@@ -1728,15 +1730,23 @@ class MainActivity : Activity() {
                 val transport = physicalTransport(capabilities) ?: return@mapNotNull null
                 network to transport
             }.distinctBy { it.first.networkHandle }
+            validatedPhysicalCandidateCount = physicalNetworks.size
             if (!VpnUnderlayConsistency.hasSingleValidatedPhysicalNetwork(physicalNetworks.size)) return null
             physicalNetworks.single()
         }
 
+        val provenance = NetworkProvenance.assess(
+            vpnActive = vpnActive,
+            activeNetworkValidated = activeCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            validatedPhysicalCandidateCount = validatedPhysicalCandidateCount
+        )
+        if (!provenance.isUsableForComparison) return null
         val (physicalNetwork, transport) = selected
         return ComparisonNetworkSnapshot(
             transport = transport,
             fingerprint = "${transport.name}:${physicalNetwork.networkHandle}",
             vpnActive = vpnActive,
+            provenance = provenance,
             probeNetworkHandle = active.networkHandle,
             probeNetwork = active
         )
