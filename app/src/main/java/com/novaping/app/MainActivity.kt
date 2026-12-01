@@ -1807,6 +1807,10 @@ class MainActivity : Activity() {
             append(result.summary)
             append("\n\nPaires valides : ${result.validPairs}/${MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS}")
             append("\nVerdict : ${result.verdict}")
+            if (result.pairDiagnostics.isNotEmpty()) {
+                append("\n\nDIAGNOSTIC DES PAIRES")
+                result.pairDiagnostics.forEach { append("\n• ").append(it) }
+            }
             result.limitations.forEach { append("\n• ").append(it) }
             append("\n\nSÉLECTION ADAPTATIVE — ${selectionLabel}")
             append("\nCandidat : ${selection.candidateId ?: "aucun"}")
