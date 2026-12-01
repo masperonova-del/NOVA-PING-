@@ -1472,7 +1472,8 @@ class MainActivity : Activity() {
                         batchId = UUID.randomUUID().toString(),
                         networkFingerprint = comparisonSnapshot.fingerprint,
                         startedAtEpochMs = sessionStartedAtEpochMs,
-                        completedAtEpochMs = sessionEndedAtEpochMs
+                        completedAtEpochMs = sessionEndedAtEpochMs,
+                        provenanceLevel = comparisonSnapshot.provenance.level
                     )
                     if (RouteComparisonEngine.isBatchEligible(batch)) {
                         routeComparisonRepository.save(comparisonPath, batch)
