@@ -248,12 +248,14 @@ object RouteComparisonEngine {
     private fun insufficient(
         validPairs: Int,
         limitations: List<String>,
-        reason: String
+        reason: String,
+        pairDiagnostics: List<String> = emptyList()
     ) = RouteComparisonResult(
         RouteComparisonVerdict.INSUFFICIENT,
         validPairs,
         reason,
-        limitations
+        limitations,
+        pairDiagnostics
     )
 
     private fun isValidBatch(batch: RouteComparisonBatch): Boolean =
