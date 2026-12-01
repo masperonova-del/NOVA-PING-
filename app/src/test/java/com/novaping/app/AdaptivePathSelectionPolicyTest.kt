@@ -18,7 +18,9 @@ class AdaptivePathSelectionPolicyTest {
         networkFingerprint = "wifi-fingerprint-1",
         transport = NetworkTransport.WIFI,
         measurementProfile = "HTTPS_CONTROL_V1",
-        targetFingerprint = "cloudflare|google|microsoft"
+        targetFingerprint = "cloudflare|google|microsoft",
+        directProvenanceLevel = NetworkProvenanceLevel.OBSERVED_ACTIVE_NETWORK,
+        candidateProvenanceLevel = NetworkProvenanceLevel.INFERRED_SINGLE_VISIBLE_UNDERLAY
     )
 
     @Test fun requiresThreeIndependentPromisingExperiments() {
@@ -135,6 +137,29 @@ class AdaptivePathSelectionPolicyTest {
             1_000_000L
         )
         assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, result.action)
+    }
+
+    @Test fun refusesToMixDifferentProvenanceConfidenceAcrossExperiments() {
+        val result = AdaptivePathSelectionPolicy.evaluate(
+            "direct",
+            listOf(evidence("e1", completed = 700_000L),
+                evidence("e2", completed = 800_000L),
+                evidence("e3", completed = 900_000L).copy(
+                    candidateProvenanceLevel = NetworkProvenanceLevel.OBSERVED_ACTIVE_NETWORK
+                )),
+            1_000_000L
+        )
+        assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, result.action)
+        assertEquals(0, result.qualifyingExperiments)
+    }
+
+    @Test fun unknownProvenanceCannotQualifyForAdaptiveApproval() {
+        val result = AdaptivePathSelectionPolicy.evaluate(
+            "direct", listOf(evidence("e1").copy(candidateProvenanceLevel = NetworkProvenanceLevel.UNKNOWN)),
+            1_000_000L
+        )
+        assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, result.action)
+        assertEquals(0, result.qualifyingExperiments)
     }
 
     @Test fun refusesToMixDifferentCandidates() {
