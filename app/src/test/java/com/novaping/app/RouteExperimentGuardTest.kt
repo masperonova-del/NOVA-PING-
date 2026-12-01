@@ -10,7 +10,16 @@ class RouteExperimentGuardTest {
         fingerprint: String = "WIFI:network-1",
         vpnActive: Boolean = false,
         probeNetworkHandle: Long = 10L
-    ) = ComparisonNetworkSnapshot(transport, fingerprint, vpnActive, probeNetworkHandle)
+    ) = ComparisonNetworkSnapshot(
+        transport = transport,
+        fingerprint = fingerprint,
+        vpnActive = vpnActive,
+        provenance = NetworkProvenanceAssessment(
+            NetworkProvenanceLevel.OBSERVED_ACTIVE_NETWORK,
+            "Réseau physique validé observé dans ce test."
+        ),
+        probeNetworkHandle = probeNetworkHandle
+    )
 
     @Test fun acceptsAnUnchangedValidatedPhysicalNetwork() {
         val guard = RouteExperimentGuard(snapshot())

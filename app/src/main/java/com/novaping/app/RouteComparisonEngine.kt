@@ -16,7 +16,9 @@ data class RouteComparisonBatch(
     val startedAtEpochMs: Long,
     val completedAtEpochMs: Long,
     val measurementProfile: String = "HTTPS_CONTROL_V1",
-    val targetFingerprint: String = aggregates.map { it.host }.sorted().joinToString("|")
+    val targetFingerprint: String = aggregates.map { it.host }.sorted().joinToString("|"),
+    /** How Android exposed the physical path when this batch was captured. */
+    val provenanceLevel: NetworkProvenanceLevel = NetworkProvenanceLevel.OBSERVED_ACTIVE_NETWORK
 )
 
 enum class RouteComparisonVerdict { INSUFFICIENT, INCONCLUSIVE, PROMISING, REGRESSION }
@@ -64,6 +66,15 @@ object RouteComparisonEngine {
         val candidateIdentity = candidateBatches.map { Triple(it.label, it.vpnLabel, it.experimentId) }.distinct()
         if (directIdentity.size != 1 || candidateIdentity.size != 1) {
             return insufficient(0, limitations, "Le profil direct, le profil candidat ou l'identifiant d'expérience change entre les séries.")
+        }
+
+        val directProvenanceLevels = directBatches.map { it.provenanceLevel }.distinct()
+        val candidateProvenanceLevels = candidateBatches.map { it.provenanceLevel }.distinct()
+        if (directProvenanceLevels.size != 1 || candidateProvenanceLevels.size != 1 ||
+            directProvenanceLevels.single() == NetworkProvenanceLevel.UNKNOWN ||
+            candidateProvenanceLevels.single() == NetworkProvenanceLevel.UNKNOWN
+        ) {
+            return insufficient(0, limitations, "Le niveau de provenance doit être connu et stable dans chacune des deux séries.")
         }
 
         val allBatchIds = (directBatches + candidateBatches).map { it.batchId }
@@ -185,6 +196,7 @@ object RouteComparisonEngine {
             batch.startedAtEpochMs <= 0L ||
             batch.completedAtEpochMs <= batch.startedAtEpochMs
         ) return false
+        if (batch.provenanceLevel == NetworkProvenanceLevel.UNKNOWN) return false
         if (batch.aggregates.isEmpty()) return false
         val hosts = batch.aggregates.map { it.host }
         if (hosts.any { it.isBlank() } || hosts.distinct().size != hosts.size) return false

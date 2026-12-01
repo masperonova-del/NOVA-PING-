@@ -20,7 +20,9 @@ data class PathExperimentEvidence(
     val networkFingerprint: String,
     val transport: NetworkTransport,
     val measurementProfile: String,
-    val targetFingerprint: String
+    val targetFingerprint: String,
+    val directProvenanceLevel: NetworkProvenanceLevel = NetworkProvenanceLevel.UNKNOWN,
+    val candidateProvenanceLevel: NetworkProvenanceLevel = NetworkProvenanceLevel.UNKNOWN
 )
 
 data class PathSelectionDecision(
@@ -52,7 +54,9 @@ object AdaptivePathSelectionPolicy {
                 nowMillis - it.completedAtEpochMs <= MAX_EVIDENCE_AGE_MS &&
                 it.networkFingerprint.isNotBlank() &&
                 it.measurementProfile.isNotBlank() &&
-                it.targetFingerprint.isNotBlank()
+                it.targetFingerprint.isNotBlank() &&
+                it.directProvenanceLevel != NetworkProvenanceLevel.UNKNOWN &&
+                it.candidateProvenanceLevel != NetworkProvenanceLevel.UNKNOWN
         }.sortedByDescending { it.completedAtEpochMs }
 
         if (valid.isEmpty()) {
@@ -72,11 +76,13 @@ object AdaptivePathSelectionPolicy {
             it.networkFingerprint == newest.networkFingerprint &&
                 it.transport == newest.transport &&
                 it.measurementProfile == newest.measurementProfile &&
-                it.targetFingerprint == newest.targetFingerprint
+                it.targetFingerprint == newest.targetFingerprint &&
+                it.directProvenanceLevel == newest.directProvenanceLevel &&
+                it.candidateProvenanceLevel == newest.candidateProvenanceLevel
         }
         if (!sameMeasurementContext) {
             return decision(PathSelectionAction.COLLECT_MORE_EVIDENCE, candidateId, 0,
-                "Les expériences proviennent de réseaux physiques, transports, profils ou destinations différents. Elles ne peuvent pas être cumulées ; recommence une série homogène.")
+                "Les expériences proviennent de contextes réseau, profils, destinations ou niveaux de provenance différents. Elles ne peuvent pas être cumulées ; une nouvelle série homogène est nécessaire.")
         }
         if (candidateId == currentPathId) {
             return decision(PathSelectionAction.KEEP_ALREADY_SELECTED_PATH, candidateId, 0,

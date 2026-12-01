@@ -49,6 +49,7 @@ data class ComparisonNetworkSnapshot(
     val transport: NetworkTransport,
     val fingerprint: String,
     val vpnActive: Boolean,
+    val provenance: NetworkProvenanceAssessment = NetworkProvenanceAssessment.unknown("Provenance non évaluée."),
     /** Android network used for the actual probe sockets (VPN network for candidate runs). */
     val probeNetworkHandle: Long = 0L,
     val probeNetwork: Network? = null
@@ -1471,7 +1472,8 @@ class MainActivity : Activity() {
                         batchId = UUID.randomUUID().toString(),
                         networkFingerprint = comparisonSnapshot.fingerprint,
                         startedAtEpochMs = sessionStartedAtEpochMs,
-                        completedAtEpochMs = sessionEndedAtEpochMs
+                        completedAtEpochMs = sessionEndedAtEpochMs,
+                        provenanceLevel = comparisonSnapshot.provenance.level
                     )
                     if (RouteComparisonEngine.isBatchEligible(batch)) {
                         routeComparisonRepository.save(comparisonPath, batch)
@@ -1712,6 +1714,7 @@ class MainActivity : Activity() {
         // not the physical transport. When a VPN is active, accept only one unique,
         // validated, non-VPN Internet network as the sole visible physical candidate.
         // If Wi-Fi/mobile are both viable, or no physical network is visible, fail closed.
+        var validatedPhysicalCandidateCount = 0
         val selected = if (!vpnActive) {
             val transport = physicalTransport(activeCapabilities) ?: return null
             if (!activeCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
@@ -1728,15 +1731,23 @@ class MainActivity : Activity() {
                 val transport = physicalTransport(capabilities) ?: return@mapNotNull null
                 network to transport
             }.distinctBy { it.first.networkHandle }
+            validatedPhysicalCandidateCount = physicalNetworks.size
             if (!VpnUnderlayConsistency.hasSingleValidatedPhysicalNetwork(physicalNetworks.size)) return null
             physicalNetworks.single()
         }
 
+        val provenance = NetworkProvenance.assess(
+            vpnActive = vpnActive,
+            activeNetworkValidated = activeCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            validatedPhysicalCandidateCount = validatedPhysicalCandidateCount
+        )
+        if (!provenance.isUsableForComparison) return null
         val (physicalNetwork, transport) = selected
         return ComparisonNetworkSnapshot(
             transport = transport,
             fingerprint = "${transport.name}:${physicalNetwork.networkHandle}",
             vpnActive = vpnActive,
+            provenance = provenance,
             probeNetworkHandle = active.networkHandle,
             probeNetwork = active
         )
@@ -1757,12 +1768,26 @@ class MainActivity : Activity() {
             snapshot?.vpnActive == true -> "VPN actif, mais réseau physique sous-jacent non identifiable de façon unique : candidat non accepté."
             else -> "Aucun VPN candidat externe détecté. DIRECT reste disponible ; CANDIDATE est verrouillé jusqu'à l'activation d'un VPN externe."
         }
+        val provenanceLabel = snapshot?.provenance?.let { assessment ->
+            val level = when (assessment.level) {
+                NetworkProvenanceLevel.OBSERVED_ACTIVE_NETWORK -> "OBSERVÉ"
+                NetworkProvenanceLevel.INFERRED_SINGLE_VISIBLE_UNDERLAY -> "INFÉRÉ — NON CONFIRMÉ"
+                NetworkProvenanceLevel.UNKNOWN -> "INCONNU"
+            }
+            "Provenance : $level. ${assessment.explanation}"
+        } ?: "Provenance : INCONNUE — aucun contexte réseau admissible."
         comparisonStatusView.text =
-            "EXPÉRIENCE ${routeComparisonRepository.experimentId().take(8)}\nDIRECT : $direct/3   •   CANDIDATE : $candidate/3\n$availability"
+            "EXPÉRIENCE ${routeComparisonRepository.experimentId().take(8)}\nDIRECT : $direct/3   •   CANDIDATE : $candidate/3\n$availability\n$provenanceLabel"
         comparisonDirectButton.isEnabled = direct < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS && directAvailable
         comparisonCandidateButton.isEnabled = candidate < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS && externalCandidateAvailable
         comparisonCandidateLabelInput.isEnabled = externalCandidateAvailable
         comparisonCandidateLabelInput.alpha = if (externalCandidateAvailable) 1f else 0.55f
+    }
+
+    private fun NetworkProvenanceLevel.displayLabel(): String = when (this) {
+        NetworkProvenanceLevel.OBSERVED_ACTIVE_NETWORK -> "OBSERVÉ — réseau actif directement constaté"
+        NetworkProvenanceLevel.INFERRED_SINGLE_VISIBLE_UNDERLAY -> "INFÉRÉ — underlay VPN non confirmé"
+        NetworkProvenanceLevel.UNKNOWN -> "INCONNU — preuve non admissible"
     }
 
     private fun compareRouteComparison() {
@@ -1807,6 +1832,10 @@ class MainActivity : Activity() {
             append(result.summary)
             append("\n\nPaires valides : ${result.validPairs}/${MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS}")
             append("\nVerdict : ${result.verdict}")
+            val directProvenance = directBatches.firstOrNull()?.provenanceLevel ?: NetworkProvenanceLevel.UNKNOWN
+            val candidateProvenance = candidateBatches.firstOrNull()?.provenanceLevel ?: NetworkProvenanceLevel.UNKNOWN
+            append("\nProvenance DIRECT : ${directProvenance.displayLabel()}")
+            append("\nProvenance CANDIDATE : ${candidateProvenance.displayLabel()}")
             result.limitations.forEach { append("\n• ").append(it) }
             append("\n\nSÉLECTION ADAPTATIVE — ${selectionLabel}")
             append("\nCandidat : ${selection.candidateId ?: "aucun"}")

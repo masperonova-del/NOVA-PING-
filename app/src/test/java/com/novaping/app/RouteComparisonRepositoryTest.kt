@@ -56,9 +56,33 @@ class RouteComparisonRepositoryTest {
         assertEquals(batch.networkFingerprint, restored.single().networkFingerprint)
         assertEquals(batch.measurementProfile, restored.single().measurementProfile)
         assertEquals(batch.targetFingerprint, restored.single().targetFingerprint)
+        assertEquals(batch.provenanceLevel, restored.single().provenanceLevel)
         assertEquals(batch.aggregates.single().dns, restored.single().aggregates.single().dns)
     }
 
+
+    @Test
+    fun archivedEvidenceRetainsDirectAndCandidateProvenanceLevels() {
+        val preferences = InMemorySharedPreferences()
+        val repository = RouteComparisonRepository(preferences)
+        val experimentId = repository.experimentId()
+        recordCompleteExperiment(repository, experimentId, "relay-A", candidateScore = 5L)
+
+        val history = JSONArray(preferences.getString("route_comparison_evidence_history", "[]"))
+        val archived = history.getJSONObject(0)
+        assertEquals(
+            NetworkProvenanceLevel.OBSERVED_ACTIVE_NETWORK.name,
+            archived.getString("directProvenanceLevel")
+        )
+        assertEquals(
+            NetworkProvenanceLevel.INFERRED_SINGLE_VISIBLE_UNDERLAY.name,
+            archived.getString("candidateProvenanceLevel")
+        )
+
+        val decision = RouteComparisonRepository(preferences)
+            .pathSelectionDecision("DIRECT", 20_000L)
+        assertEquals(1, decision.qualifyingExperiments)
+    }
 
     @Test
     fun refusesToAppendAnOlderExperimentAfterNewerEvidence() {
@@ -252,6 +276,32 @@ class RouteComparisonRepositoryTest {
     }
 
     @Test
+    fun provenanceChangeStartsANewEvidenceSequence() {
+        val preferences = InMemorySharedPreferences()
+        val firstRepository = RouteComparisonRepository(preferences)
+        val firstExperiment = firstRepository.experimentId()
+        recordCompleteExperiment(firstRepository, firstExperiment, "relay-A", candidateScore = 5L)
+        firstRepository.reset()
+
+        val history = JSONArray(preferences.getString("route_comparison_evidence_history", "[]"))
+        history.getJSONObject(0).put(
+            "candidateProvenanceLevel",
+            NetworkProvenanceLevel.OBSERVED_ACTIVE_NETWORK.name
+        )
+        preferences.edit().putString("route_comparison_evidence_history", history.toString()).apply()
+
+        val latestRepository = RouteComparisonRepository(preferences)
+        val latestExperiment = latestRepository.experimentId()
+        recordCompleteExperiment(latestRepository, latestExperiment, "relay-A", candidateScore = 5L)
+
+        val decision = RouteComparisonRepository(preferences)
+            .pathSelectionDecision("DIRECT", 20_000L)
+        assertEquals(PathSelectionAction.COLLECT_MORE_EVIDENCE, decision.action)
+        assertEquals("relay-A", decision.candidateId)
+        assertEquals(1, decision.qualifyingExperiments)
+    }
+
+    @Test
     fun evidenceFromAnOlderMeasurementContextCannotBlockTheCurrentSequence() {
         val preferences = InMemorySharedPreferences()
         val firstRepository = RouteComparisonRepository(preferences)
@@ -337,7 +387,11 @@ class RouteComparisonRepositoryTest {
             repository.save(
                 RouteComparisonPath.CANDIDATE,
                 sampleBatch(experimentId, "candidate-$index", candidateScore, start + 2_000L, start + 3_000L)
-                    .copy(label = "CANDIDATE", vpnLabel = candidateId)
+                    .copy(
+                        label = "CANDIDATE",
+                        vpnLabel = candidateId,
+                        provenanceLevel = NetworkProvenanceLevel.INFERRED_SINGLE_VISIBLE_UNDERLAY
+                    )
             )
         }
         return RouteComparisonEngine.compare(
