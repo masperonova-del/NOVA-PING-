@@ -68,6 +68,15 @@ object RouteComparisonEngine {
             return insufficient(0, limitations, "Le profil direct, le profil candidat ou l'identifiant d'expérience change entre les séries.")
         }
 
+        val directProvenanceLevels = directBatches.map { it.provenanceLevel }.distinct()
+        val candidateProvenanceLevels = candidateBatches.map { it.provenanceLevel }.distinct()
+        if (directProvenanceLevels.size != 1 || candidateProvenanceLevels.size != 1 ||
+            directProvenanceLevels.single() == NetworkProvenanceLevel.UNKNOWN ||
+            candidateProvenanceLevels.single() == NetworkProvenanceLevel.UNKNOWN
+        ) {
+            return insufficient(0, limitations, "Le niveau de provenance doit être connu et stable dans chacune des deux séries.")
+        }
+
         val allBatchIds = (directBatches + candidateBatches).map { it.batchId }
         if (allBatchIds.any { it.isBlank() } || allBatchIds.distinct().size != allBatchIds.size) {
             return insufficient(0, limitations, "Chaque lot doit posséder un identifiant unique.")
