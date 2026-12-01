@@ -22,6 +22,8 @@ class RouteExperimentGuard(
                 "Le type de transport physique a changé pendant l'expérience."
             current.vpnActive != prepared.vpnActive ->
                 "L'état du VPN a changé pendant l'expérience."
+            current.probeNetworkHandle != prepared.probeNetworkHandle ->
+                "Le réseau Android utilisé pour les sondes a changé pendant l'expérience."
             else -> null
         }
         if (failure != null) {

@@ -8,8 +8,9 @@ class RouteExperimentGuardTest {
     private fun snapshot(
         transport: NetworkTransport = NetworkTransport.WIFI,
         fingerprint: String = "WIFI:network-1",
-        vpnActive: Boolean = false
-    ) = ComparisonNetworkSnapshot(transport, fingerprint, vpnActive)
+        vpnActive: Boolean = false,
+        probeNetworkHandle: Long = 10L
+    ) = ComparisonNetworkSnapshot(transport, fingerprint, vpnActive, probeNetworkHandle)
 
     @Test fun acceptsAnUnchangedValidatedPhysicalNetwork() {
         val guard = RouteExperimentGuard(snapshot())
@@ -41,6 +42,13 @@ class RouteExperimentGuardTest {
         val guard = RouteExperimentGuard(snapshot())
         assertFalse(guard.validate(null))
         assertTrue(guard.abortReason().contains("identifiable"))
+    }
+
+    @Test fun abortsWhenTheAndroidProbeNetworkChangesEvenIfThePhysicalUnderlayDoesNot() {
+        val guard = RouteExperimentGuard(snapshot(probeNetworkHandle = 10L))
+        assertFalse(guard.validate(snapshot(probeNetworkHandle = 11L)))
+        assertTrue(guard.isAborted())
+        assertTrue(guard.abortReason().contains("sondes"))
     }
 
     @Test fun cannotResumeAfterAbortOrCompletion() {

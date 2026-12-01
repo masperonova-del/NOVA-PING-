@@ -48,7 +48,10 @@ private data class InstalledLaunchableApp(val label: String, val packageName: St
 data class ComparisonNetworkSnapshot(
     val transport: NetworkTransport,
     val fingerprint: String,
-    val vpnActive: Boolean
+    val vpnActive: Boolean,
+    /** Android network used for the actual probe sockets (VPN network for candidate runs). */
+    val probeNetworkHandle: Long = 0L,
+    val probeNetwork: Network? = null
 )
 private data class TargetResult(
     val target: ProbeTarget,
@@ -1400,7 +1403,12 @@ class MainActivity : Activity() {
                             break@routeLoop
                         }
 
-                        samplesByTarget.getValue(target).add(RouteProbe.measure(target.endpoint))
+                        samplesByTarget.getValue(target).add(
+                            RouteProbe.measure(
+                                target.endpoint,
+                                network = comparisonSnapshot?.probeNetwork
+                            )
+                        )
 
                         networkIssue = sessionStartNetwork.issueComparedTo(currentNetworkObservation())
                         if (networkIssue != null) break@routeLoop
@@ -1743,7 +1751,9 @@ class MainActivity : Activity() {
         return ComparisonNetworkSnapshot(
             transport = transport,
             fingerprint = "${transport.name}:${physicalNetwork.networkHandle}",
-            vpnActive = vpnActive
+            vpnActive = vpnActive,
+            probeNetworkHandle = active.networkHandle,
+            probeNetwork = active
         )
     }
 
