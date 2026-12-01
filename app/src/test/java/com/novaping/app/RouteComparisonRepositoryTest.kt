@@ -56,6 +56,7 @@ class RouteComparisonRepositoryTest {
         assertEquals(batch.networkFingerprint, restored.single().networkFingerprint)
         assertEquals(batch.measurementProfile, restored.single().measurementProfile)
         assertEquals(batch.targetFingerprint, restored.single().targetFingerprint)
+        assertEquals(batch.provenanceLevel, restored.single().provenanceLevel)
         assertEquals(batch.aggregates.single().dns, restored.single().aggregates.single().dns)
     }
 
