@@ -16,7 +16,9 @@ data class RouteComparisonBatch(
     val startedAtEpochMs: Long,
     val completedAtEpochMs: Long,
     val measurementProfile: String = "HTTPS_CONTROL_V1",
-    val targetFingerprint: String = aggregates.map { it.host }.sorted().joinToString("|")
+    val targetFingerprint: String = aggregates.map { it.host }.sorted().joinToString("|"),
+    /** How Android exposed the physical path when this batch was captured. */
+    val provenanceLevel: NetworkProvenanceLevel = NetworkProvenanceLevel.OBSERVED_ACTIVE_NETWORK
 )
 
 enum class RouteComparisonVerdict { INSUFFICIENT, INCONCLUSIVE, PROMISING, REGRESSION }
