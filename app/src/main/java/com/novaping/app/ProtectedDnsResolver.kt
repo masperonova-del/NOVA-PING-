@@ -22,6 +22,7 @@ internal class ProtectedDnsResolver(
     private val resolverPort: Int = 53,
     private val timeoutMillis: Int = 2_500,
     private val fallbackResolverAddresses: List<InetAddress> = emptyList(),
+    private val upstreamPolicy: DnsUpstreamFailoverPolicy = DnsUpstreamFailoverPolicy(resolverAddress, fallbackResolverAddresses),
     private val cache: DnsAnswerCache = DnsAnswerCache(),
     private val transactionIds: () -> Int = { secureRandom.nextInt(65_536) }
 ) {
@@ -58,11 +59,13 @@ internal class ProtectedDnsResolver(
             }
 
         var lastFailure = "dns_upstreams_exhausted"
-        for (server in DnsUpstreamFailoverPolicy.ordered(resolverAddress, fallbackResolverAddresses)) {
+        for (server in upstreamPolicy.ordered()) {
+            val startedAt = System.nanoTime()
             val udpResult = queryUdp(query, server)
             val udpResponse = udpResult.response
             if (udpResponse == null) {
                 lastFailure = udpResult.failureCategory ?: "dns_udp_failed"
+                upstreamPolicy.recordFailure(server)
                 continue
             }
             val response: ByteArray
@@ -71,6 +74,7 @@ internal class ProtectedDnsResolver(
                 val tcpResponse = tcpResult.response
                 if (tcpResponse == null) {
                     lastFailure = tcpResult.failureCategory ?: "dns_tcp_failed"
+                    upstreamPolicy.recordFailure(server)
                     continue
                 }
                 response = tcpResponse
@@ -80,8 +84,11 @@ internal class ProtectedDnsResolver(
             val answers = DnsWireCodec.parseResponse(response, normalized, type, id)
             if (answers == null) {
                 lastFailure = "invalid_dns_response"
+                upstreamPolicy.recordFailure(server)
                 continue
             }
+            val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000L
+            upstreamPolicy.recordSuccess(server, elapsedMillis)
             cache.put(normalized, type, answers)
             VpnDiagnostics.tracker.recordDnsSuccess()
             return answers
