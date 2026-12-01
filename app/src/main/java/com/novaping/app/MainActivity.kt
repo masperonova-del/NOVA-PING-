@@ -1784,6 +1784,12 @@ class MainActivity : Activity() {
         comparisonCandidateLabelInput.alpha = if (externalCandidateAvailable) 1f else 0.55f
     }
 
+    private fun NetworkProvenanceLevel.displayLabel(): String = when (this) {
+        NetworkProvenanceLevel.OBSERVED_ACTIVE_NETWORK -> "OBSERVÉ — réseau actif directement constaté"
+        NetworkProvenanceLevel.INFERRED_SINGLE_VISIBLE_UNDERLAY -> "INFÉRÉ — underlay VPN non confirmé"
+        NetworkProvenanceLevel.UNKNOWN -> "INCONNU — preuve non admissible"
+    }
+
     private fun compareRouteComparison() {
         val directBatches = routeComparisonRepository.batches(RouteComparisonPath.DIRECT)
         val candidateBatches = routeComparisonRepository.batches(RouteComparisonPath.CANDIDATE)
@@ -1826,6 +1832,10 @@ class MainActivity : Activity() {
             append(result.summary)
             append("\n\nPaires valides : ${result.validPairs}/${MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS}")
             append("\nVerdict : ${result.verdict}")
+            val directProvenance = directBatches.firstOrNull()?.provenanceLevel ?: NetworkProvenanceLevel.UNKNOWN
+            val candidateProvenance = candidateBatches.firstOrNull()?.provenanceLevel ?: NetworkProvenanceLevel.UNKNOWN
+            append("\nProvenance DIRECT : ${directProvenance.displayLabel()}")
+            append("\nProvenance CANDIDATE : ${candidateProvenance.displayLabel()}")
             result.limitations.forEach { append("\n• ").append(it) }
             append("\n\nSÉLECTION ADAPTATIVE — ${selectionLabel}")
             append("\nCandidat : ${selection.candidateId ?: "aucun"}")
