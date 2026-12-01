@@ -3,10 +3,89 @@ package com.novaping.app
 import java.net.InetAddress
 
 /**
- * Preserves the network-provided DNS server as primary and tries other
- * advertised servers only when the current upstream fails.
+ * Keeps network-advertised DNS servers only. The network primary remains preferred
+ * until another advertised server has repeatable, materially better observations.
  */
-internal object DnsUpstreamFailoverPolicy {
-    fun ordered(primary: InetAddress, advertisedFallbacks: List<InetAddress>): List<InetAddress> =
-        (listOf(primary) + advertisedFallbacks).distinct()
+internal class DnsUpstreamFailoverPolicy(
+    private val primary: InetAddress,
+    advertisedFallbacks: List<InetAddress>,
+    private val clockMillis: () -> Long = System::currentTimeMillis
+) {
+    private data class Health(
+        var ewmaMillis: Double? = null,
+        var successfulSamples: Int = 0,
+        var consecutiveFailures: Int = 0,
+        var cooldownUntilMillis: Long = 0L
+    )
+
+    private val servers = (listOf(primary) + advertisedFallbacks).distinct()
+    private val health = servers.associateWith { Health() }
+
+    init {
+        require(servers.isNotEmpty())
+    }
+
+    @Synchronized
+    fun ordered(): List<InetAddress> {
+        val now = clockMillis()
+        val primaryHealth = health.getValue(primary)
+        val primaryLatency = primaryHealth.ewmaMillis
+        val eligible = servers.filter { health.getValue(it).cooldownUntilMillis <= now }
+        val candidates = if (eligible.isNotEmpty()) eligible else servers
+
+        val measuredAlternative = candidates
+            .asSequence()
+            .filter { it != primary }
+            .map { it to health.getValue(it) }
+            .filter { (_, state) ->
+                state.successfulSamples >= MIN_SAMPLES &&
+                    state.ewmaMillis != null &&
+                    primaryLatency != null &&
+                    state.ewmaMillis!! <= primaryLatency * (1.0 - MIN_IMPROVEMENT)
+            }
+            .minByOrNull { it.second.ewmaMillis!! }
+            ?.first
+
+        val preferred = when {
+            primary !in candidates -> candidates.minByOrNull { health.getValue(it).ewmaMillis ?: Double.MAX_VALUE }
+            measuredAlternative != null -> measuredAlternative
+            else -> primary
+        }
+
+        return listOf(preferred) + candidates.filter { it != preferred }.sortedWith(
+            compareBy<InetAddress> { health.getValue(it).cooldownUntilMillis > now }
+                .thenBy { if (it == primary) 0 else 1 }
+                .thenBy { health.getValue(it).ewmaMillis ?: Double.MAX_VALUE }
+        ) + servers.filter { it !in candidates }
+    }
+
+    @Synchronized
+    fun recordSuccess(server: InetAddress, elapsedMillis: Long) {
+        val state = health[server] ?: return
+        val sample = elapsedMillis.coerceAtLeast(1L).toDouble()
+        state.ewmaMillis = state.ewmaMillis?.let { it * EWMA_OLD_WEIGHT + sample * (1.0 - EWMA_OLD_WEIGHT) }
+            ?: sample
+        state.successfulSamples++
+        state.consecutiveFailures = 0
+        state.cooldownUntilMillis = 0L
+    }
+
+    @Synchronized
+    fun recordFailure(server: InetAddress) {
+        val state = health[server] ?: return
+        state.consecutiveFailures++
+        if (state.consecutiveFailures >= FAILURE_THRESHOLD) {
+            val cooldown = if (state.consecutiveFailures >= 3) LONG_COOLDOWN_MILLIS else SHORT_COOLDOWN_MILLIS
+            state.cooldownUntilMillis = clockMillis() + cooldown
+        }
+    }
+
+    private companion object {
+        const val MIN_SAMPLES = 3
+        const val MIN_IMPROVEMENT = 0.20
+        const val EWMA_OLD_WEIGHT = 0.70
+        const val FAILURE_THRESHOLD = 2
+        const val SHORT_COOLDOWN_MILLIS = 15_000L
+        const val LONG_COOLDOWN_MILLIS = 60_000L
+    }
 }
