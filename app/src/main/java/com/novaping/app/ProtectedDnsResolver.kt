@@ -65,14 +65,17 @@ internal class ProtectedDnsResolver(
                 lastFailure = udpResult.failureCategory ?: "dns_udp_failed"
                 continue
             }
-            val response = if (DnsWireCodec.isTruncatedResponse(udpResponse, id)) {
+            val response: ByteArray
+            if (DnsWireCodec.isTruncatedResponse(udpResponse, id)) {
                 val tcpResult = queryTcp(query, server)
-                tcpResult.response ?: run {
+                val tcpResponse = tcpResult.response
+                if (tcpResponse == null) {
                     lastFailure = tcpResult.failureCategory ?: "dns_tcp_failed"
                     continue
                 }
+                response = tcpResponse
             } else {
-                udpResponse
+                response = udpResponse
             }
             val answers = DnsWireCodec.parseResponse(response, normalized, type, id)
             if (answers == null) {
