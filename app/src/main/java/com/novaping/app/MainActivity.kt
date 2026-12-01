@@ -1707,23 +1707,11 @@ class MainActivity : Activity() {
             else -> null
         }
 
-        // Android's public SDK does not expose NetworkCapabilities.getUnderlyingNetworks()
-        // (it is hidden/SystemApi). The legacy TYPE_VPN lookup can report one VPN
-        // underlay; require it to agree with the sole validated physical network.
-        val reportedVpnUnderlayTransport = if (vpnActive) {
-            @Suppress("DEPRECATION")
-            val vpnNetworkInfo = manager.getNetworkInfo(ConnectivityManager.TYPE_VPN) ?: return null
-            @Suppress("DEPRECATION")
-            when (vpnNetworkInfo.type) {
-                ConnectivityManager.TYPE_WIFI -> NetworkTransport.WIFI
-                ConnectivityManager.TYPE_MOBILE -> NetworkTransport.CELLULAR
-                ConnectivityManager.TYPE_ETHERNET -> NetworkTransport.ETHERNET
-                else -> return null
-            }
-        } else {
-            null
-        }
-
+        // Android's public SDK does not expose the VPN's configured underlyingNetworks.
+        // Do not use getNetworkInfo(TYPE_VPN): its NetworkInfo.type identifies TYPE_VPN,
+        // not the physical transport. When a VPN is active, accept only one unique,
+        // validated, non-VPN Internet network as the sole visible physical candidate.
+        // If Wi-Fi/mobile are both viable, or no physical network is visible, fail closed.
         val selected = if (!vpnActive) {
             val transport = physicalTransport(activeCapabilities) ?: return null
             if (!activeCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
@@ -1740,14 +1728,11 @@ class MainActivity : Activity() {
                 val transport = physicalTransport(capabilities) ?: return@mapNotNull null
                 network to transport
             }.distinctBy { it.first.networkHandle }
-            if (physicalNetworks.size != 1) return null
+            if (!VpnUnderlayConsistency.hasSingleValidatedPhysicalNetwork(physicalNetworks.size)) return null
             physicalNetworks.single()
         }
 
         val (physicalNetwork, transport) = selected
-        if (vpnActive &&
-            !VpnUnderlayConsistency.matches(transport, reportedVpnUnderlayTransport)
-        ) return null
         return ComparisonNetworkSnapshot(
             transport = transport,
             fingerprint = "${transport.name}:${physicalNetwork.networkHandle}",
