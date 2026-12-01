@@ -61,6 +61,34 @@ class RouteComparisonRepositoryTest {
 
 
     @Test
+    fun refusesToAppendAnOlderExperimentAfterNewerEvidence() {
+        val preferences = InMemorySharedPreferences()
+        val firstRepository = RouteComparisonRepository(preferences)
+        val firstExperiment = firstRepository.experimentId()
+        recordCompleteExperiment(
+            firstRepository, firstExperiment, "relay-A", candidateScore = 5L,
+            archiveCompletedAtEpochMs = 13_000L
+        )
+        firstRepository.reset()
+
+        val secondRepository = RouteComparisonRepository(preferences)
+        val secondExperiment = secondRepository.experimentId()
+        try {
+            recordCompleteExperiment(
+                secondRepository, secondExperiment, "relay-A", candidateScore = 5L,
+                archiveCompletedAtEpochMs = 12_500L
+            )
+            throw AssertionError("Expected out-of-order evidence to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Evidence history must remain chronological.
+        }
+
+        val decision = RouteComparisonRepository(preferences)
+            .pathSelectionDecision("DIRECT", 20_000L)
+        assertEquals(1, decision.qualifyingExperiments)
+    }
+
+    @Test
     fun refusesToArchiveEvidenceBeforeTheLastBatchHasCompleted() {
         val preferences = InMemorySharedPreferences()
         val repository = RouteComparisonRepository(preferences)
@@ -297,7 +325,8 @@ class RouteComparisonRepositoryTest {
         repository: RouteComparisonRepository,
         experimentId: String,
         candidateId: String,
-        candidateScore: Long
+        candidateScore: Long,
+        archiveCompletedAtEpochMs: Long = 13_000L
     ): RouteComparisonResult {
         repeat(MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS) { index ->
             val start = 1_000L + index * 4_000L
@@ -315,7 +344,7 @@ class RouteComparisonRepositoryTest {
             repository.batches(RouteComparisonPath.DIRECT),
             repository.batches(RouteComparisonPath.CANDIDATE)
         ).also {
-            repository.recordCompletedComparison(it, candidateId, completedAtEpochMs = 13_000L)
+            repository.recordCompletedComparison(it, candidateId, completedAtEpochMs = archiveCompletedAtEpochMs)
         }
     }
 
