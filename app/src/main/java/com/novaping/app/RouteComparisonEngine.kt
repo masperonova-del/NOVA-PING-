@@ -62,34 +62,43 @@ object RouteComparisonEngine {
             return insufficient(0, limitations, "Les deux séries doivent contenir le même nombre de lots et au moins $REQUIRED_PAIRS paires.")
         }
 
-        val directIdentity = directBatches.map { it.label to it.experimentId }.distinct()
-        val candidateIdentity = candidateBatches.map { Triple(it.label, it.vpnLabel, it.experimentId) }.distinct()
-        if (directIdentity.size != 1 || candidateIdentity.size != 1) {
-            return insufficient(0, limitations, "Le profil direct, le profil candidat ou l'identifiant d'expérience change entre les séries.")
-        }
-
+        val reference = directBatches.first()
         val allBatchIds = (directBatches + candidateBatches).map { it.batchId }
-        if (allBatchIds.any { it.isBlank() } || allBatchIds.distinct().size != allBatchIds.size) {
-            return insufficient(0, limitations, "Chaque lot doit posséder un identifiant unique.")
-        }
+        val duplicateBatchIds = allBatchIds.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
+            .filterValues { it > 1 }.keys
 
-        val allBatches = directBatches + candidateBatches
-        if (allBatches.map { it.networkFingerprint }.distinct().size != 1 ||
-            allBatches.map { it.transport }.distinct().size != 1 ||
-            allBatches.map { it.measurementProfile }.distinct().size != 1 ||
-            allBatches.map { it.targetFingerprint }.distinct().size != 1
-        ) {
-            return insufficient(0, limitations, "Le réseau physique, le profil de mesure ou les destinations ont changé entre les paires.")
+        val pairEvaluations = directBatches.zip(candidateBatches).mapIndexed { index, (direct, candidate) ->
+            val reasons = pairRejectionReasons(direct, candidate).toMutableList()
+            if (direct.label != reference.label || direct.experimentId != reference.experimentId) {
+                reasons.add("profil DIRECT ou identifiant d'expérience différent des autres lots")
+            }
+            if (candidate.label != candidateBatches.first().label ||
+                candidate.vpnLabel != candidateBatches.first().vpnLabel ||
+                candidate.experimentId != candidateBatches.first().experimentId
+            ) {
+                reasons.add("profil CANDIDATE, VPN ou identifiant d'expérience différent des autres lots")
+            }
+            if (direct.networkFingerprint != reference.networkFingerprint ||
+                candidate.networkFingerprint != reference.networkFingerprint
+            ) reasons.add("réseau physique différent du réseau de référence de l'expérience")
+            if (direct.transport != reference.transport || candidate.transport != reference.transport) {
+                reasons.add("transport différent du transport de référence de l'expérience")
+            }
+            if (direct.measurementProfile != reference.measurementProfile ||
+                candidate.measurementProfile != reference.measurementProfile
+            ) reasons.add("profil de mesure différent du profil de référence de l'expérience")
+            if (direct.targetFingerprint != reference.targetFingerprint ||
+                candidate.targetFingerprint != reference.targetFingerprint
+            ) reasons.add("destinations différentes de celles de référence de l'expérience")
+            if (direct.batchId.isBlank() || candidate.batchId.isBlank() ||
+                direct.batchId in duplicateBatchIds || candidate.batchId in duplicateBatchIds
+            ) reasons.add("identifiant de lot absent ou dupliqué")
+            if (index > 0 && direct.startedAtEpochMs < candidateBatches[index - 1].completedAtEpochMs) {
+                reasons.add("ordre global invalide : DIRECT a commencé avant la fin du CANDIDATE précédent")
+            }
+            reasons.distinct()
         }
-        val chronologicalPairs = (1 until directBatches.size).all { index ->
-            directBatches[index].startedAtEpochMs >= candidateBatches[index - 1].completedAtEpochMs
-        }
-        if (!chronologicalPairs) {
-            return insufficient(0, limitations, "Les lots doivent être capturés dans l'ordre DIRECT puis CANDIDATE pour chacune des trois paires.")
-        }
-
-        val pairDiagnostics = directBatches.zip(candidateBatches).mapIndexed { index, (direct, candidate) ->
-            val reasons = pairRejectionReasons(direct, candidate)
+        val pairDiagnostics = pairEvaluations.mapIndexed { index, reasons ->
             if (reasons.isEmpty()) {
                 "Paire ${index + 1} : valide."
             } else {
@@ -97,7 +106,7 @@ object RouteComparisonEngine {
             }
         }
         val paired = directBatches.zip(candidateBatches).filterIndexed { index, _ ->
-            pairDiagnostics[index].endsWith("valide.")
+            pairEvaluations[index].isEmpty()
         }
         if (paired.size < REQUIRED_PAIRS) {
             return insufficient(
