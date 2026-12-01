@@ -78,6 +78,45 @@ class ProtectedDnsResolverTest {
     }
 
     @Test
+    fun triesAdvertisedFallbackWhenPrimarySocketProtectionIsRejected() {
+        DatagramSocket(null).use { fallbackServer ->
+            fallbackServer.bind(InetSocketAddress(loopback, 0))
+            val fallbackAddress = fallbackServer.localAddress
+            val serverThread = thread(isDaemon = true) {
+                val buffer = ByteArray(512)
+                val packet = DatagramPacket(buffer, buffer.size)
+                fallbackServer.receive(packet)
+                val query = packet.data.copyOfRange(packet.offset, packet.offset + packet.length)
+                val response = answer(query, byteArrayOf(8, 8, 4, 4))
+                fallbackServer.send(
+                    DatagramPacket(response, response.size, packet.address, packet.port)
+                )
+            }
+            var protectionAttempts = 0
+            val resolver = ProtectedDnsResolver(
+                resolverAddress = InetAddress.getByName("192.0.2.1"),
+                fallbackResolverAddresses = listOf(fallbackAddress),
+                protectDatagramSocket = {
+                    protectionAttempts++
+                    protectionAttempts > 1
+                },
+                protectTcpSocket = { false },
+                resolverPort = fallbackServer.localPort,
+                timeoutMillis = 500,
+                transactionIds = { 0x6789 }
+            )
+
+            val result = resolver.resolve("fallback-path.example", DnsRecordType.A)
+
+            assertNotNull(result)
+            assertEquals(1, result!!.size)
+            assertArrayEquals(byteArrayOf(8, 8, 4, 4), result[0].addressBytes)
+            assertEquals(2, protectionAttempts)
+            serverThread.join(2_000)
+        }
+    }
+
+    @Test
     fun retriesTruncatedUdpResponseOverProtectedTcp() {
         DatagramSocket(null).use { udp ->
             udp.bind(InetSocketAddress(loopback, 0))
