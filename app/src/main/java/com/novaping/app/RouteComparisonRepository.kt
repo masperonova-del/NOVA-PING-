@@ -117,6 +117,12 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         if ((0 until history.length()).any { history.optJSONObject(it)?.optString("experimentId") == id }) {
             return
         }
+        val latestArchivedAt = (0 until history.length()).mapNotNull { index ->
+            history.optJSONObject(index)?.optLong("completedAtEpochMs")?.takeIf { it > 0L }
+        }.maxOrNull()
+        require(latestArchivedAt == null || completedAtEpochMs >= latestArchivedAt) {
+            "Une expérience ne peut pas être ajoutée après une preuve plus récente si sa date de fin est antérieure."
+        }
         history.put(JSONObject().apply {
             put("experimentId", id)
             put("candidateId", candidateId)
