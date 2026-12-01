@@ -25,7 +25,9 @@ data class RouteComparisonResult(
     val verdict: RouteComparisonVerdict,
     val validPairs: Int,
     val summary: String,
-    val limitations: List<String>
+    val limitations: List<String>,
+    /** One human-readable diagnostic per DIRECT/CANDIDATE pair, in capture order. */
+    val pairDiagnostics: List<String> = emptyList()
 )
 
 /**
@@ -86,23 +88,22 @@ object RouteComparisonEngine {
             return insufficient(0, limitations, "Les lots doivent être capturés dans l'ordre DIRECT puis CANDIDATE pour chacune des trois paires.")
         }
 
-        val paired = directBatches.zip(candidateBatches).filter { (direct, candidate) ->
-            isValidBatch(direct) &&
-                isValidBatch(candidate) &&
-                direct.experimentId == candidate.experimentId &&
-                direct.transport == candidate.transport &&
-                direct.networkFingerprint == candidate.networkFingerprint &&
-                direct.measurementProfile == candidate.measurementProfile &&
-                direct.targetFingerprint == candidate.targetFingerprint &&
-                direct.aggregates.map { it.host }.toSet() ==
-                    candidate.aggregates.map { it.host }.toSet() &&
-                candidate.startedAtEpochMs >= direct.completedAtEpochMs &&
-                candidate.startedAtEpochMs - direct.completedAtEpochMs <= MAX_PAIR_GAP_MS
+        val pairDiagnostics = directBatches.zip(candidateBatches).mapIndexed { index, (direct, candidate) ->
+            val reasons = pairRejectionReasons(direct, candidate)
+            if (reasons.isEmpty()) {
+                "Paire ${index + 1} : valide."
+            } else {
+                "Paire ${index + 1} : rejetée — ${reasons.joinToString("; ")}."
+            }
+        }
+        val paired = directBatches.zip(candidateBatches).filterIndexed { index, _ ->
+            pairDiagnostics[index].endsWith("valide.")
         }
         if (paired.size < REQUIRED_PAIRS) {
             return insufficient(
                 paired.size, limitations,
-                "Comparaison insuffisante : ${paired.size}/$REQUIRED_PAIRS paires avec provenance, réseau physique, destinations et chronologie comparables."
+                "Comparaison insuffisante : ${paired.size}/$REQUIRED_PAIRS paires comparables. Consulte le diagnostic individuel de chaque paire.",
+                pairDiagnostics
             )
         }
 
@@ -156,11 +157,87 @@ object RouteComparisonEngine {
             RouteComparisonVerdict.INSUFFICIENT ->
                 "Les séries comparables ne contiennent pas assez de mesures exploitables."
         }
-        return RouteComparisonResult(verdict, comparablePairs, summary, limitations)
+        return RouteComparisonResult(verdict, comparablePairs, summary, limitations, pairDiagnostics)
     }
 
     fun isBatchEligible(batch: RouteComparisonBatch): Boolean =
-        isValidBatch(batch) && batch.aggregates.all { phaseScore(it) != null }
+        batchRejectionReasons(batch).isEmpty() && batch.aggregates.all { phaseScore(it) != null }
+
+    /**
+     * Returns all concrete reasons why one DIRECT/CANDIDATE pair cannot be compared.
+     * These diagnostics never relax eligibility: they explain the existing strict rules.
+     */
+    private fun pairRejectionReasons(
+        direct: RouteComparisonBatch,
+        candidate: RouteComparisonBatch
+    ): List<String> = buildList {
+        addAll(batchRejectionReasons(direct).map { "lot DIRECT : $it" })
+        addAll(batchRejectionReasons(candidate).map { "lot CANDIDATE : $it" })
+        if (direct.experimentId != candidate.experimentId) add("identifiant d'expérience différent")
+        if (direct.transport != candidate.transport) add("transport physique différent")
+        if (direct.networkFingerprint != candidate.networkFingerprint) add("fingerprint du réseau physique différent")
+        if (direct.measurementProfile != candidate.measurementProfile) add("profil de mesure différent")
+        if (direct.targetFingerprint != candidate.targetFingerprint) add("empreinte des destinations différente")
+        if (direct.aggregates.map { it.host }.toSet() != candidate.aggregates.map { it.host }.toSet()) {
+            add("liste des destinations HTTPS différente")
+        }
+        if (candidate.startedAtEpochMs < direct.completedAtEpochMs) {
+            add("CANDIDATE a commencé avant la fin de DIRECT")
+        } else if (candidate.startedAtEpochMs - direct.completedAtEpochMs > MAX_PAIR_GAP_MS) {
+            add("écart DIRECT→CANDIDATE supérieur à 30 minutes")
+        }
+    }
+
+    private fun batchRejectionReasons(batch: RouteComparisonBatch): List<String> = buildList {
+        if (batch.experimentId.isBlank()) add("identifiant d'expérience absent")
+        if (batch.batchId.isBlank()) add("identifiant de lot absent")
+        if (batch.networkFingerprint.isBlank()) add("fingerprint réseau absent")
+        if (batch.measurementProfile.isBlank()) add("profil de mesure absent")
+        if (batch.startedAtEpochMs <= 0L || batch.completedAtEpochMs <= batch.startedAtEpochMs) {
+            add("horodatage de début/fin invalide")
+        }
+        if (batch.aggregates.isEmpty()) {
+            add("aucune destination mesurée")
+        } else {
+            val hosts = batch.aggregates.map { it.host }
+            if (hosts.any { it.isBlank() }) add("nom de destination absent")
+            if (hosts.distinct().size != hosts.size) add("destination HTTPS dupliquée")
+            if (batch.targetFingerprint != hosts.sorted().joinToString("|")) {
+                add("empreinte des destinations incohérente avec les hôtes mesurés")
+            }
+            batch.aggregates.forEach { aggregate ->
+                if (aggregate.sampleCount != REQUIRED_SAMPLES_PER_HOST) {
+                    add("${aggregate.host} : ${aggregate.sampleCount}/$REQUIRED_SAMPLES_PER_HOST échantillons planifiés")
+                }
+                if (aggregate.completeSamples !in MIN_COMPLETE_SAMPLES..aggregate.sampleCount) {
+                    add("${aggregate.host} : nombre d'échantillons complets insuffisant")
+                }
+                if (aggregate.httpSuccessfulSamples !in 0..aggregate.completeSamples) {
+                    add("${aggregate.host} : compteur HTTP incohérent")
+                }
+                val phases = listOf(
+                    "DNS" to aggregate.dns,
+                    "TCP" to aggregate.tcp,
+                    "TCP total" to aggregate.tcpAttemptTotal,
+                    "TLS" to aggregate.tls,
+                    "HTTP" to aggregate.httpStatusLine
+                )
+                phases.forEach { (name, phase) ->
+                    if (phase.attemptedSamples != aggregate.sampleCount) {
+                        add("${aggregate.host} : nombre d'essais $name incohérent")
+                    }
+                    if (phase.successfulSamples !in MIN_COMPLETE_SAMPLES..phase.attemptedSamples) {
+                        add("${aggregate.host} : phase $name avec trop peu de réussites")
+                    }
+                    if (phase.medianMs == null || phase.p95ObservedMs == null ||
+                        phase.meanAbsoluteVariationMs == null
+                    ) {
+                        add("${aggregate.host} : statistiques $name incomplètes")
+                    }
+                }
+            }
+        }
+    }
 
     private fun materiallyBetter(candidate: Long, baseline: Long): Boolean =
         baseline > 0 && candidate * 100L <= baseline * (100L - MATERIAL_CHANGE_PERCENT)
@@ -179,33 +256,8 @@ object RouteComparisonEngine {
         limitations
     )
 
-    private fun isValidBatch(batch: RouteComparisonBatch): Boolean {
-        if (batch.experimentId.isBlank() || batch.batchId.isBlank() ||
-            batch.networkFingerprint.isBlank() || batch.measurementProfile.isBlank() ||
-            batch.startedAtEpochMs <= 0L ||
-            batch.completedAtEpochMs <= batch.startedAtEpochMs
-        ) return false
-        if (batch.aggregates.isEmpty()) return false
-        val hosts = batch.aggregates.map { it.host }
-        if (hosts.any { it.isBlank() } || hosts.distinct().size != hosts.size) return false
-        if (batch.targetFingerprint != hosts.sorted().joinToString("|")) return false
-        return batch.aggregates.all { aggregate ->
-            val phases = listOf(
-                aggregate.dns,
-                aggregate.tcp,
-                aggregate.tcpAttemptTotal,
-                aggregate.tls,
-                aggregate.httpStatusLine
-            )
-            aggregate.sampleCount == REQUIRED_SAMPLES_PER_HOST &&
-                aggregate.completeSamples in MIN_COMPLETE_SAMPLES..aggregate.sampleCount &&
-                aggregate.httpSuccessfulSamples in 0..aggregate.completeSamples &&
-                phases.all { phase ->
-                    phase.attemptedSamples == aggregate.sampleCount &&
-                        phase.successfulSamples in MIN_COMPLETE_SAMPLES..phase.attemptedSamples
-                }
-        }
-    }
+    private fun isValidBatch(batch: RouteComparisonBatch): Boolean =
+        batchRejectionReasons(batch).isEmpty()
 
     private data class AggregateScore(
         val medianMs: Long,
