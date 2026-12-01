@@ -254,4 +254,22 @@ class RouteComparisonEngineTest {
         val result = RouteComparisonEngine.compare(direct, candidateSeries())
         assertEquals(RouteComparisonVerdict.INSUFFICIENT, result.verdict)
     }
+
+    @Test fun reportsExactPairAndBatchReasonWhenOnlyOnePairIsInvalid() {
+        val direct = directSeries().mapIndexed { index, batch ->
+            if (index == 1) {
+                batch.copy(aggregates = listOf(aggregate("control.example", 100, successful = 2)))
+            } else batch
+        }
+        val result = RouteComparisonEngine.compare(direct, candidateSeries())
+
+        assertEquals(RouteComparisonVerdict.INSUFFICIENT, result.verdict)
+        assertEquals(2, result.validPairs)
+        assertEquals(3, result.pairDiagnostics.size)
+        assertTrue(result.pairDiagnostics[0].contains("Paire 1 : valide"))
+        assertTrue(result.pairDiagnostics[1].contains("Paire 2 : rejetée"))
+        assertTrue(result.pairDiagnostics[1].contains("lot DIRECT"))
+        assertTrue(result.pairDiagnostics[1].contains("échantillons complets insuffisant"))
+        assertTrue(result.pairDiagnostics[2].contains("Paire 3 : valide"))
+    }
 }
