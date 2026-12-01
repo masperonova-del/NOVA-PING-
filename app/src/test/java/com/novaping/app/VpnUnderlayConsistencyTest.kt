@@ -5,63 +5,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VpnUnderlayConsistencyTest {
-    @Test fun acceptsMatchingWifiUnderlay() {
-        assertTrue(
-            VpnUnderlayConsistency.matches(
-                NetworkTransport.WIFI,
-                NetworkTransport.WIFI
-            )
-        )
+    @Test fun acceptsExactlyOneValidatedPhysicalNetworkCandidate() {
+        assertTrue(VpnUnderlayConsistency.hasSingleValidatedPhysicalNetwork(1))
     }
 
-    @Test fun acceptsMatchingCellularUnderlay() {
-        assertTrue(
-            VpnUnderlayConsistency.matches(
-                NetworkTransport.CELLULAR,
-                NetworkTransport.CELLULAR
-            )
-        )
+    @Test fun rejectsNoValidatedPhysicalNetworkCandidate() {
+        assertFalse(VpnUnderlayConsistency.hasSingleValidatedPhysicalNetwork(0))
     }
 
-    @Test fun acceptsMatchingEthernetUnderlay() {
-        assertTrue(
-            VpnUnderlayConsistency.matches(
-                NetworkTransport.ETHERNET,
-                NetworkTransport.ETHERNET
-            )
-        )
-    }
-
-    @Test fun rejectsDifferentUnderlayAndPhysicalTransports() {
-        assertFalse(
-            VpnUnderlayConsistency.matches(
-                NetworkTransport.WIFI,
-                NetworkTransport.CELLULAR
-            )
-        )
-    }
-
-    @Test fun rejectsMissingUnderlayReport() {
-        assertFalse(
-            VpnUnderlayConsistency.matches(
-                NetworkTransport.WIFI,
-                null
-            )
-        )
-    }
-
-    @Test fun rejectsVpnOrUnknownAsPhysicalUnderlayReport() {
-        assertFalse(
-            VpnUnderlayConsistency.matches(
-                NetworkTransport.WIFI,
-                NetworkTransport.VPN
-            )
-        )
-        assertFalse(
-            VpnUnderlayConsistency.matches(
-                NetworkTransport.WIFI,
-                NetworkTransport.OTHER
-            )
-        )
+    @Test fun rejectsMultipleValidatedPhysicalNetworkCandidates() {
+        assertFalse(VpnUnderlayConsistency.hasSingleValidatedPhysicalNetwork(2))
+        assertFalse(VpnUnderlayConsistency.hasSingleValidatedPhysicalNetwork(3))
     }
 }
