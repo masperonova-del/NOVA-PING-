@@ -1,20 +1,12 @@
 package com.novaping.app
 
 /**
- * Conservative consistency check between the only validated physical network
- * visible to the app and the underlay transport reported by Android's legacy
- * VPN NetworkInfo lookup. A missing or unsupported report is never accepted.
+ * Android does not expose a public API for reading a third-party VPN's configured
+ * underlyingNetworks. A single validated, non-VPN Internet network is therefore
+ * the only physical-network candidate we can safely associate with the VPN.
+ * Multiple candidates or no candidate must remain inconclusive.
  */
 internal object VpnUnderlayConsistency {
-    fun matches(
-        physicalTransport: NetworkTransport,
-        reportedVpnUnderlayTransport: NetworkTransport?
-    ): Boolean =
-        reportedVpnUnderlayTransport != null &&
-            reportedVpnUnderlayTransport in setOf(
-                NetworkTransport.WIFI,
-                NetworkTransport.CELLULAR,
-                NetworkTransport.ETHERNET
-            ) &&
-            physicalTransport == reportedVpnUnderlayTransport
+    fun hasSingleValidatedPhysicalNetwork(candidateCount: Int): Boolean =
+        candidateCount == 1
 }
