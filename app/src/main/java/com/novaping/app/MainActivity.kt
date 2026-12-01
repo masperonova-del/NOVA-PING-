@@ -1755,13 +1755,32 @@ class MainActivity : Activity() {
         val candidateBatches = routeComparisonRepository.batches(RouteComparisonPath.CANDIDATE)
         val result = RouteComparisonEngine.compare(directBatches, candidateBatches)
         val candidateId = candidateBatches.firstOrNull()?.vpnLabel
-        val experimentRecorded =
+        val experimentEligible =
             result.validPairs >= MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS &&
                 !candidateId.isNullOrBlank()
-        if (experimentRecorded) {
-            routeComparisonRepository.recordCompletedComparison(result, candidateId!!)
+        var archiveError: String? = null
+        val experimentArchived = if (experimentEligible) {
+            runCatching {
+                routeComparisonRepository.recordCompletedComparison(result, candidateId!!)
+            }.onFailure { error ->
+                archiveError = error.message ?: "validation de l'archive refusée"
+            }.isSuccess
+        } else {
+            false
         }
-        val selection = routeComparisonRepository.pathSelectionDecision(currentPathId = "DIRECT")
+        val selection = if (experimentArchived) {
+            routeComparisonRepository.pathSelectionDecision(currentPathId = "DIRECT")
+        } else {
+            PathSelectionDecision(
+                action = PathSelectionAction.COLLECT_MORE_EVIDENCE,
+                candidateId = candidateId,
+                qualifyingExperiments = 0,
+                requiredExperiments = AdaptivePathSelectionPolicy.REQUIRED_INDEPENDENT_EXPERIMENTS,
+                explanation = archiveError?.let {
+                    "Expérience non archivée : $it. Corrige ou recommence la comparaison ; aucune recommandation n'est émise."
+                } ?: "Comparaison incomplète ou insuffisante : aucune nouvelle preuve adaptative n'a été ajoutée."
+            )
+        }
         val selectionLabel = when (selection.action) {
             PathSelectionAction.REQUEST_USER_APPROVAL -> "APPROBATION UTILISATEUR REQUISE"
             PathSelectionAction.REJECT_CANDIDATE -> "CANDIDAT REJETÉ"
@@ -1778,14 +1797,13 @@ class MainActivity : Activity() {
             append("\nCandidat : ${selection.candidateId ?: "aucun"}")
             append("\nExpériences favorables indépendantes : ${selection.qualifyingExperiments}/${selection.requiredExperiments}")
             append("\n${selection.explanation}")
-            if (experimentRecorded) {
+            if (experimentArchived) {
                 append("\n\nExpérience archivée. Une nouvelle expérience indépendante est prête ; l'historique des preuves est conservé.")
             }
             append("\n\nAucun changement de routage n'est appliqué. Les résultats concernent uniquement les points de contrôle HTTPS, pas le ping CODM.")
         }
-        if (experimentRecorded) {
-            // Archive the completed verdict first, then rotate the working experiment ID.
-            // The evidence history is intentionally retained for adaptive evaluation.
+        if (experimentArchived) {
+            // Rotate the working experiment only after its evidence was safely archived.
             routeComparisonRepository.reset()
             refreshRouteComparisonStatus()
         }
