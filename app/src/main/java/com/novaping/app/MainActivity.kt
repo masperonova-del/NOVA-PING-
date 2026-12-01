@@ -1767,8 +1767,16 @@ class MainActivity : Activity() {
             snapshot?.vpnActive == true -> "VPN actif, mais réseau physique sous-jacent non identifiable de façon unique : candidat non accepté."
             else -> "Aucun VPN candidat externe détecté. DIRECT reste disponible ; CANDIDATE est verrouillé jusqu'à l'activation d'un VPN externe."
         }
+        val provenanceLabel = snapshot?.provenance?.let { assessment ->
+            val level = when (assessment.level) {
+                NetworkProvenanceLevel.OBSERVED_ACTIVE_NETWORK -> "OBSERVÉ"
+                NetworkProvenanceLevel.INFERRED_SINGLE_VISIBLE_UNDERLAY -> "INFÉRÉ — NON CONFIRMÉ"
+                NetworkProvenanceLevel.UNKNOWN -> "INCONNU"
+            }
+            "Provenance : $level. ${assessment.explanation}"
+        } ?: "Provenance : INCONNUE — aucun contexte réseau admissible."
         comparisonStatusView.text =
-            "EXPÉRIENCE ${routeComparisonRepository.experimentId().take(8)}\nDIRECT : $direct/3   •   CANDIDATE : $candidate/3\n$availability"
+            "EXPÉRIENCE ${routeComparisonRepository.experimentId().take(8)}\nDIRECT : $direct/3   •   CANDIDATE : $candidate/3\n$availability\n$provenanceLabel"
         comparisonDirectButton.isEnabled = direct < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS && directAvailable
         comparisonCandidateButton.isEnabled = candidate < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS && externalCandidateAvailable
         comparisonCandidateLabelInput.isEnabled = externalCandidateAvailable
