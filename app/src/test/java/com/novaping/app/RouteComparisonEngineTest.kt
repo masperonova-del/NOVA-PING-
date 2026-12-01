@@ -247,6 +247,27 @@ class RouteComparisonEngineTest {
         assertEquals(RouteComparisonVerdict.REGRESSION, result.verdict)
     }
 
+    @Test fun rejectsUnknownNetworkProvenanceEvenWhenFingerprintMatches() {
+        val direct = directSeries().mapIndexed { index, batch ->
+            if (index == 1) batch.copy(provenanceLevel = NetworkProvenanceLevel.UNKNOWN) else batch
+        }
+        val result = RouteComparisonEngine.compare(direct, candidateSeries())
+        assertEquals(RouteComparisonVerdict.INSUFFICIENT, result.verdict)
+        assertEquals(2, result.validPairs)
+    }
+
+    @Test fun acceptsExplicitlyInferredVpnUnderlayWithoutCallingItObserved() {
+        val candidate = candidateSeries().map {
+            it.copy(provenanceLevel = NetworkProvenanceLevel.INFERRED_SINGLE_VISIBLE_UNDERLAY)
+        }
+        val result = RouteComparisonEngine.compare(directSeries(), candidate)
+        assertEquals(RouteComparisonVerdict.PROMISING, result.verdict)
+        assertEquals(3, result.validPairs)
+        assertTrue(candidate.all {
+            it.provenanceLevel == NetworkProvenanceLevel.INFERRED_SINGLE_VISIBLE_UNDERLAY
+        })
+    }
+
     @Test fun rejectsInvalidOrMissingProvenance() {
         val direct = directSeries().mapIndexed { index, batch ->
             if (index == 1) batch.copy(networkFingerprint = " ") else batch
