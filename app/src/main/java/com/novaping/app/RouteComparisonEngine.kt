@@ -187,6 +187,7 @@ object RouteComparisonEngine {
             batch.startedAtEpochMs <= 0L ||
             batch.completedAtEpochMs <= batch.startedAtEpochMs
         ) return false
+        if (batch.provenanceLevel == NetworkProvenanceLevel.UNKNOWN) return false
         if (batch.aggregates.isEmpty()) return false
         val hosts = batch.aggregates.map { it.host }
         if (hosts.any { it.isBlank() } || hosts.distinct().size != hosts.size) return false
