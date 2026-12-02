@@ -186,4 +186,41 @@ class ProtectedDnsResolverTest {
             }
         }
     }
+
+
+    @Test
+    fun triesAdvertisedFallbackWhenPrimaryDnsTimesOut() {
+        DatagramSocket(null).use { fallbackServer ->
+            fallbackServer.bind(InetSocketAddress(loopback, 0))
+            val serverThread = thread(isDaemon = true) {
+                val buffer = ByteArray(512)
+                val packet = DatagramPacket(buffer, buffer.size)
+                fallbackServer.receive(packet)
+                val query = packet.data.copyOfRange(packet.offset, packet.offset + packet.length)
+                val response = answer(query, byteArrayOf(4, 2, 4, 2))
+                fallbackServer.send(
+                    DatagramPacket(response, response.size, packet.address, packet.port)
+                )
+            }
+            var protectionAttempts = 0
+            val resolver = ProtectedDnsResolver(
+                resolverAddress = InetAddress.getByName("192.0.2.1"),
+                fallbackResolverAddresses = listOf(loopback),
+                protectDatagramSocket = { protectionAttempts++; true },
+                protectTcpSocket = { false },
+                resolverPort = fallbackServer.localPort,
+                timeoutMillis = 300,
+                transactionIds = { 0x2468 }
+            )
+
+            val result = resolver.resolve("timeout-fallback.example", DnsRecordType.A)
+
+            assertNotNull(result)
+            assertEquals(1, result!!.size)
+            assertArrayEquals(byteArrayOf(4, 2, 4, 2), result[0].addressBytes)
+            assertEquals(2, protectionAttempts)
+            serverThread.join(2_000)
+            assertTrue(!serverThread.isAlive)
+        }
+    }
 }
