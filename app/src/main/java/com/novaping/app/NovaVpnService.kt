@@ -255,8 +255,7 @@ internal class NovaVpnService : VpnService() {
         val dnsServers = linkProperties.dnsServers
         val dnsServer = dnsServers.firstOrNull()
             ?: throw IllegalStateException("Aucun serveur DNS numérique fourni par le réseau")
-        val fallbackDnsServers = DnsUpstreamFailoverPolicy.ordered(dnsServer, dnsServers.drop(1))
-            .drop(1)
+        val fallbackDnsServers = dnsServers.drop(1)
 
         val resolver = ProtectedDnsResolver(
             resolverAddress = dnsServer,
