@@ -6,30 +6,20 @@ import org.junit.Test
 
 class WireGuardStartPolicyTest {
     @Test
-    fun allowsStartWhenHevHasNeverRun() {
-        assertTrue(WireGuardStartPolicy.canStartAlongsideHev(null))
+    fun permitsHandoffOnlyAfterFreshHevStopAcknowledgement() {
+        assertTrue(WireGuardStartPolicy.canProceedAfterHevStop("stopped", false))
     }
 
     @Test
-    fun allowsStartAfterHevStopped() {
-        assertTrue(WireGuardStartPolicy.canStartAlongsideHev("stopped"))
+    fun rejectsHandoffWhenStopAcknowledgementIsMissingOrUnsuccessful() {
+        assertFalse(WireGuardStartPolicy.canProceedAfterHevStop(null, false))
+        assertFalse(WireGuardStartPolicy.canProceedAfterHevStop("error", false))
+        assertFalse(WireGuardStartPolicy.canProceedAfterHevStop("replaced", false))
     }
 
     @Test
-    fun allowsStartAfterHevWasReplaced() {
-        assertTrue(WireGuardStartPolicy.canStartAlongsideHev("replaced"))
-    }
-
-    @Test
-    fun rejectsStartWhileHevIsStartingOrReady() {
-        assertFalse(WireGuardStartPolicy.canStartAlongsideHev("starting"))
-        assertFalse(WireGuardStartPolicy.canStartAlongsideHev("ready"))
-    }
-
-    @Test
-    fun rejectsUnknownOrFailedHevState() {
-        assertFalse(WireGuardStartPolicy.canStartAlongsideHev("error"))
-        assertFalse(WireGuardStartPolicy.canStartAlongsideHev("unknown"))
+    fun rejectsHandoffWhileAnyVpnNetworkRemainsActive() {
+        assertFalse(WireGuardStartPolicy.canProceedAfterHevStop("stopped", true))
     }
 
     @Test
