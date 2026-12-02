@@ -41,6 +41,17 @@ class DnsAnswerCacheTest {
         returned[0].addressBytes[0] = 88
         assertArrayEquals(byteArrayOf(1, 1, 1, 1), cache.get("example.com", DnsRecordType.A)!![0].addressBytes)
     }
+
+    @Test
+    fun defaultClockWorksWithThePlatformMonotonicClock() {
+        val cache = DnsAnswerCache()
+        val answer = DnsAnswer(DnsRecordType.A, byteArrayOf(8, 8, 8, 8), 30)
+
+        cache.put("default-clock.example", DnsRecordType.A, listOf(answer))
+
+        assertNotNull(cache.get("default-clock.example", DnsRecordType.A))
+    }
+
     @Test
     fun expiresAtExactElapsedRealtimeDeadline() {
         var elapsedRealtime = 12_000L
