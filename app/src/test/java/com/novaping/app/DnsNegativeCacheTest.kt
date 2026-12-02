@@ -34,6 +34,29 @@ class DnsNegativeCacheTest {
     }
 
     @Test
+    fun nxDomainReplacesAllOlderNegativeEntriesForTheName() {
+        val cache = DnsNegativeCache { 0L }
+        cache.putNoData("same.example", DnsRecordType.AAAA, 30)
+        cache.putNxDomain("same.example", 30)
+        assertNotNull(cache.get("same.example", DnsRecordType.A))
+        assertNotNull(cache.get("same.example", DnsRecordType.AAAA))
+        assertEquals(1, cache.size())
+    }
+
+    @Test
+    fun positiveAnswerInvalidationRemovesNxDomainAndSameTypeNoDataOnly() {
+        val cache = DnsNegativeCache { 0L }
+        cache.putNoData("mixed.example", DnsRecordType.AAAA, 30)
+        cache.putNxDomain("other.example", 30)
+        cache.putNoData("mixed.example", DnsRecordType.A, 30)
+        cache.invalidateForPositive("mixed.example", DnsRecordType.A)
+        assertNull(cache.get("mixed.example", DnsRecordType.A))
+        assertNotNull(cache.get("mixed.example", DnsRecordType.AAAA))
+        cache.invalidateForPositive("other.example", DnsRecordType.A)
+        assertNull(cache.get("other.example", DnsRecordType.AAAA))
+    }
+
+    @Test
     fun capsTtlAndEnforcesLruCapacity() {
         var now = 0L
         val cache = DnsNegativeCache(maxTtlSeconds = 2, maxEntries = 2) { now }
