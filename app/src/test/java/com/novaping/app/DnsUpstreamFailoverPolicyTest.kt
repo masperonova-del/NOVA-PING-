@@ -51,7 +51,7 @@ class DnsUpstreamFailoverPolicyTest {
 
         policy.recordFailure(primary)
         policy.recordFailure(primary)
-        assertEquals(listOf(fallback, primary), policy.ordered())
+        assertEquals(listOf(fallback), policy.ordered())
 
         now += 15_001L
         assertEquals(listOf(primary, fallback), policy.ordered())
