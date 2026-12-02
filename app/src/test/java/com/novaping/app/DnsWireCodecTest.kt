@@ -22,8 +22,12 @@ class DnsWireCodecTest {
     }
 
     private fun record(record: Record): ByteArray {
-        val owner = if (record.owner == "example.com") byteArrayOf(0xc0.toByte(), 0x0c)
-            else encodeName(record.owner)
+        val owner = when (record.owner) {
+            "example.com" -> byteArrayOf(0xc0.toByte(), 0x0c)
+            // Points forward to this RR's TYPE field (offset 31 in the fixed A query).
+            "forward-pointer" -> byteArrayOf(0xc0.toByte(), 0x1f)
+            else -> encodeName(record.owner)
+        }
         val out = ByteArrayOutputStream()
         out.write(owner)
         out.write(record.type ushr 8)
@@ -268,6 +272,14 @@ class DnsWireCodecTest {
             this[2] = 0x81.toByte()
             this[3] = 0x82.toByte() // SERVFAIL
         }
+        assertNull(DnsWireCodec.parseResponse(packet, "example.com", DnsRecordType.A, 0x4a21))
+    }
+
+    @Test
+    fun rejectsForwardDnsCompressionPointer() {
+        val packet = response(listOf(
+            Record("forward-pointer", DnsRecordType.A.wireValue, byteArrayOf(8, 8, 8, 8))
+        ))
         assertNull(DnsWireCodec.parseResponse(packet, "example.com", DnsRecordType.A, 0x4a21))
     }
 
