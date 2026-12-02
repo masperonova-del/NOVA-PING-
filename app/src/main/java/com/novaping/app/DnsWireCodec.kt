@@ -9,8 +9,8 @@ internal enum class DnsRecordType(val wireValue: Int) {
 
 internal sealed interface DnsWireResult {
     data class Positive(val answers: List<DnsAnswer>) : DnsWireResult
-    object NxDomain : DnsWireResult
-    object NoData : DnsWireResult
+    data class NxDomain(val negativeTtlSeconds: Long?) : DnsWireResult
+    data class NoData(val negativeTtlSeconds: Long?) : DnsWireResult
 }
 
 internal data class DnsAnswer(val type: DnsRecordType, val addressBytes: ByteArray, val ttlSeconds: Long) {
@@ -28,6 +28,7 @@ internal object DnsWireCodec {
     private const val HEADER = 12
     private const val CLASS_IN = 1
     private const val TYPE_CNAME = 5
+    private const val TYPE_SOA = 6
     private const val MAX_RECORDS = 512
     private const val MAX_CNAME_HOPS = 16
 
@@ -68,7 +69,7 @@ internal object DnsWireCodec {
     fun parseResponse(packet: ByteArray, expectedHostname: String, expectedType: DnsRecordType, expectedTransactionId: Int): List<DnsAnswer>? =
         when (val result = parseResponseResult(packet, expectedHostname, expectedType, expectedTransactionId)) {
             is DnsWireResult.Positive -> result.answers
-            DnsWireResult.NxDomain, DnsWireResult.NoData -> emptyList()
+            is DnsWireResult.NxDomain, is DnsWireResult.NoData -> emptyList()
             null -> null
         }
 
@@ -127,7 +128,35 @@ internal object DnsWireCodec {
             }
             offset = rdataEnd
         }
-        repeat(ns + ar) {
+        var negativeTtlSeconds: Long? = null
+        repeat(ns) {
+            val owner = decodeName(packet, offset) ?: return null
+            offset = owner.nextOffset
+            if (offset + 10 > packet.size) return null
+            val type = u16(packet, offset)
+            val klass = u16(packet, offset + 2)
+            val ttl = u32(packet, offset + 4)
+            val length = u16(packet, offset + 8)
+            offset += 10
+            val rdataStart = offset
+            val rdataEnd = offset + length
+            if (rdataEnd > packet.size) return null
+            if (klass == CLASS_IN && type == TYPE_SOA) {
+                val mname = decodeName(packet, rdataStart) ?: return null
+                if (mname.nextOffset > rdataEnd) return null
+                val rname = decodeName(packet, mname.nextOffset) ?: return null
+                if (rname.nextOffset + 20 != rdataEnd) return null
+                val minimum = u32(packet, rname.nextOffset + 16)
+                // RFC 2308: negative TTL is min(SOA RR TTL, SOA.MINIMUM).
+                // Accept only an SOA whose owner is the queried name or its parent zone.
+                if (isDnsAncestorOrSelf(owner.name, expected)) {
+                    val candidate = minOf(ttl, minimum)
+                    negativeTtlSeconds = minOf(negativeTtlSeconds ?: candidate, candidate)
+                }
+            }
+            offset = rdataEnd
+        }
+        repeat(ar) {
             val owner = decodeName(packet, offset) ?: return null
             offset = owner.nextOffset
             if (offset + 10 > packet.size) return null
@@ -160,8 +189,8 @@ internal object DnsWireCodec {
             }
             .toList()
         return when {
-            responseCode == 3 -> DnsWireResult.NxDomain
-            answers.isEmpty() -> DnsWireResult.NoData
+            responseCode == 3 -> DnsWireResult.NxDomain(if (cnameTargets.isEmpty()) negativeTtlSeconds else null)
+            answers.isEmpty() -> DnsWireResult.NoData(if (cnameTargets.isEmpty()) negativeTtlSeconds else null)
             else -> DnsWireResult.Positive(answers)
         }
     }
@@ -175,6 +204,9 @@ internal object DnsWireCodec {
         require(ascii.split('.').none { it.startsWith('-') || it.endsWith('-') })
         return ascii
     }
+
+    private fun isDnsAncestorOrSelf(zone: String, name: String): Boolean =
+        name == zone || name.endsWith(".$zone")
 
     private data class DecodedName(val name: String, val nextOffset: Int)
 
