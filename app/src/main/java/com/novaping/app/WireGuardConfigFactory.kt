@@ -1,6 +1,8 @@
 package com.novaping.app
 
 import java.util.Base64
+import java.net.Inet6Address
+import java.net.InetAddress
 
 /**
  * Builds a transient WireGuard client configuration for a single selected game.
@@ -84,13 +86,13 @@ internal object WireGuardConfigFactory {
     private fun isEndpointHost(host: String): Boolean {
         if (host.isBlank() || host.any(Char::isWhitespace)) return false
         if (ipv4Pattern.matches(host)) return isValidIpv4(host)
-        if (host.contains(":")) return ipv6Pattern.matches(host) && host.count { it == ':' } >= 2
+        if (host.contains(":")) return isValidIpv6(host)
         return hostnamePattern.matches(host)
     }
 
     private fun isIpAddress(value: String): Boolean {
         if (ipv4Pattern.matches(value)) return isValidIpv4(value)
-        return value.contains(":") && ipv6Pattern.matches(value) && value.count { it == ':' } >= 2
+        return isValidIpv6(value)
     }
 
     private fun isCidr(value: String): Boolean {
@@ -100,12 +102,16 @@ internal object WireGuardConfigFactory {
         val address = parts[0]
         return when {
             ipv4Pattern.matches(address) -> prefix in 0..32 && isValidIpv4(address)
-            address.contains(":") && ipv6Pattern.matches(address) ->
-                prefix in 0..128 && address.count { it == ':' } >= 2
+            address.contains(":") && isValidIpv6(address) ->
+                prefix in 0..128
             else -> false
         }
     }
 
     private fun isValidIpv4(value: String): Boolean =
-        value.split(".").all { it.toIntOrNull() in 0..255 }
+        value.split(".").all { part -> part.toIntOrNull()?.let { it in 0..255 } == true }
+
+    private fun isValidIpv6(value: String): Boolean = runCatching {
+        value.contains(":") && InetAddress.getByName(value) is Inet6Address
+    }.getOrDefault(false)
 }
