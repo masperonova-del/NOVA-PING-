@@ -89,10 +89,12 @@ internal class ProtectedDnsResolver(
             }
             val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000L
             upstreamPolicy.recordSuccess(server, elapsedMillis)
+            VpnDiagnostics.tracker.recordDnsUpstreamHealth(upstreamPolicy.diagnosticsSnapshot())
             cache.put(normalized, type, answers)
             VpnDiagnostics.tracker.recordDnsSuccess()
             return answers
         }
+        VpnDiagnostics.tracker.recordDnsUpstreamHealth(upstreamPolicy.diagnosticsSnapshot())
         VpnDiagnostics.tracker.recordDnsFailure(lastFailure)
         return null
     }
