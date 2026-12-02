@@ -6,7 +6,8 @@
 - Add an in-memory `WireGuardEngine` adapter around `GoBackend.setState()`.
 - Parse the transient configuration with WireGuard's own parser before requesting a tunnel.
 - Require Android VPN consent before start.
-- Require the HEV tunnel's last published state to be absent, `stopped`, or `replaced`; `starting`, `ready`, `error`, and unknown states fail closed.
+- Send an explicit HEV stop request with a unique acknowledgement ID and wait for the service to publish its terminal state; a stale SharedPreferences value is never accepted as proof of shutdown.
+- Require the acknowledgement to be exactly `stopped`, then reject handoff while Android still reports any active `TRANSPORT_VPN` network.
 - Require exactly one included application and reject routing NOVA PING itself.
 - Require that the configured game package is installed and that the profile has exactly one peer.
 - Keep configuration text (including the private key) in memory only. Do not log or persist it.
@@ -14,7 +15,7 @@
 
 ## Important lifecycle boundary
 
-The WireGuard backend owns its own Android `VpnService` and TUN descriptor. It is not layered over the HEV TUN. The adapter refuses to start while the last HEV state indicates an active or uncertain tunnel. The caller must stop HEV and wait for its final `stopped` state before calling `WireGuardEngine.start()`.
+The WireGuard backend owns its own Android `VpnService` and TUN descriptor. It is not layered over the HEV TUN. The adapter now sends an explicit stop request to `NovaVpnService`, waits up to 12 seconds for a matching terminal acknowledgement, and proceeds only when that acknowledgement is `stopped`. It then checks Android's visible networks and refuses handoff while any `TRANSPORT_VPN` network remains. This avoids treating a stale persisted state as proof that HEV released its TUN. The stop request is performed from a foreground user-initiated flow; it is not a background auto-switch.
 
 The current application UI does not yet invoke this adapter. This change therefore prepares and compiles the backend boundary; it does not activate a tunnel during app startup.
 
