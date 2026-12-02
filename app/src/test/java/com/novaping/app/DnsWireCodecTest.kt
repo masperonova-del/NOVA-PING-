@@ -8,7 +8,7 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 
 class DnsWireCodecTest {
-    private data class Record(val owner: String, val type: Int, val data: ByteArray, val ttl: Int = 120)
+    private data class Record(val owner: String, val type: Int, val data: ByteArray, val ttl: Int = 120, val klass: Int = 1)
 
     private fun encodeName(name: String): ByteArray {
         val out = ByteArrayOutputStream()
@@ -28,8 +28,8 @@ class DnsWireCodecTest {
         out.write(owner)
         out.write(record.type ushr 8)
         out.write(record.type)
-        out.write(0)
-        out.write(1)
+        out.write(record.klass ushr 8)
+        out.write(record.klass)
         out.write(record.ttl ushr 24)
         out.write(record.ttl ushr 16)
         out.write(record.ttl ushr 8)
@@ -40,20 +40,40 @@ class DnsWireCodecTest {
         return out.toByteArray()
     }
 
-    private fun response(records: List<Record>, type: DnsRecordType = DnsRecordType.A): ByteArray {
+    private fun response(
+        records: List<Record>,
+        type: DnsRecordType = DnsRecordType.A,
+        authority: List<Record> = emptyList(),
+        responseCode: Int = 0
+    ): ByteArray {
         val query = DnsWireCodec.encodeQuery("example.com", type, 0x4a21)
         val answers = records.flatMap { record(it).asIterable() }.toByteArray()
-        val result = query.copyOf(query.size + answers.size)
+        val authorities = authority.flatMap { record(it).asIterable() }.toByteArray()
+        val result = query.copyOf(query.size + answers.size + authorities.size)
         result[2] = 0x81.toByte()
-        result[3] = 0x80.toByte()
+        result[3] = (0x80 or responseCode).toByte()
         result[6] = 0
         result[7] = records.size.toByte()
         result[8] = 0
-        result[9] = 0
+        result[9] = authority.size.toByte()
         result[10] = 0
         result[11] = 0
         answers.copyInto(result, query.size)
+        authorities.copyInto(result, query.size + answers.size)
         return result
+    }
+
+    private fun soaData(minimum: Long): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(encodeName("ns.example.com"))
+        out.write(encodeName("hostmaster.example.com"))
+        listOf(1L, 2L, 3L, 4L, minimum).forEach { value ->
+            out.write((value ushr 24).toInt())
+            out.write((value ushr 16).toInt())
+            out.write((value ushr 8).toInt())
+            out.write(value.toInt())
+        }
+        return out.toByteArray()
     }
 
     private fun response(type: DnsRecordType, data: ByteArray, ttl: Int = 120): ByteArray =
@@ -185,7 +205,7 @@ class DnsWireCodecTest {
             this[3] = 0x83.toByte()
         }
         assertEquals(
-            DnsWireResult.NxDomain,
+            DnsWireResult.NxDomain(null),
             DnsWireCodec.parseResponseResult(nxDomainPacket, "example.com", DnsRecordType.A, 0x4a21)
         )
 
@@ -194,9 +214,41 @@ class DnsWireCodecTest {
             this[3] = 0x80.toByte()
         }
         assertEquals(
-            DnsWireResult.NoData,
+            DnsWireResult.NoData(null),
             DnsWireCodec.parseResponseResult(noDataPacket, "example.com", DnsRecordType.AAAA, 0x4a21)
         )
+    }
+
+    @Test
+    fun extractsRfc2308NegativeTtlAsMinimumOfSoaTtlAndMinimum() {
+        val packet = response(
+            records = emptyList(),
+            authority = listOf(Record("example.com", 6, soaData(45), ttl = 120)),
+            responseCode = 3
+        )
+        assertEquals(
+            DnsWireResult.NxDomain(45),
+            DnsWireCodec.parseResponseResult(packet, "example.com", DnsRecordType.A, 0x4a21)
+        )
+    }
+
+    @Test
+    fun doesNotUseSoaOutsideQueriedNameSuffixOrMalformedSoa() {
+        val outsideZone = response(
+            records = emptyList(),
+            authority = listOf(Record("notexample.com", 6, soaData(45), ttl = 120)),
+            responseCode = 3
+        )
+        assertEquals(
+            DnsWireResult.NxDomain(null),
+            DnsWireCodec.parseResponseResult(outsideZone, "example.com", DnsRecordType.A, 0x4a21)
+        )
+        val malformed = response(
+            records = emptyList(),
+            authority = listOf(Record("example.com", 6, byteArrayOf(1, 2, 3), ttl = 120)),
+            responseCode = 3
+        )
+        assertNull(DnsWireCodec.parseResponseResult(malformed, "example.com", DnsRecordType.A, 0x4a21))
     }
 
     @Test
