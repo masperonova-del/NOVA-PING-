@@ -224,7 +224,9 @@ internal object DnsWireCodec {
             if ((length and 0xc0) == 0xc0) {
                 if (cursor + 1 >= packet.size || jumps++ >= 16) return null
                 val pointer = ((length and 0x3f) shl 8) or u8(packet, cursor + 1)
-                if (pointer !in packet.indices || !visited.add(pointer)) return null
+                // RFC 1035 compression pointers reference a prior occurrence.
+                // Reject forward/self references before following attacker-controlled offsets.
+                if (pointer >= cursor || pointer !in packet.indices || !visited.add(pointer)) return null
                 if (next == -1) next = cursor + 2
                 cursor = pointer
                 continue
