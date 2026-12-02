@@ -5,11 +5,12 @@ import java.net.InetAddress
 /**
  * Keeps network-advertised DNS servers only. The network primary remains preferred
  * until another advertised server has repeatable, materially better observations.
+ * Cooldown deadlines use a monotonic clock so wall-clock corrections cannot alter them.
  */
 internal class DnsUpstreamFailoverPolicy(
     private val primary: InetAddress,
     advertisedFallbacks: List<InetAddress>,
-    private val clockMillis: () -> Long = System::currentTimeMillis
+    private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000L }
 ) {
     private data class Health(
         var ewmaMillis: Double? = null,
