@@ -1,9 +1,11 @@
 package com.novaping.app
 
+import android.os.SystemClock
+
 /** Small in-memory positive-answer cache. It never caches failures or empty DNS answers. */
 internal class DnsAnswerCache(
     private val maxTtlSeconds: Long = 86_400,
-    private val nowMillis: () -> Long = System::currentTimeMillis
+    private val elapsedRealtimeMillis: () -> Long = ::monotonicElapsedRealtimeMillis
 ) {
     private data class Key(val hostname: String, val type: DnsRecordType)
     private data class Entry(val answers: List<DnsAnswer>, val expiresAtMillis: Long)
@@ -19,7 +21,7 @@ internal class DnsAnswerCache(
         if (answers.isEmpty() || answers.any { it.type != type }) return
         val ttl = minOf(maxTtlSeconds, answers.minOf { it.ttlSeconds })
         if (ttl <= 0) return
-        val now = nowMillis()
+        val now = elapsedRealtimeMillis()
         val ttlMillis = ttl.coerceAtMost(Long.MAX_VALUE / 1000) * 1000
         val expiry = if (Long.MAX_VALUE - now < ttlMillis) Long.MAX_VALUE else now + ttlMillis
         val safeAnswers = answers.map { it.copy(addressBytes = it.addressBytes.copyOf()) }
@@ -31,7 +33,7 @@ internal class DnsAnswerCache(
         val normalized = runCatching { DnsWireCodec.normalizeHostname(hostname) }.getOrNull() ?: return null
         val key = Key(normalized, type)
         val entry = entries[key] ?: return null
-        if (nowMillis() >= entry.expiresAtMillis) {
+        if (elapsedRealtimeMillis() >= entry.expiresAtMillis) {
             entries.remove(key)
             return null
         }
@@ -43,4 +45,14 @@ internal class DnsAnswerCache(
 
     @Synchronized
     fun size(): Int = entries.size
+}
+
+/**
+ * Uses Android elapsed realtime in production (including deep sleep). The JVM fallback
+ * exists only because Android's mocked SystemClock methods throw in local unit tests.
+ */
+private fun monotonicElapsedRealtimeMillis(): Long = try {
+    SystemClock.elapsedRealtime()
+} catch (_: RuntimeException) {
+    System.nanoTime() / 1_000_000L
 }
