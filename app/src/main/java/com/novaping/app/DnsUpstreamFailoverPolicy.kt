@@ -1,16 +1,17 @@
 package com.novaping.app
 
+import android.os.SystemClock
 import java.net.InetAddress
 
 /**
  * Keeps network-advertised DNS servers only. The network primary remains preferred
  * until another advertised server has repeatable, materially better observations.
- * Cooldown deadlines use a monotonic clock so wall-clock corrections cannot alter them.
+ * Cooldown deadlines use Android's monotonic elapsed-realtime clock, including deep sleep.
  */
 internal class DnsUpstreamFailoverPolicy(
     private val primary: InetAddress,
     advertisedFallbacks: List<InetAddress>,
-    private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000L }
+    private val clockMillis: () -> Long = { SystemClock.elapsedRealtime() }
 ) {
     private data class Health(
         var ewmaMillis: Double? = null,
