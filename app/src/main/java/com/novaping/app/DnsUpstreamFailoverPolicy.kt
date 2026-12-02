@@ -47,7 +47,7 @@ internal class DnsUpstreamFailoverPolicy(
             ?.first
 
         val preferred = when {
-            primary !in candidates -> candidates.minByOrNull { health.getValue(it).ewmaMillis ?: Double.MAX_VALUE }
+            primary !in candidates -> candidates.minByOrNull { health.getValue(it).ewmaMillis ?: Double.MAX_VALUE } ?: primary
             measuredAlternative != null -> measuredAlternative
             else -> primary
         }
