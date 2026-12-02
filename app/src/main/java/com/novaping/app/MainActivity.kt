@@ -2080,6 +2080,18 @@ class MainActivity : Activity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun currentWifiRadioSummary(): String {
+        val wifiInfo = runCatching {
+            (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo
+        }.getOrNull() ?: return "Métadonnées radio indisponibles."
+        return WifiRadioIntelligence.evaluate(
+            rssiDbm = wifiInfo.rssi,
+            linkSpeedMbps = wifiInfo.linkSpeed,
+            frequencyMhz = wifiInfo.frequency
+        ).summary()
+    }
+
     private fun refreshNetworkInfo(): String {
         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val network = manager.activeNetwork
@@ -2096,8 +2108,14 @@ class MainActivity : Activity() {
         val hasInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
         val metered = hasNetwork && manager.isActiveNetworkMetered
+        val wifiRadioDetails = if (transport == "Wi-Fi") {
+            "\n\nQUALITÉ RADIO WI-FI\n" + currentWifiRadioSummary()
+        } else {
+            ""
+        }
         networkInfo.text = "DÉTAILS TECHNIQUES\n" + currentNetworkContext().summary() +
             "\nLa bande passante est une estimation fournie par Android, pas une mesure de débit NOVA." +
+            wifiRadioDetails +
             "\nDiagnostic : ${currentNetworkPreflight().userMessage}"
         if (::status.isInitialized) {
             val stateColor = when {
