@@ -20,6 +20,7 @@ internal class VpnDiagnosticTracker {
     private var dnsSuccesses = 0
     private var dnsFailures = 0
     private var lastDns = "Non testé"
+    private var dnsUpstreamHealth = "Aucune observation"
     private val dnsFailureCategories = linkedMapOf<String, Int>()
 
     private var tcpAttempts = 0
@@ -76,6 +77,7 @@ internal class VpnDiagnosticTracker {
         dnsSuccesses = 0
         dnsFailures = 0
         lastDns = "Non testé"
+        dnsUpstreamHealth = "Aucune observation"
         dnsFailureCategories.clear()
 
         tcpAttempts = 0
@@ -143,6 +145,15 @@ internal class VpnDiagnosticTracker {
     fun recordDnsSuccess() {
         dnsSuccesses++
         lastDns = "Réponse valide"
+    }
+
+    @Synchronized
+    fun recordDnsUpstreamHealth(snapshot: List<DnsUpstreamHealth>) {
+        dnsUpstreamHealth = snapshot.joinToString(" ; ") { item ->
+            val latency = item.ewmaMillis?.let { "${it}ms" } ?: "non mesurée"
+            val cooldown = if (item.cooldownRemainingMillis > 0L) "${item.cooldownRemainingMillis}ms" else "aucun"
+            "${item.label}: EWMA=$latency, succès=${item.successfulSamples}, échecs consécutifs=${item.consecutiveFailures}, refroidissement=$cooldown"
+        }.ifBlank { "Aucun serveur annoncé" }
     }
 
     @Synchronized
@@ -344,6 +355,7 @@ internal class VpnDiagnosticTracker {
         appendLine("DNS SOCKS5 (résolution des noms) : $dnsSuccesses succès / $dnsAttempts essais / $dnsFailures échecs")
         appendLine("Dernier DNS : $lastDns")
         appendLine("Catégories DNS : ${formatCategories(dnsFailureCategories)}")
+        appendLine("Santé des upstream DNS : $dnsUpstreamHealth")
         appendLine()
         appendLine("Demandes SOCKS5 TCP CONNECT : $tcpSuccesses succès / $tcpAttempts demandes / $tcpFailures échecs")
         appendLine("Dernier TCP : $lastTcp")
