@@ -38,7 +38,7 @@ internal class ProtectedDnsResolver(
     )
 
     @Volatile
-    private var activeUpstreamState = UpstreamState(
+    private var activeUpstreamState: UpstreamState? = UpstreamState(
         addresses = (listOf(resolverAddress) + fallbackResolverAddresses).distinct(),
         policy = upstreamPolicy
     )
@@ -80,21 +80,19 @@ internal class ProtectedDnsResolver(
             VpnDiagnostics.tracker.recordDnsFailure("dns_upstreams_unavailable")
             return null
         }
-        negativeCache.get(normalized, type)?.let {
+        synchronized(this) {
             if (activeUpstreamState !== upstreamState) {
                 VpnDiagnostics.tracker.recordDnsFailure("dns_network_changed")
                 return null
             }
-            VpnDiagnostics.tracker.recordDnsSuccess()
-            return emptyList()
-        }
-        cache.get(normalized, type)?.let {
-            if (activeUpstreamState !== upstreamState) {
-                VpnDiagnostics.tracker.recordDnsFailure("dns_network_changed")
-                return null
+            if (negativeCache.get(normalized, type) != null) {
+                VpnDiagnostics.tracker.recordDnsSuccess()
+                return emptyList()
             }
-            VpnDiagnostics.tracker.recordDnsSuccess()
-            return it
+            cache.get(normalized, type)?.let {
+                VpnDiagnostics.tracker.recordDnsSuccess()
+                return it
+            }
         }
 
         val id = runCatching { transactionIds().also { require(it in 0..65_535) } }
@@ -146,31 +144,39 @@ internal class ProtectedDnsResolver(
             }
             if (parsed == null) {
                 lastFailure = "invalid_dns_response"
-                upstreamPolicy.recordFailure(server)
+                upstreamState.policy.recordFailure(server)
                 continue
             }
             val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000L
-            upstreamState.policy.recordSuccess(server, elapsedMillis)
-            VpnDiagnostics.tracker.recordDnsUpstreamHealth(upstreamState.policy.diagnosticsSnapshot())
             val answers = when (parsed) {
                 is DnsWireResult.Positive -> parsed.answers
                 is DnsWireResult.NxDomain, is DnsWireResult.NoData -> emptyList()
             }
-            when (parsed) {
-                is DnsWireResult.Positive -> {
-                    negativeCache.invalidateForPositive(normalized, type)
-                    cache.put(normalized, type, answers)
+            synchronized(this) {
+                // Serialize cache writes with updateUpstreams so an answer from the
+                // previous network can never repopulate a freshly cleared cache.
+                if (activeUpstreamState !== upstreamState) {
+                    VpnDiagnostics.tracker.recordDnsFailure("dns_network_changed")
+                    return null
                 }
-                is DnsWireResult.NxDomain -> {
-                    cache.removeHostname(normalized)
-                    negativeCache.putNxDomain(normalized, parsed.negativeTtlSeconds)
+                upstreamState.policy.recordSuccess(server, elapsedMillis)
+                VpnDiagnostics.tracker.recordDnsUpstreamHealth(upstreamState.policy.diagnosticsSnapshot())
+                when (parsed) {
+                    is DnsWireResult.Positive -> {
+                        negativeCache.invalidateForPositive(normalized, type)
+                        cache.put(normalized, type, answers)
+                    }
+                    is DnsWireResult.NxDomain -> {
+                        cache.removeHostname(normalized)
+                        negativeCache.putNxDomain(normalized, parsed.negativeTtlSeconds)
+                    }
+                    is DnsWireResult.NoData -> {
+                        cache.remove(normalized, type)
+                        negativeCache.putNoData(normalized, type, parsed.negativeTtlSeconds)
+                    }
                 }
-                is DnsWireResult.NoData -> {
-                    cache.remove(normalized, type)
-                    negativeCache.putNoData(normalized, type, parsed.negativeTtlSeconds)
-                }
+                VpnDiagnostics.tracker.recordDnsSuccess()
             }
-            VpnDiagnostics.tracker.recordDnsSuccess()
             return answers
         }
         if (activeUpstreamState !== upstreamState) {
