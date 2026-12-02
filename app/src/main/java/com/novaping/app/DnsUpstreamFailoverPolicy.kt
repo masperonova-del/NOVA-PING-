@@ -20,6 +20,7 @@ internal class DnsUpstreamFailoverPolicy(
 
     private val servers = (listOf(primary) + advertisedFallbacks).distinct()
     private val health = servers.associateWith { Health() }
+    private var selectionCount = 0L
 
     init {
         require(servers.isNotEmpty())
@@ -28,6 +29,7 @@ internal class DnsUpstreamFailoverPolicy(
     @Synchronized
     fun ordered(): List<InetAddress> {
         val now = clockMillis()
+        selectionCount++
         val primaryHealth = health.getValue(primary)
         val primaryLatency = primaryHealth.ewmaMillis
         val eligible = servers.filter { health.getValue(it).cooldownUntilMillis <= now }
@@ -46,9 +48,19 @@ internal class DnsUpstreamFailoverPolicy(
             .minByOrNull { it.second.ewmaMillis!! }
             ?.first
 
+        val exploratoryAlternative = if (
+            primary in candidates && measuredAlternative == null &&
+            candidates.size > 1 && selectionCount % EXPLORATION_INTERVAL == 0L
+        ) {
+            candidates.asSequence()
+                .filter { it != primary }
+                .minByOrNull { health.getValue(it).successfulSamples }
+        } else null
+
         val preferred = when {
             primary !in candidates -> candidates.minByOrNull { health.getValue(it).ewmaMillis ?: Double.MAX_VALUE } ?: primary
             measuredAlternative != null -> measuredAlternative
+            exploratoryAlternative != null -> exploratoryAlternative
             else -> primary
         }
 
@@ -82,6 +94,7 @@ internal class DnsUpstreamFailoverPolicy(
 
     private companion object {
         const val MIN_SAMPLES = 3
+        const val EXPLORATION_INTERVAL = 10L
         const val MIN_IMPROVEMENT = 0.20
         const val EWMA_OLD_WEIGHT = 0.70
         const val FAILURE_THRESHOLD = 2
