@@ -24,6 +24,7 @@ internal class ProtectedDnsResolver(
     private val fallbackResolverAddresses: List<InetAddress> = emptyList(),
     private val upstreamPolicy: DnsUpstreamFailoverPolicy = DnsUpstreamFailoverPolicy(resolverAddress, fallbackResolverAddresses),
     private val cache: DnsAnswerCache = DnsAnswerCache(),
+    private val negativeCache: DnsNegativeCache = DnsNegativeCache(),
     private val transactionIds: () -> Int = { secureRandom.nextInt(65_536) }
 ) {
     init {
@@ -42,6 +43,10 @@ internal class ProtectedDnsResolver(
                 VpnDiagnostics.tracker.recordDnsFailure("invalid_hostname")
                 return null
             }
+        negativeCache.get(normalized, type)?.let {
+            VpnDiagnostics.tracker.recordDnsSuccess()
+            return emptyList()
+        }
         cache.get(normalized, type)?.let {
             VpnDiagnostics.tracker.recordDnsSuccess()
             return it
@@ -92,10 +97,13 @@ internal class ProtectedDnsResolver(
             VpnDiagnostics.tracker.recordDnsUpstreamHealth(upstreamPolicy.diagnosticsSnapshot())
             val answers = when (parsed) {
                 is DnsWireResult.Positive -> parsed.answers
-                DnsWireResult.NxDomain, DnsWireResult.NoData -> emptyList()
+                is DnsWireResult.NxDomain, is DnsWireResult.NoData -> emptyList()
             }
-            // Only positive answers are cached. Negative answers remain typed and uncached.
-            cache.put(normalized, type, answers)
+            when (parsed) {
+                is DnsWireResult.Positive -> cache.put(normalized, type, answers)
+                is DnsWireResult.NxDomain -> negativeCache.putNxDomain(normalized, parsed.negativeTtlSeconds)
+                is DnsWireResult.NoData -> negativeCache.putNoData(normalized, type, parsed.negativeTtlSeconds)
+            }
             VpnDiagnostics.tracker.recordDnsSuccess()
             return answers
         }
