@@ -116,4 +116,41 @@ class DnsUpstreamFailoverPolicyTest {
         assertEquals(listOf(primary, fallback), policy.ordered())
     }
 
+    @Test
+    fun diagnosticsExposeAggregateHealthWithoutResolverAddresses() {
+        val primary = InetAddress.getByName("192.0.2.53")
+        val fallback = InetAddress.getByName("192.0.2.54")
+        var now = 10_000L
+        val policy = DnsUpstreamFailoverPolicy(primary, listOf(fallback)) { now }
+
+        policy.recordSuccess(primary, 42)
+        policy.recordSuccess(fallback, 21)
+        policy.recordFailure(fallback)
+
+        val snapshot = policy.diagnosticsSnapshot()
+        assertEquals("Primaire", snapshot[0].label)
+        assertEquals(42L, snapshot[0].ewmaMillis)
+        assertEquals(1, snapshot[0].successfulSamples)
+        assertEquals("Secours 1", snapshot[1].label)
+        assertEquals(21L, snapshot[1].ewmaMillis)
+        assertEquals(1, snapshot[1].consecutiveFailures)
+        assertEquals(0L, snapshot[1].cooldownRemainingMillis)
+        assertEquals(false, snapshot.toString().contains("192.0.2.53"))
+        assertEquals(false, snapshot.toString().contains("192.0.2.54"))
+    }
+
+    @Test
+    fun diagnosticsReportRemainingCooldownWithoutExposingServerAddress() {
+        val primary = InetAddress.getByName("192.0.2.1")
+        var now = 5_000L
+        val policy = DnsUpstreamFailoverPolicy(primary, emptyList()) { now }
+
+        repeat(2) { policy.recordFailure(primary) }
+        val snapshot = policy.diagnosticsSnapshot()
+
+        assertEquals(15_000L, snapshot.single().cooldownRemainingMillis)
+        now += 5_000L
+        assertEquals(10_000L, policy.diagnosticsSnapshot().single().cooldownRemainingMillis)
+    }
+
 }
