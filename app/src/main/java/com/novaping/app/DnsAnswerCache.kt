@@ -5,7 +5,7 @@ import android.os.SystemClock
 /** Small in-memory positive-answer cache. It never caches failures or empty DNS answers. */
 internal class DnsAnswerCache(
     private val maxTtlSeconds: Long = 86_400,
-    private val elapsedRealtimeMillis: () -> Long = { SystemClock.elapsedRealtime() }
+    private val elapsedRealtimeMillis: () -> Long = ::monotonicElapsedRealtimeMillis
 ) {
     private data class Key(val hostname: String, val type: DnsRecordType)
     private data class Entry(val answers: List<DnsAnswer>, val expiresAtMillis: Long)
@@ -45,4 +45,14 @@ internal class DnsAnswerCache(
 
     @Synchronized
     fun size(): Int = entries.size
+}
+
+/**
+ * Uses Android elapsed realtime in production (including deep sleep). The JVM fallback
+ * exists only because Android's mocked SystemClock methods throw in local unit tests.
+ */
+private fun monotonicElapsedRealtimeMillis(): Long = try {
+    SystemClock.elapsedRealtime()
+} catch (_: RuntimeException) {
+    System.nanoTime() / 1_000_000L
 }
