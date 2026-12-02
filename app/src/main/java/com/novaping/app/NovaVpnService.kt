@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.Socket
@@ -95,12 +96,12 @@ internal class NovaVpnService : VpnService() {
                 }
             }
             val filter = IntentFilter(ACTION_STATE)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                @Suppress("DEPRECATION")
-                appContext.registerReceiver(receiver, filter)
-            }
+            ContextCompat.registerReceiver(
+                appContext,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
             try {
                 appContext.startService(
                     Intent(appContext, NovaVpnService::class.java)
