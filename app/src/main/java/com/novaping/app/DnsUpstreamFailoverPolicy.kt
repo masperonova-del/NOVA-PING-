@@ -33,7 +33,11 @@ internal class DnsUpstreamFailoverPolicy(
         val primaryHealth = health.getValue(primary)
         val primaryLatency = primaryHealth.ewmaMillis
         val eligible = servers.filter { health.getValue(it).cooldownUntilMillis <= now }
-        val candidates = if (eligible.isNotEmpty()) eligible else servers
+        // Never append a cooling-down upstream while another server is eligible.
+        // If every server is cooling down, probe only the one whose cooldown expires first.
+        val candidates = eligible.ifEmpty {
+            listOf(servers.minByOrNull { health.getValue(it).cooldownUntilMillis } ?: primary)
+        }
 
         val measuredAlternative = candidates
             .asSequence()
@@ -68,7 +72,7 @@ internal class DnsUpstreamFailoverPolicy(
             compareBy<InetAddress> { health.getValue(it).cooldownUntilMillis > now }
                 .thenBy { if (it == primary) 0 else 1 }
                 .thenBy { health.getValue(it).ewmaMillis ?: Double.MAX_VALUE }
-        ) + servers.filter { it !in candidates }
+        )
     }
 
     @Synchronized
