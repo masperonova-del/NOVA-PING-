@@ -17,11 +17,13 @@ internal data class DnsAnswer(val type: DnsRecordType, val addressBytes: ByteArr
     override fun hashCode() = 31 * (31 * type.hashCode() + addressBytes.contentHashCode()) + ttlSeconds.hashCode()
 }
 
-/** Strict wire codec for single-question DNS A/AAAA queries and direct address answers. */
+/** Strict wire codec for single-question DNS A/AAAA queries and CNAME-backed address answers. */
 internal object DnsWireCodec {
     private const val HEADER = 12
     private const val CLASS_IN = 1
+    private const val TYPE_CNAME = 5
     private const val MAX_RECORDS = 512
+    private const val MAX_CNAME_HOPS = 16
 
     fun encodeQuery(hostname: String, type: DnsRecordType, transactionId: Int): ByteArray {
         require(transactionId in 0..65535)
@@ -77,7 +79,8 @@ internal object DnsWireCodec {
             u16(packet, offset) != expectedType.wireValue || u16(packet, offset + 2) != CLASS_IN) return null
         offset += 4
 
-        val answers = ArrayList<DnsAnswer>()
+        val addressRecords = ArrayList<Pair<String, DnsAnswer>>()
+        val cnameTargets = HashMap<String, Pair<String, Long>>()
         repeat(an) {
             val owner = decodeName(packet, offset) ?: return null
             offset = owner.nextOffset
@@ -88,12 +91,26 @@ internal object DnsWireCodec {
             val length = u16(packet, offset + 8)
             offset += 10
             if (offset + length > packet.size) return null
-            if (owner.name == expected && klass == CLASS_IN && type == expectedType.wireValue) {
+            val rdataStart = offset
+            val rdataEnd = offset + length
+
+            if (klass == CLASS_IN && type == TYPE_CNAME) {
+                val decodedTarget = decodeName(packet, rdataStart) ?: return null
+                if (decodedTarget.nextOffset != rdataEnd) return null
+                val target = runCatching { normalizeHostname(decodedTarget.name) }.getOrNull() ?: return null
+                val previous = cnameTargets[owner.name]
+                if (previous != null && previous.first != target) return null
+                cnameTargets[owner.name] = target to minOf(previous?.second ?: ttl, ttl)
+            } else if (klass == CLASS_IN && type == expectedType.wireValue) {
                 val required = if (expectedType == DnsRecordType.A) 4 else 16
                 if (length != required) return null
-                answers.add(DnsAnswer(expectedType, packet.copyOfRange(offset, offset + length), ttl))
+                addressRecords.add(owner.name to DnsAnswer(
+                    expectedType,
+                    packet.copyOfRange(rdataStart, rdataEnd),
+                    ttl
+                ))
             }
-            offset += length
+            offset = rdataEnd
         }
         repeat(ns + ar) {
             val owner = decodeName(packet, offset) ?: return null
@@ -105,7 +122,28 @@ internal object DnsWireCodec {
             offset += length
         }
         if (offset != packet.size) return null
-        return answers
+
+        // Follow only the alias chain rooted at the original question. Cycles and
+        // excessive indirection are rejected rather than returning a partial answer.
+        var current = expected
+        var chainTtl = Long.MAX_VALUE
+        val visited = HashSet<String>()
+        var hops = 0
+        while (true) {
+            val cname = cnameTargets[current] ?: break
+            if (!visited.add(current) || hops++ >= MAX_CNAME_HOPS) return null
+            if (addressRecords.any { it.first == current }) return null
+            chainTtl = minOf(chainTtl, cname.second)
+            current = cname.first
+        }
+        if (!visited.add(current)) return null
+        return addressRecords.asSequence()
+            .filter { it.first == current }
+            .map { (_, answer) ->
+                if (chainTtl == Long.MAX_VALUE) answer
+                else answer.copy(ttlSeconds = minOf(answer.ttlSeconds, chainTtl))
+            }
+            .toList()
     }
 
     fun normalizeHostname(hostname: String): String {
