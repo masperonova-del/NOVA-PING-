@@ -10,6 +10,8 @@ Expose a conservative interpretation of Android's local Wi-Fi radio metadata so 
 - Negotiated Wi-Fi link speed in Mbit/s, when available.
 - Radio frequency, classified into 2.4 GHz, 5 GHz, 6 GHz, or unknown.
 
+On Android 10 and later, metadata is read from the active Wi-Fi network's `NetworkCapabilities.transportInfo`. Older Android versions use the legacy `WifiManager.connectionInfo` fallback. If Android redacts or withholds the metadata, the dashboard reports it as unavailable instead of substituting another network's radio data.
+
 Invalid or unavailable values are omitted rather than replaced with estimates.
 
 ## RSSI interpretation
