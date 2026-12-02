@@ -36,6 +36,14 @@
                 android:value="User-started per-app VPN diagnostic tunnel with visible notification and explicit Android VPN consent." />
         </service>
         <service
+            android:name="com.wireguard.android.backend.GoBackend$VpnService"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+        <service
             android:name=".NetworkMonitorService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
