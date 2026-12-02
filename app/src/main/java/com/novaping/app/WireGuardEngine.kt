@@ -2,6 +2,8 @@ package com.novaping.app
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
@@ -40,9 +42,19 @@ internal object WireGuardEngine {
             "Le consentement VPN Android est requis avant le démarrage WireGuard"
         }
 
-        val hevState = NovaVpnService.readLastTunnelState(appContext).first
-        check(WireGuardStartPolicy.canStartAlongsideHev(hevState)) {
-            "Arrêtez d'abord le tunnel HEV et attendez son état « arrêté » avant de lancer WireGuard"
+        // Force a fresh service-level stop acknowledgement; never trust a stale
+        // SharedPreferences state as proof that HEV released Android's VPN slot.
+        val hevStopState = NovaVpnService.requestStopAndAwait(appContext)
+        check(hevStopState == "stopped") {
+            "Arrêt HEV non confirmé (état : ${hevStopState ?: "délai dépassé"}). WireGuard reste désactivé."
+        }
+        val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val anotherVpnOwnsNetwork = connectivity.allNetworks.any { network ->
+            connectivity.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        check(!anotherVpnOwnsNetwork) {
+            "Un réseau VPN est encore actif sur Android. Aucun second tunnel ne sera démarré."
         }
 
         // Parsing validates the configuration before the backend can claim Android's VPN slot.
@@ -80,11 +92,8 @@ internal object WireGuardEngine {
     }
 }
 
-/** Pure start policy, kept separate so the safety gate can be unit-tested. */
+/** Pure allowlist policy, kept separate so the routing boundary can be unit-tested. */
 internal object WireGuardStartPolicy {
-    fun canStartAlongsideHev(hevState: String?): Boolean =
-        hevState == null || hevState == "stopped" || hevState == "replaced"
-
     fun isSingleGameAllowlist(includedApps: Set<String>, ownPackage: String): Boolean =
         includedApps.size == 1 && includedApps.none { it == ownPackage }
 }
