@@ -166,6 +166,83 @@ class ProtectedDnsResolverTest {
     }
 
     @Test
+    fun networkChangeReplacesDnsUpstreamsAndInvalidatesPreviousCache() {
+        val primaryAddress = loopback
+        val replacementAddress = InetAddress.getByName("127.0.0.2")
+        DatagramSocket(null).use { primaryServer ->
+            primaryServer.bind(InetSocketAddress(primaryAddress, 0))
+            DatagramSocket(null).use { replacementServer ->
+                replacementServer.bind(InetSocketAddress(replacementAddress, primaryServer.localPort))
+
+                val primaryThread = thread(isDaemon = true) {
+                    val packet = DatagramPacket(ByteArray(512), 512)
+                    primaryServer.receive(packet)
+                    val query = packet.data.copyOfRange(packet.offset, packet.offset + packet.length)
+                    val response = answer(query, byteArrayOf(1, 1, 1, 1))
+                    primaryServer.send(DatagramPacket(response, response.size, packet.address, packet.port))
+                }
+                val replacementThread = thread(isDaemon = true) {
+                    val packet = DatagramPacket(ByteArray(512), 512)
+                    replacementServer.receive(packet)
+                    val query = packet.data.copyOfRange(packet.offset, packet.offset + packet.length)
+                    val response = answer(query, byteArrayOf(2, 2, 2, 2))
+                    replacementServer.send(DatagramPacket(response, response.size, packet.address, packet.port))
+                }
+
+                val cache = DnsAnswerCache()
+                val resolver = ProtectedDnsResolver(
+                    resolverAddress = primaryAddress,
+                    protectDatagramSocket = { true },
+                    protectTcpSocket = { false },
+                    resolverPort = primaryServer.localPort,
+                    timeoutMillis = 500,
+                    cache = cache,
+                    transactionIds = { 0x2468 }
+                )
+
+                val beforeChange = resolver.resolve("network-switch.example", DnsRecordType.A)
+                assertNotNull(beforeChange)
+                assertArrayEquals(byteArrayOf(1, 1, 1, 1), beforeChange!![0].addressBytes)
+                assertEquals(1, cache.size())
+
+                assertTrue(resolver.updateUpstreams(listOf(replacementAddress)))
+                assertEquals(0, cache.size())
+
+                val afterChange = resolver.resolve("network-switch.example", DnsRecordType.A)
+                assertNotNull(afterChange)
+                assertArrayEquals(byteArrayOf(2, 2, 2, 2), afterChange!![0].addressBytes)
+
+                primaryThread.join(2_000)
+                replacementThread.join(2_000)
+                assertTrue(!primaryThread.isAlive)
+                assertTrue(!replacementThread.isAlive)
+            }
+        }
+    }
+
+    @Test
+    fun removingAllDnsUpstreamsDisablesResolutionAndClearsCaches() {
+        val cache = DnsAnswerCache()
+        val resolver = ProtectedDnsResolver(
+            resolverAddress = loopback,
+            protectDatagramSocket = { false },
+            protectTcpSocket = { false },
+            cache = cache,
+            transactionIds = { 0x1357 }
+        )
+        cache.put(
+            "cached-before-loss.example",
+            DnsRecordType.A,
+            listOf(DnsAnswer(DnsRecordType.A, byteArrayOf(8, 8, 8, 8), 60))
+        )
+        assertEquals(1, cache.size())
+
+        assertTrue(!resolver.updateUpstreams(emptyList()))
+        assertEquals(0, cache.size())
+        assertNull(resolver.resolve("no-upstream.example", DnsRecordType.A))
+    }
+
+    @Test
     fun refusesToSendWhenUdpSocketProtectionFails() {
         DatagramSocket(null).use { server ->
             server.bind(InetSocketAddress(loopback, 0))
