@@ -4,7 +4,7 @@
 
 - Register the maintained `GoBackend.VpnService` implementation in the Android manifest.
 - Add an in-memory `WireGuardEngine` adapter around `GoBackend.setState()`.
-- Parse the transient configuration with WireGuard's own parser before requesting a tunnel.
+- Parse and validate the transient configuration, single-game allowlist, installed package, and one-peer constraint before stopping HEV; invalid profiles cannot interrupt an existing HEV connection.
 - Require Android VPN consent before start.
 - Send an explicit HEV stop request with a unique acknowledgement ID and wait for the service to publish its terminal state; a stale SharedPreferences value is never accepted as proof of shutdown.
 - Require the acknowledgement to be exactly `stopped`, then reject handoff while Android still reports any active `TRANSPORT_VPN` network.
