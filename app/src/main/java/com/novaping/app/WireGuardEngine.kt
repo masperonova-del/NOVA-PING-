@@ -45,16 +45,13 @@ internal object WireGuardEngine {
         // Force a fresh service-level stop acknowledgement; never trust a stale
         // SharedPreferences state as proof that HEV released Android's VPN slot.
         val hevStopState = NovaVpnService.requestStopAndAwait(appContext)
-        check(hevStopState == "stopped") {
-            "Arrêt HEV non confirmé (état : ${hevStopState ?: "délai dépassé"}). WireGuard reste désactivé."
-        }
         val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val anotherVpnOwnsNetwork = connectivity.allNetworks.any { network ->
             connectivity.getNetworkCapabilities(network)
                 ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         }
-        check(!anotherVpnOwnsNetwork) {
-            "Un réseau VPN est encore actif sur Android. Aucun second tunnel ne sera démarré."
+        check(WireGuardStartPolicy.canProceedAfterHevStop(hevStopState, anotherVpnOwnsNetwork)) {
+            "Arrêt HEV non confirmé ou un autre VPN reste actif (état : ${hevStopState ?: "délai dépassé"}). WireGuard reste désactivé."
         }
 
         // Parsing validates the configuration before the backend can claim Android's VPN slot.
@@ -94,6 +91,9 @@ internal object WireGuardEngine {
 
 /** Pure allowlist policy, kept separate so the routing boundary can be unit-tested. */
 internal object WireGuardStartPolicy {
+    fun canProceedAfterHevStop(stopAcknowledgement: String?, anotherVpnActive: Boolean): Boolean =
+        stopAcknowledgement == "stopped" && !anotherVpnActive
+
     fun isSingleGameAllowlist(includedApps: Set<String>, ownPackage: String): Boolean =
         includedApps.size == 1 && includedApps.none { it == ownPackage }
 }
