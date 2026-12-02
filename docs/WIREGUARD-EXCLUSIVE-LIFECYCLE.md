@@ -29,3 +29,7 @@ The current application UI does not yet invoke this adapter. This change therefo
 ## Next gate
 
 Provision a controlled relay, securely provision client credentials, then add an explicit user-driven mode switch that stops HEV, waits for its final state, obtains Android VPN consent, and starts WireGuard. Verify revocation, network changes, recovery, per-app isolation, and TCP/UDP traffic on a physical device before making any performance claim.
+
+## Manifest compatibility note
+
+The GoBackend VPN service is declared with `android:exported="false"`, matching the WireGuard library manifest. This service is started internally by the GoBackend; it is not an externally addressable component.
