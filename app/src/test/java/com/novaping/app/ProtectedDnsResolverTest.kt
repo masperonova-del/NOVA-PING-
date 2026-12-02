@@ -223,4 +223,56 @@ class ProtectedDnsResolverTest {
             assertTrue(!serverThread.isAlive)
         }
     }
+
+
+    @Test
+    fun triesAdvertisedFallbackWhenPrimaryReturnsInvalidDnsResponse() {
+        DatagramSocket(null).use { primaryServer ->
+            primaryServer.bind(InetSocketAddress(loopback, 0))
+            val port = primaryServer.localPort
+            val alternateLoopback = InetAddress.getByName("127.0.0.2")
+            DatagramSocket(null).use { fallbackServer ->
+                fallbackServer.bind(InetSocketAddress(alternateLoopback, port))
+                val primaryThread = thread(isDaemon = true) {
+                    val packet = DatagramPacket(ByteArray(512), 512)
+                    primaryServer.receive(packet)
+                    val query = packet.data.copyOfRange(packet.offset, packet.offset + packet.length)
+                    val invalid = answer(query, byteArrayOf(1, 1, 1, 1)).apply {
+                        this[0] = (this[0].toInt() xor 0x01).toByte()
+                    }
+                    primaryServer.send(
+                        DatagramPacket(invalid, invalid.size, packet.address, packet.port)
+                    )
+                }
+                val fallbackThread = thread(isDaemon = true) {
+                    val packet = DatagramPacket(ByteArray(512), 512)
+                    fallbackServer.receive(packet)
+                    val query = packet.data.copyOfRange(packet.offset, packet.offset + packet.length)
+                    val valid = answer(query, byteArrayOf(7, 7, 7, 7))
+                    fallbackServer.send(
+                        DatagramPacket(valid, valid.size, packet.address, packet.port)
+                    )
+                }
+                val resolver = ProtectedDnsResolver(
+                    resolverAddress = loopback,
+                    fallbackResolverAddresses = listOf(alternateLoopback),
+                    protectDatagramSocket = { true },
+                    protectTcpSocket = { false },
+                    resolverPort = port,
+                    timeoutMillis = 500,
+                    transactionIds = { 0x3579 }
+                )
+
+                val result = resolver.resolve("invalid-primary.example", DnsRecordType.A)
+
+                assertNotNull(result)
+                assertEquals(1, result!!.size)
+                assertArrayEquals(byteArrayOf(7, 7, 7, 7), result[0].addressBytes)
+                primaryThread.join(2_000)
+                fallbackThread.join(2_000)
+                assertTrue(!primaryThread.isAlive)
+                assertTrue(!fallbackThread.isAlive)
+            }
+        }
+    }
 }
