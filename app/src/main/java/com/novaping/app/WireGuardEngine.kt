@@ -42,19 +42,8 @@ internal object WireGuardEngine {
             "Le consentement VPN Android est requis avant le démarrage WireGuard"
         }
 
-        // Force a fresh service-level stop acknowledgement; never trust a stale
-        // SharedPreferences state as proof that HEV released Android's VPN slot.
-        val hevStopState = NovaVpnService.requestStopAndAwait(appContext)
-        val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val anotherVpnOwnsNetwork = connectivity.allNetworks.any { network ->
-            connectivity.getNetworkCapabilities(network)
-                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-        }
-        check(WireGuardStartPolicy.canProceedAfterHevStop(hevStopState, anotherVpnOwnsNetwork)) {
-            "Arrêt HEV non confirmé ou un autre VPN reste actif (état : ${hevStopState ?: "délai dépassé"}). WireGuard reste désactivé."
-        }
-
-        // Parsing validates the configuration before the backend can claim Android's VPN slot.
+        // Validate the complete profile before stopping the currently active HEV tunnel.
+        // A malformed or unsuitable profile must not interrupt the user's connection.
         val config = Config.parse(BufferedReader(StringReader(configText)))
         val includedApps = config.getInterface().getIncludedApplications()
         check(WireGuardStartPolicy.isSingleGameAllowlist(includedApps, appContext.packageName)) {
@@ -68,6 +57,18 @@ internal object WireGuardEngine {
             appContext.packageManager.getApplicationInfo(selectedPackage, 0)
         } catch (_: PackageManager.NameNotFoundException) {
             throw IllegalArgumentException("L'application de jeu configurée n'est pas installée")
+        }
+
+        // Only a validated profile may request the exclusive HEV -> WireGuard handoff.
+        // Never trust a stale SharedPreferences state as proof that HEV released Android's VPN slot.
+        val hevStopState = NovaVpnService.requestStopAndAwait(appContext)
+        val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val anotherVpnOwnsNetwork = connectivity.allNetworks.any { network ->
+            connectivity.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        check(WireGuardStartPolicy.canProceedAfterHevStop(hevStopState, anotherVpnOwnsNetwork)) {
+            "Arrêt HEV non confirmé ou un autre VPN reste actif (état : ${hevStopState ?: "délai dépassé"}). WireGuard reste désactivé."
         }
 
         val activeBackend = backend ?: GoBackend(appContext).also { backend = it }
