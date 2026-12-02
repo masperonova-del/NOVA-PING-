@@ -57,6 +57,19 @@ class DnsUpstreamFailoverPolicyTest {
         assertEquals(listOf(primary, fallback), policy.ordered())
     }
 
+
+    @Test
+    fun samplesAdvertisedFallbackPeriodicallyWithoutDuplicatingDnsQueries() {
+        val primary = InetAddress.getByName("192.0.2.1")
+        val fallback = InetAddress.getByName("192.0.2.2")
+        val policy = DnsUpstreamFailoverPolicy(primary, listOf(fallback))
+
+        repeat(9) {
+            assertEquals(listOf(primary, fallback), policy.ordered())
+        }
+        assertEquals(listOf(fallback, primary), policy.ordered())
+    }
+
     @Test
     fun deduplicatesAdvertisedServersAndUsesPrimaryAloneWhenNoFallbackExists() {
         val primary = InetAddress.getByName("192.0.2.1")
