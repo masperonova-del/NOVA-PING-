@@ -102,6 +102,10 @@ internal class NovaVpnService : VpnService() {
     @Volatile private var preferredMobileNetwork: Network? = null
     @Volatile private var mobileNetworkCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var connectivityManager: ConnectivityManager? = null
+    @Volatile private var dnsResolver: ProtectedDnsResolver? = null
+    @Volatile private var defaultDnsNetwork: Network? = null
+    @Volatile private var defaultDnsNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var defaultDnsConnectivityManager: ConnectivityManager? = null
     @Volatile private var endpointObservationSession: GameEndpointObservationSession? = null
     @Volatile private var endpointObservationOptInForStart = false
 
@@ -157,6 +161,8 @@ internal class NovaVpnService : VpnService() {
                     stopHevReadinessMonitor()
                     stopHevMetadataPolling()
                     unregisterPreferredMobileNetworkMonitor()
+                    unregisterDefaultDnsNetworkMonitor()
+                    dnsResolver = null
                     preferredMobileNetwork = null
                     mobileTransportPreferenceEnabled = false
                     runCatching { setUnderlyingNetworks(null) }
@@ -263,6 +269,7 @@ internal class NovaVpnService : VpnService() {
             protectTcpSocket = { protectSocket(it, "DNS_TCP", upstreamSocketsRequireProtection) },
             fallbackResolverAddresses = fallbackDnsServers
         )
+        dnsResolver = resolver
         val localBridge = LocalSocks5Bridge(
             protectUpstreamSocket = { protectSocket(it, "TCP_CONNECT", upstreamSocketsRequireProtection) },
             bindAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)),
@@ -317,6 +324,8 @@ internal class NovaVpnService : VpnService() {
         tunnelEstablished = true
         if (mobileTransportPreferenceEnabled && mobileNetwork != null) {
             registerPreferredMobileNetworkMonitor(connectivity, mobileNetwork)
+        } else {
+            registerDefaultDnsNetworkMonitor(connectivity, underlying, resolver)
         }
         publishState("starting", null)
         val thread = Thread({
@@ -510,7 +519,16 @@ internal class NovaVpnService : VpnService() {
                     capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 if (!networkStillUsable) {
                     failClosedForPreferredNetworkChange(selectedNetwork, "mobile_capability_lost")
+                } else {
+                    connectivity.getLinkProperties(network)?.let { properties ->
+                        dnsResolver?.updateUpstreams(properties.dnsServers)
+                    }
                 }
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                if (network != selectedNetwork) return
+                dnsResolver?.updateUpstreams(linkProperties.dnsServers)
             }
         }
         try {
@@ -532,6 +550,89 @@ internal class NovaVpnService : VpnService() {
             throw IllegalStateException(
                 "Le réseau mobile a disparu pendant le démarrage du tunnel."
             )
+        }
+    }
+
+    /**
+     * NOVA PING is excluded from its own per-app VPN, so its default-network callback
+     * observes the physical network used by protected upstream sockets.
+     * DNS is refreshed only for a validated, non-VPN Internet default network.
+     */
+    private fun registerDefaultDnsNetworkMonitor(
+        connectivity: ConnectivityManager,
+        initialNetwork: Network,
+        resolver: ProtectedDnsResolver
+    ) {
+        defaultDnsConnectivityManager = connectivity
+        defaultDnsNetwork = initialNetwork
+
+        fun isUsablePhysicalNetwork(capabilities: NetworkCapabilities): Boolean =
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private fun refresh(network: Network, capabilities: NetworkCapabilities, properties: LinkProperties?) {
+                if (network != defaultDnsNetwork) return
+                if (!isUsablePhysicalNetwork(capabilities)) {
+                    resolver.updateUpstreams(emptyList())
+                    return
+                }
+                properties?.let { resolver.updateUpstreams(it.dnsServers) }
+            }
+
+            override fun onAvailable(network: Network) {
+                val changed = defaultDnsNetwork != network
+                defaultDnsNetwork = network
+                if (changed) resolver.updateUpstreams(emptyList())
+                val capabilities = connectivity.getNetworkCapabilities(network) ?: return
+                refresh(network, capabilities, connectivity.getLinkProperties(network))
+            }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                if (network != defaultDnsNetwork) return
+                refresh(network, capabilities, connectivity.getLinkProperties(network))
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                if (network != defaultDnsNetwork) return
+                val capabilities = connectivity.getNetworkCapabilities(network)
+                if (capabilities == null) {
+                    resolver.updateUpstreams(emptyList())
+                    return
+                }
+                refresh(network, capabilities, linkProperties)
+            }
+
+            override fun onLost(network: Network) {
+                if (network != defaultDnsNetwork) return
+                defaultDnsNetwork = null
+                resolver.updateUpstreams(emptyList())
+            }
+        }
+
+        try {
+            connectivity.registerDefaultNetworkCallback(callback, mainHandler)
+            defaultDnsNetworkCallback = callback
+        } catch (error: Exception) {
+            defaultDnsNetwork = null
+            defaultDnsConnectivityManager = null
+            resolver.updateUpstreams(emptyList())
+            throw IllegalStateException(
+                "Impossible de surveiller le réseau physique pour actualiser les DNS du tunnel.",
+                error
+            )
+        }
+    }
+
+    private fun unregisterDefaultDnsNetworkMonitor() {
+        val callback = defaultDnsNetworkCallback
+        defaultDnsNetworkCallback = null
+        val connectivity = defaultDnsConnectivityManager
+        defaultDnsConnectivityManager = null
+        defaultDnsNetwork = null
+        if (callback != null && connectivity != null) {
+            runCatching { connectivity.unregisterNetworkCallback(callback) }
         }
     }
 
@@ -733,6 +834,8 @@ internal class NovaVpnService : VpnService() {
         engineStarted = false
         tunnelEstablished = false
         unregisterPreferredMobileNetworkMonitor()
+        unregisterDefaultDnsNetworkMonitor()
+        dnsResolver = null
         preferredMobileNetwork = null
         mobileTransportPreferenceEnabled = false
         val transportStatus = getSharedPreferences(
@@ -775,6 +878,8 @@ internal class NovaVpnService : VpnService() {
         stopTunnel()
         finishEndpointObservationSession("service_destroyed")
         unregisterPreferredMobileNetworkMonitor()
+        unregisterDefaultDnsNetworkMonitor()
+        dnsResolver = null
         preferredMobileNetwork = null
         mobileTransportPreferenceEnabled = false
         publishMobileTransportStatus("stopped")
