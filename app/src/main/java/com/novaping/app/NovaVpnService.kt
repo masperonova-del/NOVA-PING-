@@ -79,6 +79,9 @@ internal class NovaVpnService : VpnService() {
          */
         internal fun requestStopAndAwait(context: Context, timeoutMs: Long = 12_000L): String? {
             require(timeoutMs > 0L) { "Le délai d'arrêt doit être positif" }
+            check(Looper.myLooper() != Looper.getMainLooper()) {
+                "L'arrêt HEV synchrone doit être demandé depuis un thread de travail"
+            }
             val appContext = context.applicationContext
             val requestId = UUID.randomUUID().toString()
             val latch = CountDownLatch(1)
