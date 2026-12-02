@@ -179,6 +179,38 @@ class DnsWireCodecTest {
     }
 
     @Test
+    fun distinguishesNxDomainFromNoData() {
+        val nxDomainPacket = DnsWireCodec.encodeQuery("example.com", DnsRecordType.A, 0x4a21).copyOf().apply {
+            this[2] = 0x81.toByte()
+            this[3] = 0x83.toByte()
+        }
+        assertEquals(
+            DnsWireResult.NxDomain,
+            DnsWireCodec.parseResponseResult(nxDomainPacket, "example.com", DnsRecordType.A, 0x4a21)
+        )
+
+        val noDataPacket = DnsWireCodec.encodeQuery("example.com", DnsRecordType.AAAA, 0x4a21).copyOf().apply {
+            this[2] = 0x81.toByte()
+            this[3] = 0x80.toByte()
+        }
+        assertEquals(
+            DnsWireResult.NoData,
+            DnsWireCodec.parseResponseResult(noDataPacket, "example.com", DnsRecordType.AAAA, 0x4a21)
+        )
+    }
+
+    @Test
+    fun returnsTypedPositiveAnswerWithoutChangingLegacyAdapter() {
+        val packet = response(DnsRecordType.A, byteArrayOf(8, 8, 8, 8))
+        val parsed = DnsWireCodec.parseResponseResult(packet, "example.com", DnsRecordType.A, 0x4a21)
+        assertEquals(
+            DnsWireResult.Positive(listOf(DnsAnswer(DnsRecordType.A, byteArrayOf(8, 8, 8, 8), 120))),
+            parsed
+        )
+        assertEquals(1, DnsWireCodec.parseResponse(packet, "example.com", DnsRecordType.A, 0x4a21)?.size)
+    }
+
+    @Test
     fun rejectsServFailSoResolverCanTryAnotherUpstream() {
         val packet = DnsWireCodec.encodeQuery("example.com", DnsRecordType.A, 0x4a21).copyOf().apply {
             this[2] = 0x81.toByte()
