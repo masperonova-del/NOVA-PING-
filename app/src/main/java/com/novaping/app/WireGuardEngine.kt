@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
+import android.os.Looper
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
@@ -29,6 +30,12 @@ internal object WireGuardEngine {
         }
     }
 
+    private fun requireWorkerThread() {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Les opérations WireGuard synchrones doivent être exécutées depuis un thread de travail"
+        }
+    }
+
     fun detectVersion(context: Context): String =
         GoBackend(context.applicationContext).getVersion()
 
@@ -36,6 +43,7 @@ internal object WireGuardEngine {
 
     @Synchronized
     fun start(context: Context, configText: String): Tunnel.State {
+        requireWorkerThread()
         val appContext = context.applicationContext
         check(currentState != Tunnel.State.UP) { "Le tunnel WireGuard est déjà actif" }
         check(VpnService.prepare(appContext) == null) {
@@ -84,6 +92,7 @@ internal object WireGuardEngine {
 
     @Synchronized
     fun stop(): Tunnel.State {
+        requireWorkerThread()
         val activeBackend = backend ?: return Tunnel.State.DOWN
         if (currentState == Tunnel.State.DOWN) return Tunnel.State.DOWN
         return activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
