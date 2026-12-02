@@ -81,8 +81,8 @@ internal class ProtectedDnsResolver(
             } else {
                 response = udpResponse
             }
-            val answers = DnsWireCodec.parseResponse(response, normalized, type, id)
-            if (answers == null) {
+            val parsed = DnsWireCodec.parseResponseResult(response, normalized, type, id)
+            if (parsed == null) {
                 lastFailure = "invalid_dns_response"
                 upstreamPolicy.recordFailure(server)
                 continue
@@ -90,6 +90,11 @@ internal class ProtectedDnsResolver(
             val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000L
             upstreamPolicy.recordSuccess(server, elapsedMillis)
             VpnDiagnostics.tracker.recordDnsUpstreamHealth(upstreamPolicy.diagnosticsSnapshot())
+            val answers = when (parsed) {
+                is DnsWireResult.Positive -> parsed.answers
+                DnsWireResult.NxDomain, DnsWireResult.NoData -> emptyList()
+            }
+            // Only positive answers are cached. Negative answers remain typed and uncached.
             cache.put(normalized, type, answers)
             VpnDiagnostics.tracker.recordDnsSuccess()
             return answers

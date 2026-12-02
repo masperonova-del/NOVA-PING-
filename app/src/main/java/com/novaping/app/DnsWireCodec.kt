@@ -7,6 +7,12 @@ internal enum class DnsRecordType(val wireValue: Int) {
     A(1), AAAA(28)
 }
 
+internal sealed interface DnsWireResult {
+    data class Positive(val answers: List<DnsAnswer>) : DnsWireResult
+    object NxDomain : DnsWireResult
+    object NoData : DnsWireResult
+}
+
 internal data class DnsAnswer(val type: DnsRecordType, val addressBytes: ByteArray, val ttlSeconds: Long) {
     init {
         require(addressBytes.size == if (type == DnsRecordType.A) 4 else 16)
@@ -58,7 +64,16 @@ internal object DnsWireCodec {
             (flags and 0x0200) != 0
     }
 
-    fun parseResponse(packet: ByteArray, expectedHostname: String, expectedType: DnsRecordType, expectedTransactionId: Int): List<DnsAnswer>? {
+    /** Compatibility adapter: negative DNS answers remain empty lists for existing callers. */
+    fun parseResponse(packet: ByteArray, expectedHostname: String, expectedType: DnsRecordType, expectedTransactionId: Int): List<DnsAnswer>? =
+        when (val result = parseResponseResult(packet, expectedHostname, expectedType, expectedTransactionId)) {
+            is DnsWireResult.Positive -> result.answers
+            DnsWireResult.NxDomain, DnsWireResult.NoData -> emptyList()
+            null -> null
+        }
+
+    /** Keeps valid negative DNS answers distinct from malformed or failed responses. */
+    fun parseResponseResult(packet: ByteArray, expectedHostname: String, expectedType: DnsRecordType, expectedTransactionId: Int): DnsWireResult? {
         if (packet.size < HEADER || expectedTransactionId !in 0..65535 || u16(packet, 0) != expectedTransactionId) return null
         val flags = u16(packet, 2)
         val responseCode = flags and 0x000f
@@ -137,13 +152,18 @@ internal object DnsWireCodec {
             current = cname.first
         }
         if (!visited.add(current)) return null
-        return addressRecords.asSequence()
+        val answers = addressRecords.asSequence()
             .filter { it.first == current }
             .map { (_, answer) ->
                 if (chainTtl == Long.MAX_VALUE) answer
                 else answer.copy(ttlSeconds = minOf(answer.ttlSeconds, chainTtl))
             }
             .toList()
+        return when {
+            responseCode == 3 -> DnsWireResult.NxDomain
+            answers.isEmpty() -> DnsWireResult.NoData
+            else -> DnsWireResult.Positive(answers)
+        }
     }
 
     fun normalizeHostname(hostname: String): String {
