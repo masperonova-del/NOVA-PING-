@@ -2080,11 +2080,15 @@ class MainActivity : Activity() {
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun currentWifiRadioSummary(): String {
-        val wifiInfo = runCatching {
-            (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo
-        }.getOrNull() ?: return "Métadonnées radio indisponibles."
+    private fun currentWifiRadioSummary(capabilities: NetworkCapabilities?): String {
+        val wifiInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            capabilities?.transportInfo as? WifiInfo
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching {
+                (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo
+            }.getOrNull()
+        } ?: return "Métadonnées radio indisponibles ou masquées par Android."
         return WifiRadioIntelligence.evaluate(
             rssiDbm = wifiInfo.rssi,
             linkSpeedMbps = wifiInfo.linkSpeed,
@@ -2109,7 +2113,7 @@ class MainActivity : Activity() {
         val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
         val metered = hasNetwork && manager.isActiveNetworkMetered
         val wifiRadioDetails = if (transport == "Wi-Fi") {
-            "\n\nQUALITÉ RADIO WI-FI\n" + currentWifiRadioSummary()
+            "\n\nQUALITÉ RADIO WI-FI\n" + currentWifiRadioSummary(caps)
         } else {
             ""
         }
