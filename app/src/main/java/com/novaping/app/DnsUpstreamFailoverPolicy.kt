@@ -96,6 +96,23 @@ internal class DnsUpstreamFailoverPolicy(
         }
     }
 
+
+    /** Privacy-safe health view; resolver addresses are never exposed. */
+    @Synchronized
+    fun diagnosticsSnapshot(): List<DnsUpstreamHealth> {
+        val now = clockMillis()
+        return servers.mapIndexed { index, server ->
+            val state = health.getValue(server)
+            DnsUpstreamHealth(
+                label = if (index == 0) "Primaire" else "Secours $index",
+                ewmaMillis = state.ewmaMillis?.toLong(),
+                successfulSamples = state.successfulSamples,
+                consecutiveFailures = state.consecutiveFailures,
+                cooldownRemainingMillis = (state.cooldownUntilMillis - now).coerceAtLeast(0L)
+            )
+        }
+    }
+
     private companion object {
         const val MIN_SAMPLES = 3
         const val EXPLORATION_INTERVAL = 10L
@@ -106,3 +123,12 @@ internal class DnsUpstreamFailoverPolicy(
         const val LONG_COOLDOWN_MILLIS = 60_000L
     }
 }
+
+/** Aggregate DNS upstream health without exposing resolver addresses. */
+internal data class DnsUpstreamHealth(
+    val label: String,
+    val ewmaMillis: Long?,
+    val successfulSamples: Int,
+    val consecutiveFailures: Int,
+    val cooldownRemainingMillis: Long
+)
