@@ -4,8 +4,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -20,7 +22,10 @@ import android.os.SystemClock
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.Socket
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,6 +43,7 @@ internal class NovaVpnService : VpnService() {
         const val ACTION_ENDPOINTS = "com.novaping.app.action.ENDPOINT_OBSERVATIONS"
         const val EXTRA_STATE = "state"
         const val EXTRA_ERROR = "error"
+        const val EXTRA_STOP_REQUEST_ID = "stop_request_id"
         const val EXTRA_TRANSPORT_STATUS = "mobile_transport_status"
         const val EXTRA_ENDPOINT_OBSERVATION_OPT_IN = "endpoint_observation_opt_in"
         const val EXTRA_ENDPOINTS_JSON = "endpoint_observations_json"
@@ -64,6 +70,48 @@ internal class NovaVpnService : VpnService() {
             context.packageManager.getApplicationInfo(validPackage, 0)
             context.getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE)
                 .edit().putString(KEY_SELECTED_GAME_PACKAGE, validPackage).apply()
+        }
+
+        /**
+         * Requests a real HEV shutdown and waits for the service's terminal acknowledgement.
+         * A persisted preference alone is deliberately not treated as proof that the TUN is down.
+         */
+        internal fun requestStopAndAwait(context: Context, timeoutMs: Long = 12_000L): String? {
+            require(timeoutMs > 0L) { "Le délai d'arrêt doit être positif" }
+            val appContext = context.applicationContext
+            val requestId = UUID.randomUUID().toString()
+            val latch = CountDownLatch(1)
+            val acknowledgedState = AtomicReference<String?>(null)
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                    if (intent?.action != ACTION_STATE ||
+                        intent.getStringExtra(EXTRA_STOP_REQUEST_ID) != requestId
+                    ) return
+                    val state = intent.getStringExtra(EXTRA_STATE) ?: return
+                    if (state in setOf("stopped", "error", "replaced")) {
+                        acknowledgedState.set(state)
+                        latch.countDown()
+                    }
+                }
+            }
+            val filter = IntentFilter(ACTION_STATE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                appContext.registerReceiver(receiver, filter)
+            }
+            try {
+                appContext.startService(
+                    Intent(appContext, NovaVpnService::class.java)
+                        .setAction(ACTION_STOP)
+                        .putExtra(EXTRA_STOP_REQUEST_ID, requestId)
+                )
+                if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) return null
+                return acknowledgedState.get()
+            } finally {
+                runCatching { appContext.unregisterReceiver(receiver) }
+            }
         }
 
         internal fun readLastTunnelState(context: Context): Pair<String?, String?> {
@@ -98,6 +146,7 @@ internal class NovaVpnService : VpnService() {
     @Volatile private var tunnelEstablished = false
     @Volatile private var terminalError: String? = null
     @Volatile private var terminalState: String? = null
+    @Volatile private var pendingStopRequestId: String? = null
     @Volatile private var mobileTransportPreferenceEnabled = false
     @Volatile private var preferredMobileNetwork: Network? = null
     @Volatile private var mobileNetworkCallback: ConnectivityManager.NetworkCallback? = null
@@ -123,7 +172,14 @@ internal class NovaVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                stopTunnel()
+                pendingStopRequestId = intent.getStringExtra(EXTRA_STOP_REQUEST_ID)
+                if (!tunnelEstablished && engineThread == null && bridge == null && tunDescriptor == null) {
+                    publishState("stopped", null, pendingStopRequestId)
+                    pendingStopRequestId = null
+                    stopSelf(startId)
+                } else {
+                    stopTunnel()
+                }
                 return START_NOT_STICKY
             }
             ACTION_REQUEST_ENDPOINTS -> {
@@ -753,7 +809,8 @@ internal class NovaVpnService : VpnService() {
         VpnDiagnostics.finish(this)
         terminalError = null
         terminalState = null
-        publishState(finalState, error)
+        publishState(finalState, error, pendingStopRequestId)
+        pendingStopRequestId = null
         stopSelf()
     }
 
@@ -868,7 +925,7 @@ internal class NovaVpnService : VpnService() {
         })
     }
 
-    private fun publishState(state: String, error: String?) {
+    private fun publishState(state: String, error: String?, stopRequestId: String? = null) {
         getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE).edit()
             .putString(KEY_LAST_TUNNEL_STATE, state)
             .putString(KEY_LAST_TUNNEL_ERROR, error)
@@ -876,6 +933,7 @@ internal class NovaVpnService : VpnService() {
         sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).apply {
             putExtra(EXTRA_STATE, state)
             if (error != null) putExtra(EXTRA_ERROR, error)
+            if (stopRequestId != null) putExtra(EXTRA_STOP_REQUEST_ID, stopRequestId)
         })
     }
 
