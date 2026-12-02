@@ -153,4 +153,24 @@ class DnsUpstreamFailoverPolicyTest {
         assertEquals(10_000L, policy.diagnosticsSnapshot().single().cooldownRemainingMillis)
     }
 
+    @Test
+    fun cooldownUsesElapsedMonotonicTimeAndExpiresAtItsDeadline() {
+        val primary = InetAddress.getByName("192.0.2.1")
+        val fallback = InetAddress.getByName("192.0.2.2")
+        var elapsedMillis = 50_000L
+        val policy = DnsUpstreamFailoverPolicy(primary, listOf(fallback)) { elapsedMillis }
+
+        repeat(2) { policy.recordFailure(primary) }
+        assertEquals(15_000L, policy.diagnosticsSnapshot()[0].cooldownRemainingMillis)
+        assertEquals(listOf(fallback), policy.ordered())
+
+        elapsedMillis += 14_999L
+        assertEquals(1L, policy.diagnosticsSnapshot()[0].cooldownRemainingMillis)
+        assertEquals(listOf(fallback), policy.ordered())
+
+        elapsedMillis += 1L
+        assertEquals(0L, policy.diagnosticsSnapshot()[0].cooldownRemainingMillis)
+        assertEquals(listOf(primary, fallback), policy.ordered())
+    }
+
 }
