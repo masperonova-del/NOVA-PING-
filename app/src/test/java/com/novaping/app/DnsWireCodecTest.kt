@@ -70,6 +70,25 @@ class DnsWireCodecTest {
     }
 
     @Test
+    fun acceptsNxDomainAsAValidNegativeResponse() {
+        val packet = DnsWireCodec.encodeQuery("example.com", DnsRecordType.A, 0x4a21).copyOf().apply {
+            this[2] = 0x81.toByte()
+            this[3] = 0x83.toByte() // NXDOMAIN
+        }
+        val parsed = DnsWireCodec.parseResponse(packet, "example.com", DnsRecordType.A, 0x4a21)
+        assertNotNull(parsed)
+        assertEquals(0, parsed!!.size)
+    }
+
+    @Test
+    fun rejectsServFailSoResolverCanTryAnotherUpstream() {
+        val packet = DnsWireCodec.encodeQuery("example.com", DnsRecordType.A, 0x4a21).copyOf().apply {
+            this[2] = 0x81.toByte()
+            this[3] = 0x82.toByte() // SERVFAIL
+        }
+        assertNull(DnsWireCodec.parseResponse(packet, "example.com", DnsRecordType.A, 0x4a21))
+    }
+    @Test
     fun rejectsWrongTransactionIdAndTruncatedAnswer() {
         val packet = response(DnsRecordType.A, byteArrayOf(8, 8, 8, 8))
         assertNull(DnsWireCodec.parseResponse(packet, "example.com", DnsRecordType.A, 0x4a22))

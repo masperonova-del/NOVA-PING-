@@ -59,7 +59,11 @@ internal object DnsWireCodec {
     fun parseResponse(packet: ByteArray, expectedHostname: String, expectedType: DnsRecordType, expectedTransactionId: Int): List<DnsAnswer>? {
         if (packet.size < HEADER || expectedTransactionId !in 0..65535 || u16(packet, 0) != expectedTransactionId) return null
         val flags = u16(packet, 2)
-        if ((flags and 0x8000) == 0 || (flags and 0x7800) != 0 || (flags and 0x0200) != 0 || (flags and 0x000f) != 0) return null
+        val responseCode = flags and 0x000f
+        // NXDOMAIN (3) is a valid negative answer, not an upstream transport failure.
+        // Other non-zero response codes remain failures so the resolver can try another upstream.
+        if ((flags and 0x8000) == 0 || (flags and 0x7800) != 0 ||
+            (flags and 0x0200) != 0 || responseCode !in setOf(0, 3)) return null
         val qd = u16(packet, 4)
         val an = u16(packet, 6)
         val ns = u16(packet, 8)

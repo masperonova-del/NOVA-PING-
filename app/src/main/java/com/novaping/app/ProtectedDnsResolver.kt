@@ -21,6 +21,8 @@ internal class ProtectedDnsResolver(
     private val protectTcpSocket: (Socket) -> Boolean,
     private val resolverPort: Int = 53,
     private val timeoutMillis: Int = 2_500,
+    private val fallbackResolverAddresses: List<InetAddress> = emptyList(),
+    private val upstreamPolicy: DnsUpstreamFailoverPolicy = DnsUpstreamFailoverPolicy(resolverAddress, fallbackResolverAddresses),
     private val cache: DnsAnswerCache = DnsAnswerCache(),
     private val transactionIds: () -> Int = { secureRandom.nextInt(65_536) }
 ) {
@@ -56,27 +58,43 @@ internal class ProtectedDnsResolver(
                 return null
             }
 
-        val udpResult = queryUdp(query)
-        val udpResponse = udpResult.response ?: run {
-            VpnDiagnostics.tracker.recordDnsFailure(udpResult.failureCategory ?: "dns_udp_failed")
-            return null
-        }
-        val response = if (DnsWireCodec.isTruncatedResponse(udpResponse, id)) {
-            val tcpResult = queryTcp(query)
-            tcpResult.response ?: run {
-                VpnDiagnostics.tracker.recordDnsFailure(tcpResult.failureCategory ?: "dns_tcp_failed")
-                return null
+        var lastFailure = "dns_upstreams_exhausted"
+        for (server in upstreamPolicy.ordered()) {
+            val startedAt = System.nanoTime()
+            val udpResult = queryUdp(query, server)
+            val udpResponse = udpResult.response
+            if (udpResponse == null) {
+                lastFailure = udpResult.failureCategory ?: "dns_udp_failed"
+                upstreamPolicy.recordFailure(server)
+                continue
             }
-        } else {
-            udpResponse
+            val response: ByteArray
+            if (DnsWireCodec.isTruncatedResponse(udpResponse, id)) {
+                val tcpResult = queryTcp(query, server)
+                val tcpResponse = tcpResult.response
+                if (tcpResponse == null) {
+                    lastFailure = tcpResult.failureCategory ?: "dns_tcp_failed"
+                    upstreamPolicy.recordFailure(server)
+                    continue
+                }
+                response = tcpResponse
+            } else {
+                response = udpResponse
+            }
+            val answers = DnsWireCodec.parseResponse(response, normalized, type, id)
+            if (answers == null) {
+                lastFailure = "invalid_dns_response"
+                upstreamPolicy.recordFailure(server)
+                continue
+            }
+            val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000L
+            upstreamPolicy.recordSuccess(server, elapsedMillis)
+            cache.put(normalized, type, answers)
+            VpnDiagnostics.tracker.recordDnsSuccess()
+            return answers
         }
-        val answers = DnsWireCodec.parseResponse(response, normalized, type, id) ?: run {
-            VpnDiagnostics.tracker.recordDnsFailure("invalid_dns_response")
-            return null
-        }
-        cache.put(normalized, type, answers)
-        VpnDiagnostics.tracker.recordDnsSuccess()
-        return answers
+        VpnDiagnostics.tracker.recordDnsFailure(lastFailure)
+        return null
     }
 
     /** Resolves through validated A first, then AAAA; never uses the platform resolver. */
@@ -94,7 +112,7 @@ internal class ProtectedDnsResolver(
         val failureCategory: String? = null
     )
 
-    private fun queryUdp(query: ByteArray): DnsQueryResult = try {
+    private fun queryUdp(query: ByteArray, server: InetAddress): DnsQueryResult = try {
         DatagramSocket(null).use { socket ->
             socket.reuseAddress = false
             if (!protectDatagramSocket(socket)) {
@@ -104,7 +122,7 @@ internal class ProtectedDnsResolver(
                 // physical network. Bind locally only after that routing decision.
                 socket.bind(InetSocketAddress(0))
                 socket.soTimeout = timeoutMillis
-                socket.connect(InetSocketAddress(resolverAddress, resolverPort))
+                socket.connect(InetSocketAddress(server, resolverPort))
                 socket.send(DatagramPacket(query, query.size))
                 val buffer = ByteArray(MAX_DNS_MESSAGE_SIZE)
                 val packet = DatagramPacket(buffer, buffer.size)
@@ -118,14 +136,14 @@ internal class ProtectedDnsResolver(
         DnsQueryResult(null, "udp_io_error")
     }
 
-    private fun queryTcp(query: ByteArray): DnsQueryResult = try {
+    private fun queryTcp(query: ByteArray, server: InetAddress): DnsQueryResult = try {
         Socket().use { socket ->
             if (!protectTcpSocket(socket)) {
                 DnsQueryResult(null, "protect_tcp_rejected")
             } else {
                 socket.soTimeout = timeoutMillis
                 socket.tcpNoDelay = true
-                socket.connect(InetSocketAddress(resolverAddress, resolverPort), timeoutMillis)
+                socket.connect(InetSocketAddress(server, resolverPort), timeoutMillis)
                 val output = DataOutputStream(socket.getOutputStream())
                 output.writeShort(query.size)
                 output.write(query)
