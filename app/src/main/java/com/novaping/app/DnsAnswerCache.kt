@@ -1,18 +1,23 @@
 package com.novaping.app
 
 import android.os.SystemClock
+import java.util.LinkedHashMap
 
-/** Small in-memory positive-answer cache. It never caches failures or empty DNS answers. */
+/** Bounded in-memory positive-answer LRU cache. It never caches failures or empty answers. */
 internal class DnsAnswerCache(
     private val maxTtlSeconds: Long = 86_400,
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
     private val elapsedRealtimeMillis: () -> Long = ::monotonicElapsedRealtimeMillis
 ) {
     private data class Key(val hostname: String, val type: DnsRecordType)
     private data class Entry(val answers: List<DnsAnswer>, val expiresAtMillis: Long)
-    private val entries = HashMap<Key, Entry>()
+
+    // accessOrder=true moves successful reads and writes to the most-recently-used end.
+    private val entries = LinkedHashMap<Key, Entry>(16, 0.75f, true)
 
     init {
         require(maxTtlSeconds in 1..604_800)
+        require(maxEntries in 1..MAX_ALLOWED_ENTRIES)
     }
 
     @Synchronized
@@ -26,6 +31,7 @@ internal class DnsAnswerCache(
         val expiry = if (Long.MAX_VALUE - now < ttlMillis) Long.MAX_VALUE else now + ttlMillis
         val safeAnswers = answers.map { it.copy(addressBytes = it.addressBytes.copyOf()) }
         entries[Key(normalized, type)] = Entry(safeAnswers, expiry)
+        trimToCapacity()
     }
 
     @Synchronized
@@ -45,6 +51,21 @@ internal class DnsAnswerCache(
 
     @Synchronized
     fun size(): Int = entries.size
+
+    /** Removes least-recently-used entries until the hard capacity invariant holds. */
+    private fun trimToCapacity() {
+        while (entries.size > maxEntries) {
+            val eldest = entries.entries.iterator()
+            if (!eldest.hasNext()) return
+            eldest.next()
+            eldest.remove()
+        }
+    }
+
+    private companion object {
+        const val DEFAULT_MAX_ENTRIES = 512
+        const val MAX_ALLOWED_ENTRIES = 65_536
+    }
 }
 
 /**

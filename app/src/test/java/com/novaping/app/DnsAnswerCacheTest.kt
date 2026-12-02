@@ -46,9 +46,7 @@ class DnsAnswerCacheTest {
     fun defaultClockWorksWithThePlatformMonotonicClock() {
         val cache = DnsAnswerCache()
         val answer = DnsAnswer(DnsRecordType.A, byteArrayOf(8, 8, 8, 8), 30)
-
         cache.put("default-clock.example", DnsRecordType.A, listOf(answer))
-
         assertNotNull(cache.get("default-clock.example", DnsRecordType.A))
     }
 
@@ -58,17 +56,51 @@ class DnsAnswerCacheTest {
         var wallClock = 900_000L
         val cache = DnsAnswerCache(maxTtlSeconds = 3) { elapsedRealtime }
         val answer = DnsAnswer(DnsRecordType.A, byteArrayOf(8, 8, 8, 8), 3)
-
         cache.put("monotonic.example", DnsRecordType.A, listOf(answer))
         wallClock -= 500_000L
         assertNotNull(cache.get("monotonic.example", DnsRecordType.A))
-
         elapsedRealtime += 2_999L
         wallClock += 2_000_000L
         assertNotNull(cache.get("monotonic.example", DnsRecordType.A))
-
         elapsedRealtime += 1L
         assertNull(cache.get("monotonic.example", DnsRecordType.A))
         assertEquals(0, cache.size())
+    }
+
+    @Test
+    fun evictsLeastRecentlyUsedEntryWhenCapacityIsReached() {
+        val cache = DnsAnswerCache(maxEntries = 2) { 0L }
+        fun put(host: String, value: Byte) {
+            cache.put(host, DnsRecordType.A, listOf(DnsAnswer(DnsRecordType.A, byteArrayOf(value, 0, 0, 1), 60)))
+        }
+        put("one.example", 1)
+        put("two.example", 2)
+        assertNotNull(cache.get("one.example", DnsRecordType.A)) // one becomes most recently used
+        put("three.example", 3)
+        assertNotNull(cache.get("one.example", DnsRecordType.A))
+        assertNull(cache.get("two.example", DnsRecordType.A))
+        assertNotNull(cache.get("three.example", DnsRecordType.A))
+        assertEquals(2, cache.size())
+    }
+
+    @Test
+    fun updatingExistingEntryDoesNotGrowCache() {
+        val cache = DnsAnswerCache(maxEntries = 1) { 0L }
+        val first = DnsAnswer(DnsRecordType.A, byteArrayOf(1, 1, 1, 1), 60)
+        val second = DnsAnswer(DnsRecordType.A, byteArrayOf(2, 2, 2, 2), 60)
+        cache.put("same.example", DnsRecordType.A, listOf(first))
+        cache.put("same.example", DnsRecordType.A, listOf(second))
+        assertEquals(1, cache.size())
+        assertArrayEquals(byteArrayOf(2, 2, 2, 2), cache.get("same.example", DnsRecordType.A)!![0].addressBytes)
+    }
+
+    @Test
+    fun rejectsInvalidCapacityConfiguration() {
+        try {
+            DnsAnswerCache(maxEntries = 0) { 0L }
+            throw AssertionError("Zero capacity must be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
     }
 }
