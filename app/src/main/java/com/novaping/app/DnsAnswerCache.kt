@@ -47,6 +47,18 @@ internal class DnsAnswerCache(
     }
 
     @Synchronized
+    fun remove(hostname: String, type: DnsRecordType) {
+        val normalized = runCatching { DnsWireCodec.normalizeHostname(hostname) }.getOrNull() ?: return
+        entries.remove(Key(normalized, type))
+    }
+
+    @Synchronized
+    fun removeHostname(hostname: String) {
+        val normalized = runCatching { DnsWireCodec.normalizeHostname(hostname) }.getOrNull() ?: return
+        entries.keys.removeAll { it.hostname == normalized }
+    }
+
+    @Synchronized
     fun clear() = entries.clear()
 
     @Synchronized

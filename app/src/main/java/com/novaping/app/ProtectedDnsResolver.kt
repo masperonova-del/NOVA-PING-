@@ -100,9 +100,18 @@ internal class ProtectedDnsResolver(
                 is DnsWireResult.NxDomain, is DnsWireResult.NoData -> emptyList()
             }
             when (parsed) {
-                is DnsWireResult.Positive -> cache.put(normalized, type, answers)
-                is DnsWireResult.NxDomain -> negativeCache.putNxDomain(normalized, parsed.negativeTtlSeconds)
-                is DnsWireResult.NoData -> negativeCache.putNoData(normalized, type, parsed.negativeTtlSeconds)
+                is DnsWireResult.Positive -> {
+                    negativeCache.invalidateForPositive(normalized, type)
+                    cache.put(normalized, type, answers)
+                }
+                is DnsWireResult.NxDomain -> {
+                    cache.removeHostname(normalized)
+                    negativeCache.putNxDomain(normalized, parsed.negativeTtlSeconds)
+                }
+                is DnsWireResult.NoData -> {
+                    cache.remove(normalized, type)
+                    negativeCache.putNoData(normalized, type, parsed.negativeTtlSeconds)
+                }
             }
             VpnDiagnostics.tracker.recordDnsSuccess()
             return answers

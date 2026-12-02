@@ -95,6 +95,20 @@ class DnsAnswerCacheTest {
     }
 
     @Test
+    fun removesOneTypeOrEveryTypeForHostname() {
+        val cache = DnsAnswerCache { 0L }
+        val a = DnsAnswer(DnsRecordType.A, byteArrayOf(1, 2, 3, 4), 60)
+        val aaaa = DnsAnswer(DnsRecordType.AAAA, ByteArray(16).also { it[15] = 1 }, 60)
+        cache.put("coherent.example", DnsRecordType.A, listOf(a))
+        cache.put("coherent.example", DnsRecordType.AAAA, listOf(aaaa))
+        cache.remove("coherent.example", DnsRecordType.A)
+        assertNull(cache.get("coherent.example", DnsRecordType.A))
+        assertNotNull(cache.get("coherent.example", DnsRecordType.AAAA))
+        cache.removeHostname("coherent.example")
+        assertNull(cache.get("coherent.example", DnsRecordType.AAAA))
+    }
+
+    @Test
     fun rejectsInvalidCapacityConfiguration() {
         try {
             DnsAnswerCache(maxEntries = 0) { 0L }

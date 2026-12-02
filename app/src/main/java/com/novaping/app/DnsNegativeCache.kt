@@ -25,12 +25,24 @@ internal class DnsNegativeCache(
 
     @Synchronized
     fun putNxDomain(hostname: String, ttlSeconds: Long?) {
-        put(hostname, null, DnsWireResult.NxDomain(ttlSeconds), ttlSeconds)
+        val normalized = runCatching { DnsWireCodec.normalizeHostname(hostname) }.getOrNull() ?: return
+        entries.keys.removeAll { it.hostname == normalized }
+        put(normalized, null, DnsWireResult.NxDomain(ttlSeconds), ttlSeconds)
     }
 
     @Synchronized
     fun putNoData(hostname: String, type: DnsRecordType, ttlSeconds: Long?) {
-        put(hostname, type, DnsWireResult.NoData(ttlSeconds), ttlSeconds)
+        val normalized = runCatching { DnsWireCodec.normalizeHostname(hostname) }.getOrNull() ?: return
+        entries.remove(Key(normalized, null))
+        put(normalized, type, DnsWireResult.NoData(ttlSeconds), ttlSeconds)
+    }
+
+    /** A positive RRset disproves NXDOMAIN and NODATA for this RR type. */
+    @Synchronized
+    fun invalidateForPositive(hostname: String, type: DnsRecordType) {
+        val normalized = runCatching { DnsWireCodec.normalizeHostname(hostname) }.getOrNull() ?: return
+        entries.remove(Key(normalized, null))
+        entries.remove(Key(normalized, type))
     }
 
     @Synchronized
