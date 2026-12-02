@@ -32,6 +32,39 @@ internal class ProtectedDnsResolver(
         require(timeoutMillis in 1..30_000)
     }
 
+    private data class UpstreamState(
+        val addresses: List<InetAddress>,
+        val policy: DnsUpstreamFailoverPolicy
+    )
+
+    @Volatile
+    private var activeUpstreamState = UpstreamState(
+        addresses = (listOf(resolverAddress) + fallbackResolverAddresses).distinct(),
+        policy = upstreamPolicy
+    )
+
+    /**
+     * Replaces the DNS servers when Android changes the physical default network.
+     * An empty list disables resolution instead of silently reusing stale DNS servers.
+     * Both caches are network-scoped and are cleared on every effective change.
+     */
+    @Synchronized
+    fun updateUpstreams(servers: List<InetAddress>): Boolean {
+        val normalizedServers = servers.distinct()
+        val currentAddresses = activeUpstreamState?.addresses ?: emptyList()
+        if (currentAddresses == normalizedServers) return activeUpstreamState != null
+
+        activeUpstreamState = normalizedServers.firstOrNull()?.let { primary ->
+            UpstreamState(
+                addresses = normalizedServers.toList(),
+                policy = DnsUpstreamFailoverPolicy(primary, normalizedServers.drop(1))
+            )
+        }
+        cache.clear()
+        negativeCache.clear()
+        return activeUpstreamState != null
+    }
+
     /**
      * Returns validated address answers, an empty list for a valid no-answer response,
      * or null for transport, protection, or validation failure.
@@ -43,11 +76,23 @@ internal class ProtectedDnsResolver(
                 VpnDiagnostics.tracker.recordDnsFailure("invalid_hostname")
                 return null
             }
+        val upstreamState = activeUpstreamState ?: run {
+            VpnDiagnostics.tracker.recordDnsFailure("dns_upstreams_unavailable")
+            return null
+        }
         negativeCache.get(normalized, type)?.let {
+            if (activeUpstreamState !== upstreamState) {
+                VpnDiagnostics.tracker.recordDnsFailure("dns_network_changed")
+                return null
+            }
             VpnDiagnostics.tracker.recordDnsSuccess()
             return emptyList()
         }
         cache.get(normalized, type)?.let {
+            if (activeUpstreamState !== upstreamState) {
+                VpnDiagnostics.tracker.recordDnsFailure("dns_network_changed")
+                return null
+            }
             VpnDiagnostics.tracker.recordDnsSuccess()
             return it
         }
@@ -64,22 +109,30 @@ internal class ProtectedDnsResolver(
             }
 
         var lastFailure = "dns_upstreams_exhausted"
-        for (server in upstreamPolicy.ordered()) {
+        for (server in upstreamState.policy.ordered()) {
             val startedAt = System.nanoTime()
             val udpResult = queryUdp(query, server)
+            if (activeUpstreamState !== upstreamState) {
+                VpnDiagnostics.tracker.recordDnsFailure("dns_network_changed")
+                return null
+            }
             val udpResponse = udpResult.response
             if (udpResponse == null) {
                 lastFailure = udpResult.failureCategory ?: "dns_udp_failed"
-                upstreamPolicy.recordFailure(server)
+                upstreamState.policy.recordFailure(server)
                 continue
             }
             val response: ByteArray
             if (DnsWireCodec.isTruncatedResponse(udpResponse, id)) {
                 val tcpResult = queryTcp(query, server)
+                if (activeUpstreamState !== upstreamState) {
+                    VpnDiagnostics.tracker.recordDnsFailure("dns_network_changed")
+                    return null
+                }
                 val tcpResponse = tcpResult.response
                 if (tcpResponse == null) {
                     lastFailure = tcpResult.failureCategory ?: "dns_tcp_failed"
-                    upstreamPolicy.recordFailure(server)
+                    upstreamState.policy.recordFailure(server)
                     continue
                 }
                 response = tcpResponse
@@ -87,14 +140,18 @@ internal class ProtectedDnsResolver(
                 response = udpResponse
             }
             val parsed = DnsWireCodec.parseResponseResult(response, normalized, type, id)
+            if (activeUpstreamState !== upstreamState) {
+                VpnDiagnostics.tracker.recordDnsFailure("dns_network_changed")
+                return null
+            }
             if (parsed == null) {
                 lastFailure = "invalid_dns_response"
                 upstreamPolicy.recordFailure(server)
                 continue
             }
             val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000L
-            upstreamPolicy.recordSuccess(server, elapsedMillis)
-            VpnDiagnostics.tracker.recordDnsUpstreamHealth(upstreamPolicy.diagnosticsSnapshot())
+            upstreamState.policy.recordSuccess(server, elapsedMillis)
+            VpnDiagnostics.tracker.recordDnsUpstreamHealth(upstreamState.policy.diagnosticsSnapshot())
             val answers = when (parsed) {
                 is DnsWireResult.Positive -> parsed.answers
                 is DnsWireResult.NxDomain, is DnsWireResult.NoData -> emptyList()
@@ -116,7 +173,11 @@ internal class ProtectedDnsResolver(
             VpnDiagnostics.tracker.recordDnsSuccess()
             return answers
         }
-        VpnDiagnostics.tracker.recordDnsUpstreamHealth(upstreamPolicy.diagnosticsSnapshot())
+        if (activeUpstreamState !== upstreamState) {
+            VpnDiagnostics.tracker.recordDnsFailure("dns_network_changed")
+            return null
+        }
+        VpnDiagnostics.tracker.recordDnsUpstreamHealth(upstreamState.policy.diagnosticsSnapshot())
         VpnDiagnostics.tracker.recordDnsFailure(lastFailure)
         return null
     }
