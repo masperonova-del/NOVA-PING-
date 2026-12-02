@@ -55,10 +55,11 @@ object WifiRadioIntelligence {
             validRssi >= -75 -> WifiRadioQuality.FAIR
             else -> WifiRadioQuality.WEAK
         }
-        val band = when (validFrequency) {
-            in 2_400..2_500 -> WifiRadioBand.GHZ_2_4
-            in 4_900..5_900 -> WifiRadioBand.GHZ_5
-            in 5_925..7_125 -> WifiRadioBand.GHZ_6
+        val band = when {
+            validFrequency == null -> WifiRadioBand.UNKNOWN
+            validFrequency in 2_400..2_500 -> WifiRadioBand.GHZ_2_4
+            validFrequency in 4_900..5_900 -> WifiRadioBand.GHZ_5
+            validFrequency in 5_925..7_125 -> WifiRadioBand.GHZ_6
             else -> WifiRadioBand.UNKNOWN
         }
         val recommendation = when (quality) {
