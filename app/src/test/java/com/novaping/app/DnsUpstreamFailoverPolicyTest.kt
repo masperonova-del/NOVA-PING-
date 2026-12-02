@@ -173,4 +173,42 @@ class DnsUpstreamFailoverPolicyTest {
         assertEquals(listOf(primary, fallback), policy.ordered())
     }
 
+
+    @Test
+    fun escalatesCooldownAfterThirdConsecutiveFailure() {
+        val primary = InetAddress.getByName("192.0.2.1")
+        var elapsedMillis = 1_000L
+        val policy = DnsUpstreamFailoverPolicy(primary, emptyList()) { elapsedMillis }
+
+        repeat(2) { policy.recordFailure(primary) }
+        assertEquals(15_000L, policy.diagnosticsSnapshot().single().cooldownRemainingMillis)
+
+        elapsedMillis += 1_000L
+        policy.recordFailure(primary)
+        assertEquals(60_000L, policy.diagnosticsSnapshot().single().cooldownRemainingMillis)
+
+        elapsedMillis += 59_999L
+        assertEquals(1L, policy.diagnosticsSnapshot().single().cooldownRemainingMillis)
+        elapsedMillis += 1L
+        assertEquals(0L, policy.diagnosticsSnapshot().single().cooldownRemainingMillis)
+    }
+
+    @Test
+    fun successfulResponseImmediatelyClearsAnActiveCooldown() {
+        val primary = InetAddress.getByName("192.0.2.1")
+        val fallback = InetAddress.getByName("192.0.2.2")
+        var elapsedMillis = 5_000L
+        val policy = DnsUpstreamFailoverPolicy(primary, listOf(fallback)) { elapsedMillis }
+
+        repeat(2) { policy.recordFailure(primary) }
+        assertEquals(15_000L, policy.diagnosticsSnapshot()[0].cooldownRemainingMillis)
+        assertEquals(listOf(fallback), policy.ordered())
+
+        policy.recordSuccess(primary, 35L)
+
+        assertEquals(0L, policy.diagnosticsSnapshot()[0].cooldownRemainingMillis)
+        assertEquals(0, policy.diagnosticsSnapshot()[0].consecutiveFailures)
+        assertEquals(listOf(primary, fallback), policy.ordered())
+    }
+
 }
