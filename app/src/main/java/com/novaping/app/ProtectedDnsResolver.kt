@@ -23,8 +23,8 @@ internal class ProtectedDnsResolver(
     private val timeoutMillis: Int = 2_500,
     private val cache: DnsAnswerCache = DnsAnswerCache(),
     private val transactionIds: () -> Int = { secureRandom.nextInt(65_536) },
-    private val verifyDatagramSocketLocalAddress: (InetAddress) -> Unit = {},
-    private val verifyTcpSocketLocalAddress: (InetAddress) -> Unit = {}
+    private val verifyDatagramSocketLocalAddress: (InetAddress) -> Boolean = { true },
+    private val verifyTcpSocketLocalAddress: (InetAddress) -> Boolean = { true }
 ) {
     init {
         require(resolverPort in 1..65_535)
@@ -107,7 +107,9 @@ internal class ProtectedDnsResolver(
                 socket.bind(InetSocketAddress(0))
                 socket.soTimeout = timeoutMillis
                 socket.connect(InetSocketAddress(resolverAddress, resolverPort))
-                verifyDatagramSocketLocalAddress(socket.localAddress)
+                if (!verifyDatagramSocketLocalAddress(socket.localAddress)) {
+                    throw java.io.IOException("DNS UDP source address does not match selected network")
+                }
                 socket.send(DatagramPacket(query, query.size))
                 val buffer = ByteArray(MAX_DNS_MESSAGE_SIZE)
                 val packet = DatagramPacket(buffer, buffer.size)
@@ -129,7 +131,9 @@ internal class ProtectedDnsResolver(
                 socket.soTimeout = timeoutMillis
                 socket.tcpNoDelay = true
                 socket.connect(InetSocketAddress(resolverAddress, resolverPort), timeoutMillis)
-                verifyTcpSocketLocalAddress(socket.localAddress)
+                if (!verifyTcpSocketLocalAddress(socket.localAddress)) {
+                    throw java.io.IOException("DNS TCP source address does not match selected network")
+                }
                 val output = DataOutputStream(socket.getOutputStream())
                 output.writeShort(query.size)
                 output.write(query)
