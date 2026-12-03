@@ -19,6 +19,8 @@ internal class ProtectedDnsResolver(
     private val resolverAddress: InetAddress,
     private val protectDatagramSocket: (DatagramSocket) -> Boolean,
     private val protectTcpSocket: (Socket) -> Boolean,
+    private val verifyDatagramSocketLocalAddress: (InetAddress) -> Unit = {},
+    private val verifyTcpSocketLocalAddress: (InetAddress) -> Unit = {},
     private val resolverPort: Int = 53,
     private val timeoutMillis: Int = 2_500,
     private val cache: DnsAnswerCache = DnsAnswerCache(),
@@ -105,6 +107,7 @@ internal class ProtectedDnsResolver(
                 socket.bind(InetSocketAddress(0))
                 socket.soTimeout = timeoutMillis
                 socket.connect(InetSocketAddress(resolverAddress, resolverPort))
+                verifyDatagramSocketLocalAddress(socket.localAddress)
                 socket.send(DatagramPacket(query, query.size))
                 val buffer = ByteArray(MAX_DNS_MESSAGE_SIZE)
                 val packet = DatagramPacket(buffer, buffer.size)
@@ -126,6 +129,7 @@ internal class ProtectedDnsResolver(
                 socket.soTimeout = timeoutMillis
                 socket.tcpNoDelay = true
                 socket.connect(InetSocketAddress(resolverAddress, resolverPort), timeoutMillis)
+                verifyTcpSocketLocalAddress(socket.localAddress)
                 val output = DataOutputStream(socket.getOutputStream())
                 output.writeShort(query.size)
                 output.write(query)
