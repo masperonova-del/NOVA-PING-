@@ -640,9 +640,9 @@ internal class NovaVpnService : VpnService() {
         reason: String
     ) {
         mainHandler.post {
-            if (!PreferredNetworkMonitorPolicy.shouldStop(
+            if (!NovaPathIntelligence.shouldStopAfterSelectedNetworkLoss(
                     isSelectedNetwork = preferredMobileNetwork == selectedNetwork,
-                    mobileLockEnabled = mobileTransportPreferenceEnabled,
+                    selectionLockEnabled = mobileTransportPreferenceEnabled,
                     tunnelEstablished = tunnelEstablished
                 )
             ) return@post
