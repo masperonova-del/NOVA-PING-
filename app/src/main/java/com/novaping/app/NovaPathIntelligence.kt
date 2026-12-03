@@ -159,6 +159,10 @@ object NovaPathIntelligence {
         return chooseRecommendedIndex(metrics)?.let { scores[it].candidate.networkHandle }
     }
 
+    /** Accept only a verified source address, or an explicitly unrequested check. */
+    internal fun isSocketSourceAddressAccepted(outcome: String): Boolean =
+        outcome == "matched" || outcome == "not_requested"
+
     /** Fail-closed lifecycle rule: never silently move a locked tunnel to another transport. */
     internal fun shouldStopAfterSelectedNetworkLoss(
         isSelectedNetwork: Boolean,
