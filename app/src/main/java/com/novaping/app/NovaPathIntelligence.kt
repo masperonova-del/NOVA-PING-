@@ -144,11 +144,20 @@ object NovaPathIntelligence {
     }
 
     /** Selects only an eligible candidate with a complete score. */
-    internal fun chooseRecommendedNetworkHandle(scores: List<PhysicalPathScore>): Long? =
-        scores.asSequence()
-            .filter { it.eligible && it.score != null }
-            .minByOrNull { it.score!! }
-            ?.candidate?.networkHandle
+    internal fun chooseRecommendedIndex(scores: List<PathScoreMetrics>): Int? =
+        scores.indices
+            .filter { scores[it].eligible && scores[it].score != null }
+            .minByOrNull { scores[it].score!! }
+
+    internal fun chooseRecommendedNetworkHandle(scores: List<PhysicalPathScore>): Long? {
+        val metrics = scores.map {
+            PathScoreMetrics(
+                it.completedSamples, it.attemptedSamples, it.medianHttpsTotalMs,
+                it.medianAbsoluteDeviationMs, it.score, it.eligible, it.explanation
+            )
+        }
+        return chooseRecommendedIndex(metrics)?.let { scores[it].candidate.networkHandle }
+    }
 
     /** Fail-closed lifecycle rule: never silently move a locked tunnel to another transport. */
     internal fun shouldStopAfterSelectedNetworkLoss(
