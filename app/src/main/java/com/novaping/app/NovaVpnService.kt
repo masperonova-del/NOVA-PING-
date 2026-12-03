@@ -725,10 +725,10 @@ internal class NovaVpnService : VpnService() {
      * Android Network LinkProperties. Only the aggregate outcome is retained.
      * This is stronger than bindSocket acceptance, but is not packet-capture proof.
      */
-    private fun verifySelectedNetworkLocalAddress(purpose: String, localAddress: InetAddress) {
+    private fun verifySelectedNetworkLocalAddress(purpose: String, localAddress: InetAddress): Boolean {
         if (!mobileTransportPreferenceEnabled) {
             VpnDiagnostics.tracker.recordSocketLocalAddressVerification(purpose, "not_requested")
-            return
+            return true
         }
         val network = preferredMobileNetwork
         val properties = network?.let { connectivityManager?.getLinkProperties(it) }
@@ -740,6 +740,7 @@ internal class NovaVpnService : VpnService() {
         }
         VpnDiagnostics.tracker.recordSocketLocalAddressVerification(purpose, outcome)
         if (outcome == "mismatch") publishMobileTransportStatus("local_address_mismatch")
+        return outcome == "matched" || outcome == "not_requested"
     }
 
     private fun protectSocket(
