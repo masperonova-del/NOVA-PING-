@@ -70,6 +70,24 @@ class VpnDiagnosticTrackerTest {
     }
 
     @Test
+    fun reportSeparatesSelectedNetworkLocalAddressVerificationOutcomes() {
+        val tracker = VpnDiagnosticTracker()
+        tracker.beginSession()
+        tracker.recordSocketLocalAddressVerification("DNS_UDP", "matched")
+        tracker.recordSocketLocalAddressVerification("DNS_TCP", "matched")
+        tracker.recordSocketLocalAddressVerification("TCP_CONNECT", "mismatch")
+        tracker.recordSocketLocalAddressVerification("UDP_RELAY", "unavailable")
+
+        val report = tracker.report()
+
+        assertTrue(report.contains("DNS_UDP : 1 correspondances / 0 divergences"))
+        assertTrue(report.contains("DNS_TCP : 1 correspondances / 0 divergences"))
+        assertTrue(report.contains("TCP_CONNECT : 0 correspondances / 1 divergences"))
+        assertTrue(report.contains("UDP_RELAY : 0 correspondances / 0 divergences / 1 vérifications impossibles"))
+        assertFalse(report.contains("192.168."))
+    }
+
+    @Test
     fun reportShowsPrivacySafeContextForRejectedProtectionCalls() {
         val tracker = VpnDiagnosticTracker()
         tracker.beginSession()
