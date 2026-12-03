@@ -17,9 +17,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class LocalSocks5UdpRelay(
     private val protectUpstreamDatagramSocket: (DatagramSocket) -> Boolean,
-    private val verifyUpstreamLocalAddress: (InetAddress) -> Unit = {},
     private val bindAddress: InetAddress = InetAddress.getLoopbackAddress(),
-    private val protectedDnsResolver: ProtectedDnsResolver? = null
+    private val protectedDnsResolver: ProtectedDnsResolver? = null,
+    private val verifyUpstreamLocalAddress: (InetAddress) -> Unit = {}
 ) : Closeable {
     private val running = AtomicBoolean(false)
     private val endpointLock = Any()
