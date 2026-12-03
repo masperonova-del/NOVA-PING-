@@ -31,10 +31,10 @@ internal class LocalSocks5Bridge(
     private val protectUpstreamSocket: (Socket) -> Boolean,
     private val bindAddress: InetAddress = InetAddress.getLoopbackAddress(),
     private val protectUpstreamDatagramSocket: (DatagramSocket) -> Boolean = { false },
-    private val verifyUpstreamTcpLocalAddress: (InetAddress) -> Unit = {},
-    private val verifyUpstreamUdpLocalAddress: (InetAddress) -> Unit = {},
     private val connectTimeoutMillis: Int = 10_000,
-    private val protectedDnsResolver: ProtectedDnsResolver? = null
+    private val protectedDnsResolver: ProtectedDnsResolver? = null,
+    private val verifyUpstreamTcpLocalAddress: (InetAddress) -> Unit = {},
+    private val verifyUpstreamUdpLocalAddress: (InetAddress) -> Unit = {}
 ) : Closeable {
     private val running = AtomicBoolean(false)
     val credentials: Socks5BridgeCredentials = generateCredentials()
