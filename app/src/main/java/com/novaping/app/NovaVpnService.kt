@@ -349,12 +349,16 @@ internal class NovaVpnService : VpnService() {
         val resolver = ProtectedDnsResolver(
             resolverAddress = dnsServer,
             protectDatagramSocket = { protectSocket(it, "DNS_UDP", upstreamSocketsRequireProtection) },
-            protectTcpSocket = { protectSocket(it, "DNS_TCP", upstreamSocketsRequireProtection) }
+            protectTcpSocket = { protectSocket(it, "DNS_TCP", upstreamSocketsRequireProtection) },
+            verifyDatagramSocketLocalAddress = { verifySelectedNetworkLocalAddress("DNS_UDP", it) },
+            verifyTcpSocketLocalAddress = { verifySelectedNetworkLocalAddress("DNS_TCP", it) }
         )
         val localBridge = LocalSocks5Bridge(
             protectUpstreamSocket = { protectSocket(it, "TCP_CONNECT", upstreamSocketsRequireProtection) },
             bindAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)),
             protectUpstreamDatagramSocket = { protectSocket(it, "UDP_RELAY", upstreamSocketsRequireProtection) },
+            verifyUpstreamTcpLocalAddress = { verifySelectedNetworkLocalAddress("TCP_CONNECT", it) },
+            verifyUpstreamUdpLocalAddress = { verifySelectedNetworkLocalAddress("UDP_RELAY", it) },
             protectedDnsResolver = resolver
         )
         bridge = localBridge
@@ -714,6 +718,28 @@ internal class NovaVpnService : VpnService() {
             publishMobileTransportStatus("bind_failed")
             false
         }
+    }
+
+    /**
+     * Compares the connected socket's assigned source address with the selected
+     * Android Network LinkProperties. Only the aggregate outcome is retained.
+     * This is stronger than bindSocket acceptance, but is not packet-capture proof.
+     */
+    private fun verifySelectedNetworkLocalAddress(purpose: String, localAddress: InetAddress) {
+        if (!mobileTransportPreferenceEnabled) {
+            VpnDiagnostics.tracker.recordSocketLocalAddressVerification(purpose, "not_requested")
+            return
+        }
+        val network = preferredMobileNetwork
+        val properties = network?.let { connectivityManager?.getLinkProperties(it) }
+        val expectedAddresses = properties?.linkAddresses?.map { it.address }.orEmpty()
+        val outcome = when {
+            network == null || properties == null || localAddress.isAnyLocalAddress -> "unavailable"
+            expectedAddresses.any { it == localAddress } -> "matched"
+            else -> "mismatch"
+        }
+        VpnDiagnostics.tracker.recordSocketLocalAddressVerification(purpose, outcome)
+        if (outcome == "mismatch") publishMobileTransportStatus("local_address_mismatch")
     }
 
     private fun protectSocket(
