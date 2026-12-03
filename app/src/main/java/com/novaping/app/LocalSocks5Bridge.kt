@@ -31,6 +31,8 @@ internal class LocalSocks5Bridge(
     private val protectUpstreamSocket: (Socket) -> Boolean,
     private val bindAddress: InetAddress = InetAddress.getLoopbackAddress(),
     private val protectUpstreamDatagramSocket: (DatagramSocket) -> Boolean = { false },
+    private val verifyUpstreamTcpLocalAddress: (InetAddress) -> Unit = {},
+    private val verifyUpstreamUdpLocalAddress: (InetAddress) -> Unit = {},
     private val connectTimeoutMillis: Int = 10_000,
     private val protectedDnsResolver: ProtectedDnsResolver? = null
 ) : Closeable {
@@ -166,6 +168,7 @@ internal class LocalSocks5Bridge(
                 }
                 val relay = LocalSocks5UdpRelay(
                     protectUpstreamDatagramSocket = protectUpstreamDatagramSocket,
+                    verifyUpstreamLocalAddress = verifyUpstreamUdpLocalAddress,
                     bindAddress = bindAddress,
                     protectedDnsResolver = protectedDnsResolver
                 )
@@ -198,6 +201,7 @@ internal class LocalSocks5Bridge(
             VpnDiagnostics.tracker.recordUpstreamSocketConnectAttempt()
             try {
                 upstream.connect(java.net.InetSocketAddress(host, destinationPort), connectTimeoutMillis)
+                verifyUpstreamTcpLocalAddress(upstream.localAddress)
                 upstream.tcpNoDelay = true
                 VpnDiagnostics.tracker.recordUpstreamSocketConnectSuccess()
                 VpnDiagnostics.tracker.recordTcpSuccess()
