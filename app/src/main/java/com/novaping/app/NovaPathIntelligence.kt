@@ -116,10 +116,17 @@ object NovaPathIntelligence {
         return PhysicalPathComparison(scores, best?.candidate?.networkHandle, explanation)
     }
 
-    internal fun score(
-        candidate: PhysicalPathCandidate,
-        samples: List<RouteProbeOutcome>
-    ): PhysicalPathScore {
+    internal data class PathScoreMetrics(
+        val completedSamples: Int,
+        val attemptedSamples: Int,
+        val medianHttpsTotalMs: Long?,
+        val medianAbsoluteDeviationMs: Long?,
+        val score: Long?,
+        val eligible: Boolean,
+        val explanation: String
+    )
+
+    internal fun scoreSamples(samples: List<RouteProbeOutcome>): PathScoreMetrics {
         val completed = samples.filter { it.completed }
         val timings = completed.map { it.totalMs }.sorted()
         val medianValue = median(timings)
@@ -137,9 +144,18 @@ object NovaPathIntelligence {
             failures == 0 -> "Mesures HTTPS complètes ; stabilité estimée par médiane et dispersion."
             else -> failures.toString() + " échec(s) sur " + attempted + " mesure(s) ; pénalité appliquée."
         }
+        return PathScoreMetrics(completed.size, attempted, medianValue, mad, scoreValue, eligible, explanation)
+    }
+
+    internal fun score(
+        candidate: PhysicalPathCandidate,
+        samples: List<RouteProbeOutcome>
+    ): PhysicalPathScore {
+        val metrics = scoreSamples(samples)
         return PhysicalPathScore(
-            candidate, completed.size, attempted, medianValue, mad,
-            scoreValue, eligible, explanation
+            candidate, metrics.completedSamples, metrics.attemptedSamples,
+            metrics.medianHttpsTotalMs, metrics.medianAbsoluteDeviationMs,
+            metrics.score, metrics.eligible, metrics.explanation
         )
     }
 
