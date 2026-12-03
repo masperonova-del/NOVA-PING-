@@ -37,6 +37,8 @@ data class PhysicalPathComparison(
  *
  * compare() performs blocking I/O and must be called from a worker thread.
  */
+internal data class PathProbeTask(val candidateIndex: Int, val endpoint: String)
+
 object NovaPathIntelligence {
     private const val PATH_PREFERENCES = "nova_path_intelligence"
     private const val KEY_SELECTED_NETWORK_HANDLE = "selected_network_handle"
@@ -91,19 +93,22 @@ object NovaPathIntelligence {
         require(rounds > 0) { "rounds must be positive" }
         require(timeoutMs > 0) { "timeoutMs must be positive" }
 
-        val scores = candidates.map { candidate ->
-            val samples = buildList {
-                repeat(rounds) {
-                    endpoints.forEach { endpoint ->
-                        add(RouteProbe.measure(endpoint, timeoutMs, candidate.network))
-                    }
-                }
-            }
-            score(candidate, samples)
+        // Interleave candidates for each endpoint and round. This reduces the
+        // time-order bias caused by measuring all Wi-Fi rounds before cellular
+        // (or vice versa), while keeping identical probes and sample counts.
+        val samplesByCandidate = List(candidates.size) { mutableListOf<RouteProbeOutcome>() }
+        val schedule = buildProbeSchedule(candidates.size, endpoints, rounds)
+        schedule.forEach { task ->
+            val candidate = candidates[task.candidateIndex]
+            samplesByCandidate[task.candidateIndex] +=
+                RouteProbe.measure(task.endpoint, timeoutMs, candidate.network)
+        }
+        val scores = candidates.mapIndexed { index, candidate ->
+            score(candidate, samplesByCandidate[index])
         }
 
-        val eligible = scores.filter { it.eligible && it.score != null }
-        val best = eligible.minByOrNull { it.score!! }
+        val recommendedHandle = chooseRecommendedNetworkHandle(scores)
+        val best = scores.firstOrNull { it.candidate.networkHandle == recommendedHandle }
         val explanation = when {
             candidates.isEmpty() ->
                 "Aucun réseau Wi-Fi ou mobile validé n'est disponible pour la comparaison."
@@ -113,8 +118,57 @@ object NovaPathIntelligence {
                 "Le réseau " + best.candidate.transport.name +
                     " est le meilleur candidat selon les mesures HTTPS. Cela ne prouve pas une baisse du ping CODM."
         }
-        return PhysicalPathComparison(scores, best?.candidate?.networkHandle, explanation)
+        return PhysicalPathComparison(scores, recommendedHandle, explanation)
     }
+
+    /** Builds a fair, deterministic schedule: each endpoint is probed on every
+     * candidate before moving to the next endpoint and round.
+     */
+    internal fun buildProbeSchedule(
+        candidateCount: Int,
+        endpoints: List<String>,
+        rounds: Int
+    ): List<PathProbeTask> {
+        require(candidateCount >= 0) { "candidateCount cannot be negative" }
+        require(endpoints.isNotEmpty()) { "At least one HTTPS checkpoint is required" }
+        require(rounds > 0) { "rounds must be positive" }
+        return buildList {
+            repeat(rounds) {
+                endpoints.forEach { endpoint ->
+                    repeat(candidateCount) { candidateIndex ->
+                        add(PathProbeTask(candidateIndex, endpoint))
+                    }
+                }
+            }
+        }
+    }
+
+    /** Selects only an eligible candidate with a complete score. */
+    internal fun chooseRecommendedIndex(scores: List<PathScoreMetrics>): Int? =
+        scores.indices
+            .filter { scores[it].eligible && scores[it].score != null }
+            .minByOrNull { scores[it].score!! }
+
+    internal fun chooseRecommendedNetworkHandle(scores: List<PhysicalPathScore>): Long? {
+        val metrics = scores.map {
+            PathScoreMetrics(
+                it.completedSamples, it.attemptedSamples, it.medianHttpsTotalMs,
+                it.medianAbsoluteDeviationMs, it.score, it.eligible, it.explanation
+            )
+        }
+        return chooseRecommendedIndex(metrics)?.let { scores[it].candidate.networkHandle }
+    }
+
+    /** Accept only a verified source address, or an explicitly unrequested check. */
+    internal fun isSocketSourceAddressAccepted(outcome: String): Boolean =
+        outcome == "matched" || outcome == "not_requested"
+
+    /** Fail-closed lifecycle rule: never silently move a locked tunnel to another transport. */
+    internal fun shouldStopAfterSelectedNetworkLoss(
+        isSelectedNetwork: Boolean,
+        selectionLockEnabled: Boolean,
+        tunnelEstablished: Boolean
+    ): Boolean = isSelectedNetwork && selectionLockEnabled && tunnelEstablished
 
     internal data class PathScoreMetrics(
         val completedSamples: Int,

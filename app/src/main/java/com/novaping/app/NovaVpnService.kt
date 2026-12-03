@@ -349,12 +349,16 @@ internal class NovaVpnService : VpnService() {
         val resolver = ProtectedDnsResolver(
             resolverAddress = dnsServer,
             protectDatagramSocket = { protectSocket(it, "DNS_UDP", upstreamSocketsRequireProtection) },
-            protectTcpSocket = { protectSocket(it, "DNS_TCP", upstreamSocketsRequireProtection) }
+            protectTcpSocket = { protectSocket(it, "DNS_TCP", upstreamSocketsRequireProtection) },
+            verifyDatagramSocketLocalAddress = { verifySelectedNetworkLocalAddress("DNS_UDP", it) },
+            verifyTcpSocketLocalAddress = { verifySelectedNetworkLocalAddress("DNS_TCP", it) }
         )
         val localBridge = LocalSocks5Bridge(
             protectUpstreamSocket = { protectSocket(it, "TCP_CONNECT", upstreamSocketsRequireProtection) },
             bindAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)),
             protectUpstreamDatagramSocket = { protectSocket(it, "UDP_RELAY", upstreamSocketsRequireProtection) },
+            verifyUpstreamTcpLocalAddress = { verifySelectedNetworkLocalAddress("TCP_CONNECT", it) },
+            verifyUpstreamUdpLocalAddress = { verifySelectedNetworkLocalAddress("UDP_RELAY", it) },
             protectedDnsResolver = resolver
         )
         bridge = localBridge
@@ -640,9 +644,9 @@ internal class NovaVpnService : VpnService() {
         reason: String
     ) {
         mainHandler.post {
-            if (!PreferredNetworkMonitorPolicy.shouldStop(
+            if (!NovaPathIntelligence.shouldStopAfterSelectedNetworkLoss(
                     isSelectedNetwork = preferredMobileNetwork == selectedNetwork,
-                    mobileLockEnabled = mobileTransportPreferenceEnabled,
+                    selectionLockEnabled = mobileTransportPreferenceEnabled,
                     tunnelEstablished = tunnelEstablished
                 )
             ) return@post
@@ -674,30 +678,69 @@ internal class NovaVpnService : VpnService() {
      * socket address is retained. Android's protect() boolean is authoritative;
      * a false result is never bypassed or retried on the same socket.
      */
-    private fun bindToPreferredMobileNetwork(socket: Socket): Boolean {
-        if (!mobileTransportPreferenceEnabled) return true
-        val network = preferredMobileNetwork ?: return false
+    private fun bindToPreferredMobileNetwork(socket: Socket, purpose: String): Boolean {
+        if (!mobileTransportPreferenceEnabled) {
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "not_requested")
+            return true
+        }
+        val network = preferredMobileNetwork ?: run {
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "missing_selected_network")
+            return false
+        }
         return try {
             network.bindSocket(socket)
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "bound")
             publishMobileTransportStatus("bound")
             true
         } catch (_: Exception) {
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "bind_failed")
             publishMobileTransportStatus("bind_failed")
             false
         }
     }
 
-    private fun bindToPreferredMobileNetwork(socket: DatagramSocket): Boolean {
-        if (!mobileTransportPreferenceEnabled) return true
-        val network = preferredMobileNetwork ?: return false
+    private fun bindToPreferredMobileNetwork(socket: DatagramSocket, purpose: String): Boolean {
+        if (!mobileTransportPreferenceEnabled) {
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "not_requested")
+            return true
+        }
+        val network = preferredMobileNetwork ?: run {
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "missing_selected_network")
+            return false
+        }
         return try {
             network.bindSocket(socket)
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "bound")
             publishMobileTransportStatus("bound")
             true
         } catch (_: Exception) {
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "bind_failed")
             publishMobileTransportStatus("bind_failed")
             false
         }
+    }
+
+    /**
+     * Compares the connected socket's assigned source address with the selected
+     * Android Network LinkProperties. Only the aggregate outcome is retained.
+     * This is stronger than bindSocket acceptance, but is not packet-capture proof.
+     */
+    private fun verifySelectedNetworkLocalAddress(purpose: String, localAddress: InetAddress): Boolean {
+        if (!mobileTransportPreferenceEnabled) {
+            VpnDiagnostics.tracker.recordSocketLocalAddressVerification(purpose, "not_requested")
+            return true
+        }
+        val network = preferredMobileNetwork
+        val properties = network?.let { connectivityManager?.getLinkProperties(it) }
+        val expectedAddresses = properties?.linkAddresses?.map { it.address }.orEmpty()
+        val outcome = when {
+            network == null || properties == null || localAddress.isAnyLocalAddress -> "unavailable"
+            expectedAddresses.any { it == localAddress } -> "matched"
+            else -> "mismatch"
+        }
+        VpnDiagnostics.tracker.recordSocketLocalAddressVerification(purpose, outcome)
+        if (outcome == "mismatch") publishMobileTransportStatus("local_address_mismatch")
+        return NovaPathIntelligence.isSocketSourceAddressAccepted(outcome)
     }
 
     private fun protectSocket(
@@ -709,7 +752,7 @@ internal class NovaVpnService : VpnService() {
         if (!requiresProtection) {
             // Per-app allowlisting keeps NOVA PING's upstream sockets outside the TUN.
             // When requested, explicitly bind those sockets to the selected physical network.
-            val bound = bindToPreferredMobileNetwork(socket)
+            val bound = bindToPreferredMobileNetwork(socket, purpose)
             VpnDiagnostics.tracker.recordSocketProtection(
                 purpose = purpose,
                 outcome = if (bound) "bypassed_per_app_allowlist" else "mobile_network_bind_failed",
@@ -726,7 +769,7 @@ internal class NovaVpnService : VpnService() {
         ) {
             protect(socket)
         }
-        return protected && bindToPreferredMobileNetwork(socket)
+        return protected && bindToPreferredMobileNetwork(socket, purpose)
     }
 
     private fun protectSocket(
@@ -736,7 +779,7 @@ internal class NovaVpnService : VpnService() {
     ): Boolean {
         val invalidPrecondition = socket.isClosed || socket.isConnected
         if (!requiresProtection) {
-            val bound = bindToPreferredMobileNetwork(socket)
+            val bound = bindToPreferredMobileNetwork(socket, purpose)
             VpnDiagnostics.tracker.recordSocketProtection(
                 purpose = purpose,
                 outcome = if (bound) "bypassed_per_app_allowlist" else "mobile_network_bind_failed",
@@ -753,7 +796,7 @@ internal class NovaVpnService : VpnService() {
         ) {
             protect(socket)
         }
-        return protected && bindToPreferredMobileNetwork(socket)
+        return protected && bindToPreferredMobileNetwork(socket, purpose)
     }
 
     private fun evaluateSocketProtection(

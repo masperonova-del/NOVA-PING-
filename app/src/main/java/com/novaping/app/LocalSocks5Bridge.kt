@@ -32,7 +32,9 @@ internal class LocalSocks5Bridge(
     private val bindAddress: InetAddress = InetAddress.getLoopbackAddress(),
     private val protectUpstreamDatagramSocket: (DatagramSocket) -> Boolean = { false },
     private val connectTimeoutMillis: Int = 10_000,
-    private val protectedDnsResolver: ProtectedDnsResolver? = null
+    private val protectedDnsResolver: ProtectedDnsResolver? = null,
+    private val verifyUpstreamTcpLocalAddress: (InetAddress) -> Boolean = { true },
+    private val verifyUpstreamUdpLocalAddress: (InetAddress) -> Boolean = { true }
 ) : Closeable {
     private val running = AtomicBoolean(false)
     val credentials: Socks5BridgeCredentials = generateCredentials()
@@ -166,6 +168,7 @@ internal class LocalSocks5Bridge(
                 }
                 val relay = LocalSocks5UdpRelay(
                     protectUpstreamDatagramSocket = protectUpstreamDatagramSocket,
+                    verifyUpstreamLocalAddress = verifyUpstreamUdpLocalAddress,
                     bindAddress = bindAddress,
                     protectedDnsResolver = protectedDnsResolver
                 )
@@ -198,6 +201,9 @@ internal class LocalSocks5Bridge(
             VpnDiagnostics.tracker.recordUpstreamSocketConnectAttempt()
             try {
                 upstream.connect(java.net.InetSocketAddress(host, destinationPort), connectTimeoutMillis)
+                if (!verifyUpstreamTcpLocalAddress(upstream.localAddress)) {
+                    throw java.io.IOException("TCP source address does not match selected network")
+                }
                 upstream.tcpNoDelay = true
                 VpnDiagnostics.tracker.recordUpstreamSocketConnectSuccess()
                 VpnDiagnostics.tracker.recordTcpSuccess()

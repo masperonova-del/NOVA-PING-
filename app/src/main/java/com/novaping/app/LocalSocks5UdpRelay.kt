@@ -18,7 +18,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class LocalSocks5UdpRelay(
     private val protectUpstreamDatagramSocket: (DatagramSocket) -> Boolean,
     private val bindAddress: InetAddress = InetAddress.getLoopbackAddress(),
-    private val protectedDnsResolver: ProtectedDnsResolver? = null
+    private val protectedDnsResolver: ProtectedDnsResolver? = null,
+    private val verifyUpstreamLocalAddress: (InetAddress) -> Boolean = { true }
 ) : Closeable {
     private val running = AtomicBoolean(false)
     private val endpointLock = Any()
@@ -131,6 +132,24 @@ internal class LocalSocks5UdpRelay(
                     if (socket == null) {
                         VpnDiagnostics.tracker.recordUdpSendFailure()
                     } else {
+                        // Probe the selected route on a separate protected socket. Connecting
+                        // the shared relay socket would filter its receive path and race the
+                        // upstream receiver thread, breaking replies and multi-destination use.
+                        val probe = DatagramSocket(null)
+                        val sourceMatches = try {
+                            check(protectUpstreamDatagramSocket(probe)) {
+                                "Impossible de protéger le socket UDP de vérification"
+                            }
+                            probe.bind(InetSocketAddress(0))
+                            probe.connect(remote)
+                            verifyUpstreamLocalAddress(probe.localAddress)
+                        } finally {
+                            probe.close()
+                        }
+                        if (!sourceMatches) {
+                            VpnDiagnostics.tracker.recordUdpDrop()
+                            continue
+                        }
                         socket.send(DatagramPacket(datagram.payload, datagram.payload.size, remote))
                         VpnDiagnostics.tracker.recordUdpOutbound()
                     }

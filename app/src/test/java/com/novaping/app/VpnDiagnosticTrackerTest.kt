@@ -52,6 +52,42 @@ class VpnDiagnosticTrackerTest {
     }
 
     @Test
+    fun reportSeparatesSelectedNetworkBindingBySocketPurpose() {
+        val tracker = VpnDiagnosticTracker()
+        tracker.beginSession()
+        tracker.recordSocketNetworkBinding("DNS_UDP", "bound")
+        tracker.recordSocketNetworkBinding("DNS_TCP", "bound")
+        tracker.recordSocketNetworkBinding("TCP_CONNECT", "bind_failed")
+        tracker.recordSocketNetworkBinding("UDP_RELAY", "missing_selected_network")
+        tracker.recordSocketNetworkBinding("UDP_RELAY", "not_requested")
+
+        val report = tracker.report()
+
+        assertTrue(report.contains("DNS_UDP : 1 liés / 0 échecs"))
+        assertTrue(report.contains("DNS_TCP : 1 liés / 0 échecs"))
+        assertTrue(report.contains("TCP_CONNECT : 0 liés / 1 échecs"))
+        assertTrue(report.contains("UDP_RELAY : 0 liés / 0 échecs / 1 réseau sélectionné absent / 1 non demandés"))
+    }
+
+    @Test
+    fun reportSeparatesSelectedNetworkLocalAddressVerificationOutcomes() {
+        val tracker = VpnDiagnosticTracker()
+        tracker.beginSession()
+        tracker.recordSocketLocalAddressVerification("DNS_UDP", "matched")
+        tracker.recordSocketLocalAddressVerification("DNS_TCP", "matched")
+        tracker.recordSocketLocalAddressVerification("TCP_CONNECT", "mismatch")
+        tracker.recordSocketLocalAddressVerification("UDP_RELAY", "unavailable")
+
+        val report = tracker.report()
+
+        assertTrue(report.contains("DNS_UDP : 1 correspondances / 0 divergences"))
+        assertTrue(report.contains("DNS_TCP : 1 correspondances / 0 divergences"))
+        assertTrue(report.contains("TCP_CONNECT : 0 correspondances / 1 divergences"))
+        assertTrue(report.contains("UDP_RELAY : 0 correspondances / 0 divergences / 1 vérifications impossibles"))
+        assertFalse(report.contains("192.168."))
+    }
+
+    @Test
     fun reportShowsPrivacySafeContextForRejectedProtectionCalls() {
         val tracker = VpnDiagnosticTracker()
         tracker.beginSession()
