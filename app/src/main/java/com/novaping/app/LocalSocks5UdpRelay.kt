@@ -132,19 +132,26 @@ internal class LocalSocks5UdpRelay(
                     if (socket == null) {
                         VpnDiagnostics.tracker.recordUdpSendFailure()
                     } else {
-                        socket.connect(remote)
-                        val sourceMatches = verifyUpstreamLocalAddress(socket.localAddress)
+                        // Probe the selected route on a separate protected socket. Connecting
+                        // the shared relay socket would filter its receive path and race the
+                        // upstream receiver thread, breaking replies and multi-destination use.
+                        val probe = DatagramSocket(null)
+                        val sourceMatches = try {
+                            check(protectUpstreamDatagramSocket(probe)) {
+                                "Impossible de protéger le socket UDP de vérification"
+                            }
+                            probe.bind(InetSocketAddress(0))
+                            probe.connect(remote)
+                            verifyUpstreamLocalAddress(probe.localAddress)
+                        } finally {
+                            probe.close()
+                        }
                         if (!sourceMatches) {
-                            socket.disconnect()
                             VpnDiagnostics.tracker.recordUdpDrop()
                             continue
                         }
-                        try {
-                            socket.send(DatagramPacket(datagram.payload, datagram.payload.size))
-                            VpnDiagnostics.tracker.recordUdpOutbound()
-                        } finally {
-                            socket.disconnect()
-                        }
+                        socket.send(DatagramPacket(datagram.payload, datagram.payload.size, remote))
+                        VpnDiagnostics.tracker.recordUdpOutbound()
                     }
                 } catch (_: Exception) {
                     VpnDiagnostics.tracker.recordUdpSendFailure()
