@@ -52,6 +52,24 @@ class VpnDiagnosticTrackerTest {
     }
 
     @Test
+    fun reportSeparatesSelectedNetworkBindingBySocketPurpose() {
+        val tracker = VpnDiagnosticTracker()
+        tracker.beginSession()
+        tracker.recordSocketNetworkBinding("DNS_UDP", "bound")
+        tracker.recordSocketNetworkBinding("DNS_TCP", "bound")
+        tracker.recordSocketNetworkBinding("TCP_CONNECT", "bind_failed")
+        tracker.recordSocketNetworkBinding("UDP_RELAY", "missing_selected_network")
+        tracker.recordSocketNetworkBinding("UDP_RELAY", "not_requested")
+
+        val report = tracker.report()
+
+        assertTrue(report.contains("DNS_UDP : 1 liés / 0 échecs"))
+        assertTrue(report.contains("DNS_TCP : 1 liés / 0 échecs"))
+        assertTrue(report.contains("TCP_CONNECT : 0 liés / 1 échecs"))
+        assertTrue(report.contains("UDP_RELAY : 0 liés / 0 échecs / 1 réseau sélectionné absent / 1 non demandés"))
+    }
+
+    @Test
     fun reportShowsPrivacySafeContextForRejectedProtectionCalls() {
         val tracker = VpnDiagnosticTracker()
         tracker.beginSession()
