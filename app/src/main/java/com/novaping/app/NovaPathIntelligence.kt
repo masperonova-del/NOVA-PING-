@@ -1,0 +1,132 @@
+package com.novaping.app
+
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+
+/** Compares available physical Android networks using identical HTTPS control probes. */
+enum class PathTransport { WIFI, CELLULAR }
+
+data class PhysicalPathCandidate(
+    val network: Network,
+    val transport: PathTransport,
+    val networkHandle: Long
+)
+
+data class PhysicalPathScore(
+    val candidate: PhysicalPathCandidate,
+    val completedSamples: Int,
+    val attemptedSamples: Int,
+    val medianHttpsTotalMs: Long?,
+    val medianAbsoluteDeviationMs: Long?,
+    val score: Long?,
+    val eligible: Boolean,
+    val explanation: String
+)
+
+data class PhysicalPathComparison(
+    val scores: List<PhysicalPathScore>,
+    val recommendedNetworkHandle: Long?,
+    val explanation: String
+)
+
+/**
+ * First-stage NOVA PATH INTELLIGENCE engine.
+ * Diagnostic recommendation only: this class does not change Android routing
+ * and its HTTPS timings are not CODM server RTT.
+ *
+ * compare() performs blocking I/O and must be called from a worker thread.
+ */
+object NovaPathIntelligence {
+    private const val DEFAULT_ROUNDS = 3
+    private const val MIN_COMPLETED_SAMPLES = 3
+    private const val FAILURE_PENALTY_MS = 1_500L
+
+    fun discoverCandidates(connectivityManager: ConnectivityManager): List<PhysicalPathCandidate> {
+        return connectivityManager.allNetworks.mapNotNull { network ->
+            val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            ) return@mapNotNull null
+
+            val transport = when {
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> PathTransport.WIFI
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> PathTransport.CELLULAR
+                else -> null
+            } ?: return@mapNotNull null
+
+            PhysicalPathCandidate(network, transport, network.networkHandle)
+        }.distinctBy { it.networkHandle }
+    }
+
+    /** Uses the same endpoint list and number of rounds for every candidate network. */
+    fun compare(
+        candidates: List<PhysicalPathCandidate>,
+        endpoints: List<String>,
+        rounds: Int = DEFAULT_ROUNDS,
+        timeoutMs: Int = 1_800
+    ): PhysicalPathComparison {
+        require(endpoints.isNotEmpty()) { "At least one HTTPS checkpoint is required" }
+        require(rounds > 0) { "rounds must be positive" }
+        require(timeoutMs > 0) { "timeoutMs must be positive" }
+
+        val scores = candidates.map { candidate ->
+            val samples = buildList {
+                repeat(rounds) {
+                    endpoints.forEach { endpoint ->
+                        add(RouteProbe.measure(endpoint, timeoutMs, candidate.network))
+                    }
+                }
+            }
+            score(candidate, samples)
+        }
+
+        val eligible = scores.filter { it.eligible && it.score != null }
+        val best = eligible.minByOrNull { it.score!! }
+        val explanation = when {
+            candidates.isEmpty() ->
+                "Aucun réseau Wi-Fi ou mobile validé n'est disponible pour la comparaison."
+            best == null ->
+                "Mesures HTTPS insuffisantes. Aucune sélection n'est recommandée."
+            else ->
+                "Le réseau " + best.candidate.transport.name +
+                    " est le meilleur candidat selon les mesures HTTPS. Cela ne prouve pas une baisse du ping CODM."
+        }
+        return PhysicalPathComparison(scores, best?.candidate?.networkHandle, explanation)
+    }
+
+    internal fun score(
+        candidate: PhysicalPathCandidate,
+        samples: List<RouteProbeOutcome>
+    ): PhysicalPathScore {
+        val completed = samples.filter { it.completed }
+        val timings = completed.map { it.totalMs }.sorted()
+        val medianValue = median(timings)
+        val deviations = medianValue?.let { center -> timings.map { kotlin.math.abs(it - center) }.sorted() }
+        val mad = deviations?.let(::median)
+        val attempted = samples.size
+        val failures = attempted - completed.size
+        val eligible = completed.size >= MIN_COMPLETED_SAMPLES && medianValue != null
+        val failurePenalty = if (attempted == 0) FAILURE_PENALTY_MS else
+            (failures.toLong() * FAILURE_PENALTY_MS) / attempted
+        val scoreValue = if (eligible) medianValue!! + (mad ?: 0L) * 2L + failurePenalty else null
+        val explanation = when {
+            attempted == 0 -> "Aucune mesure réalisée."
+            !eligible -> "Mesures insuffisantes : au moins " + MIN_COMPLETED_SAMPLES + " réponses HTTPS complètes sont requises."
+            failures == 0 -> "Mesures HTTPS complètes ; stabilité estimée par médiane et dispersion."
+            else -> failures.toString() + " échec(s) sur " + attempted + " mesure(s) ; pénalité appliquée."
+        }
+        return PhysicalPathScore(
+            candidate, completed.size, attempted, medianValue, mad,
+            scoreValue, eligible, explanation
+        )
+    }
+
+    private fun median(sortedValues: List<Long>): Long? {
+        if (sortedValues.isEmpty()) return null
+        val middle = sortedValues.size / 2
+        return if (sortedValues.size % 2 == 1) sortedValues[middle]
+        else (sortedValues[middle - 1] + sortedValues[middle]) / 2L
+    }
+}
