@@ -621,10 +621,9 @@ internal class NovaVpnService : VpnService() {
 
         val capabilities = connectivity.getNetworkCapabilities(selectedNetwork)
         val stillAvailable = capabilities != null &&
+            capabilities.hasTransport(selectedTransport) &&
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
-            (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         if (!stillAvailable) {
             publishMobileTransportStatus("selected_network_lost")
             throw IllegalStateException(
