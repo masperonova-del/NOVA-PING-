@@ -34,6 +34,7 @@ internal class VpnDiagnosticTracker {
     private val tcpFailureCategories = linkedMapOf<String, Int>()
     private val socketProtectionResults = linkedMapOf<String, MutableMap<String, Int>>()
     private val socketNetworkBindingResults = linkedMapOf<String, MutableMap<String, Int>>()
+    private val socketLocalAddressVerificationResults = linkedMapOf<String, MutableMap<String, Int>>()
     private val socketProtectionInvalidPreconditions = linkedMapOf<String, Int>()
     private val socketProtectionContexts = linkedMapOf<String, Int>()
     private val socketProtectionRejectedWithAuthorizationPresent = linkedMapOf<String, Int>()
@@ -91,6 +92,7 @@ internal class VpnDiagnosticTracker {
         tcpFailureCategories.clear()
         socketProtectionResults.clear()
         socketNetworkBindingResults.clear()
+        socketLocalAddressVerificationResults.clear()
         socketProtectionInvalidPreconditions.clear()
         socketProtectionContexts.clear()
         socketProtectionRejectedWithAuthorizationPresent.clear()
@@ -248,6 +250,17 @@ internal class VpnDiagnosticTracker {
     }
 
     @Synchronized
+    fun recordSocketLocalAddressVerification(purpose: String, outcome: String) {
+        val safePurpose = safeCategory(purpose)
+        val safeOutcome = when (outcome) {
+            "matched", "mismatch", "unavailable", "not_requested" -> outcome
+            else -> "other"
+        }
+        val results = socketLocalAddressVerificationResults.getOrPut(safePurpose) { linkedMapOf() }
+        results[safeOutcome] = (results[safeOutcome] ?: 0) + 1
+    }
+
+    @Synchronized
     fun recordSocketProtectionContext(
         purpose: String,
         outcome: String,
@@ -391,6 +404,19 @@ internal class VpnDiagnosticTracker {
                         "${results["bind_failed"] ?: 0} échecs / " +
                         "${results["missing_selected_network"] ?: 0} réseau sélectionné absent / " +
                         "${results["not_requested"] ?: 0} non demandés"
+                )
+            }
+        }
+        appendLine("Vérification source locale vs LinkProperties :")
+        if (socketLocalAddressVerificationResults.isEmpty()) {
+            appendLine("Aucune vérification effectuée")
+        } else {
+            socketLocalAddressVerificationResults.forEach { (purpose, results) ->
+                appendLine(
+                    "$purpose : ${results["matched"] ?: 0} correspondances / " +
+                        "${results["mismatch"] ?: 0} divergences / " +
+                        "${results["unavailable"] ?: 0} vérifications impossibles / " +
+                        "${results["not_requested"] ?: 0} non demandées"
                 )
             }
         }
