@@ -19,12 +19,12 @@ internal class ProtectedDnsResolver(
     private val resolverAddress: InetAddress,
     private val protectDatagramSocket: (DatagramSocket) -> Boolean,
     private val protectTcpSocket: (Socket) -> Boolean,
-    private val verifyDatagramSocketLocalAddress: (InetAddress) -> Unit = {},
-    private val verifyTcpSocketLocalAddress: (InetAddress) -> Unit = {},
     private val resolverPort: Int = 53,
     private val timeoutMillis: Int = 2_500,
     private val cache: DnsAnswerCache = DnsAnswerCache(),
-    private val transactionIds: () -> Int = { secureRandom.nextInt(65_536) }
+    private val transactionIds: () -> Int = { secureRandom.nextInt(65_536) },
+    private val verifyDatagramSocketLocalAddress: (InetAddress) -> Unit = {},
+    private val verifyTcpSocketLocalAddress: (InetAddress) -> Unit = {}
 ) {
     init {
         require(resolverPort in 1..65_535)
