@@ -740,7 +740,7 @@ internal class NovaVpnService : VpnService() {
         }
         VpnDiagnostics.tracker.recordSocketLocalAddressVerification(purpose, outcome)
         if (outcome == "mismatch") publishMobileTransportStatus("local_address_mismatch")
-        return outcome == "matched" || outcome == "not_requested"
+        return NovaPathIntelligence.isSocketSourceAddressAccepted(outcome)
     }
 
     private fun protectSocket(
