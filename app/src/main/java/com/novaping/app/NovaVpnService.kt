@@ -335,6 +335,9 @@ internal class NovaVpnService : VpnService() {
         }
 
         preferredMobileNetwork = selectedNetwork
+        // The selected Android Network is valid only for its current lifecycle.
+        // Consume the persisted handle once so a later service restart cannot reuse stale identity.
+        if (pathSelectionRequested) NovaPathIntelligence.clearSelectedNetwork(this)
 
         val underlying = selectedNetwork ?: connectivity.activeNetwork
             ?: throw IllegalStateException("Aucun réseau Internet actif")
