@@ -674,27 +674,43 @@ internal class NovaVpnService : VpnService() {
      * socket address is retained. Android's protect() boolean is authoritative;
      * a false result is never bypassed or retried on the same socket.
      */
-    private fun bindToPreferredMobileNetwork(socket: Socket): Boolean {
-        if (!mobileTransportPreferenceEnabled) return true
-        val network = preferredMobileNetwork ?: return false
+    private fun bindToPreferredMobileNetwork(socket: Socket, purpose: String): Boolean {
+        if (!mobileTransportPreferenceEnabled) {
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "not_requested")
+            return true
+        }
+        val network = preferredMobileNetwork ?: run {
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "missing_selected_network")
+            return false
+        }
         return try {
             network.bindSocket(socket)
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "bound")
             publishMobileTransportStatus("bound")
             true
         } catch (_: Exception) {
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "bind_failed")
             publishMobileTransportStatus("bind_failed")
             false
         }
     }
 
-    private fun bindToPreferredMobileNetwork(socket: DatagramSocket): Boolean {
-        if (!mobileTransportPreferenceEnabled) return true
-        val network = preferredMobileNetwork ?: return false
+    private fun bindToPreferredMobileNetwork(socket: DatagramSocket, purpose: String): Boolean {
+        if (!mobileTransportPreferenceEnabled) {
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "not_requested")
+            return true
+        }
+        val network = preferredMobileNetwork ?: run {
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "missing_selected_network")
+            return false
+        }
         return try {
             network.bindSocket(socket)
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "bound")
             publishMobileTransportStatus("bound")
             true
         } catch (_: Exception) {
+            VpnDiagnostics.tracker.recordSocketNetworkBinding(purpose, "bind_failed")
             publishMobileTransportStatus("bind_failed")
             false
         }
@@ -709,7 +725,7 @@ internal class NovaVpnService : VpnService() {
         if (!requiresProtection) {
             // Per-app allowlisting keeps NOVA PING's upstream sockets outside the TUN.
             // When requested, explicitly bind those sockets to the selected physical network.
-            val bound = bindToPreferredMobileNetwork(socket)
+            val bound = bindToPreferredMobileNetwork(socket, purpose)
             VpnDiagnostics.tracker.recordSocketProtection(
                 purpose = purpose,
                 outcome = if (bound) "bypassed_per_app_allowlist" else "mobile_network_bind_failed",
@@ -726,7 +742,7 @@ internal class NovaVpnService : VpnService() {
         ) {
             protect(socket)
         }
-        return protected && bindToPreferredMobileNetwork(socket)
+        return protected && bindToPreferredMobileNetwork(socket, purpose)
     }
 
     private fun protectSocket(
@@ -736,7 +752,7 @@ internal class NovaVpnService : VpnService() {
     ): Boolean {
         val invalidPrecondition = socket.isClosed || socket.isConnected
         if (!requiresProtection) {
-            val bound = bindToPreferredMobileNetwork(socket)
+            val bound = bindToPreferredMobileNetwork(socket, purpose)
             VpnDiagnostics.tracker.recordSocketProtection(
                 purpose = purpose,
                 outcome = if (bound) "bypassed_per_app_allowlist" else "mobile_network_bind_failed",
@@ -753,7 +769,7 @@ internal class NovaVpnService : VpnService() {
         ) {
             protect(socket)
         }
-        return protected && bindToPreferredMobileNetwork(socket)
+        return protected && bindToPreferredMobileNetwork(socket, purpose)
     }
 
     private fun evaluateSocketProtection(
