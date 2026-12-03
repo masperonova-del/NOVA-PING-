@@ -112,6 +112,8 @@ class MainActivity : Activity() {
     private lateinit var comparisonDirectButton: Button
     private lateinit var comparisonCandidateButton: Button
     private lateinit var comparisonCandidateLabelInput: EditText
+    private lateinit var pathIntelligenceStatus: TextView
+    private lateinit var pathIntelligenceButton: Button
     private lateinit var stabilityStatus: TextView
     private lateinit var stabilityToggleButton: Button
     private lateinit var stabilityResults: LinearLayout
@@ -679,6 +681,42 @@ class MainActivity : Activity() {
         })
         refreshRouteComparisonStatus()
         root.addView(routeCard)
+
+        root.addView(sectionTitle("NOVA PATH INTELLIGENCE"))
+        val pathCard = card()
+        pathCard.addView(label(
+            "Comparer le Wi-Fi et les données mobiles",
+            16f, Color.WHITE, true, Gravity.START
+        ))
+        pathCard.addView(label(
+            "Mesure les deux réseaux séparément avec les mêmes points HTTPS. Le meilleur candidat est mémorisé pour le prochain démarrage du tunnel de jeu. Ces mesures ne sont pas le ping CODM.",
+            12f, mutedColor, false, Gravity.START
+        ).apply { setPadding(0, dp(6), 0, dp(10)) })
+        pathIntelligenceStatus = label(
+            "Aucun réseau sélectionné par NOVA PATH.",
+            13f, accentColor, true, Gravity.START
+        ).apply { setPadding(0, dp(4), 0, dp(10)) }
+        pathCard.addView(pathIntelligenceStatus)
+        pathIntelligenceButton = Button(this).apply {
+            text = "COMPARER WI-FI / MOBILE"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener { runNovaPathComparison() }
+        }
+        pathCard.addView(pathIntelligenceButton)
+        pathCard.addView(Button(this).apply {
+            text = "EFFACER LE RÉSEAU SÉLECTIONNÉ"
+            isAllCaps = false
+            setTextColor(mutedColor)
+            background = actionButtonBackground()
+            setOnClickListener {
+                NovaPathIntelligence.clearSelectedNetwork(this@MainActivity)
+                pathIntelligenceStatus.text = "Choix effacé. Le tunnel utilisera le réseau Android par défaut."
+                pathIntelligenceStatus.setTextColor(accentColor)
+            }
+        })
+        root.addView(pathCard)
 
         root.addView(sectionTitle("TUNNEL VPN — APPLICATION DE JEU"))
         val vpnConsentCard = card()
@@ -1351,6 +1389,67 @@ class MainActivity : Activity() {
             downstreamKbps = caps?.linkDownstreamBandwidthKbps,
             upstreamKbps = caps?.linkUpstreamBandwidthKbps
         )
+    }
+
+    private fun runNovaPathComparison() {
+        if (vpnTunnelStartRequested) {
+            pathIntelligenceStatus.text = "Arrête le tunnel avant de comparer les réseaux."
+            pathIntelligenceStatus.setTextColor(Color.rgb(255, 185, 90))
+            return
+        }
+        pathIntelligenceButton.isEnabled = false
+        pathIntelligenceStatus.text = "Détection et comparaison des réseaux Wi-Fi / mobile…"
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        executor.execute {
+            try {
+                val candidates = NovaPathIntelligence.discoverCandidates(manager)
+                val comparison = NovaPathIntelligence.compare(
+                    candidates = candidates,
+                    endpoints = targets.map { it.endpoint },
+                    rounds = 3,
+                    timeoutMs = 1_800
+                )
+                comparison.recommendedNetworkHandle?.let {
+                    NovaPathIntelligence.saveSelectedNetwork(this, it)
+                } ?: NovaPathIntelligence.clearSelectedNetwork(this)
+
+                val details = comparison.scores.map { score ->
+                    val name = when (score.candidate.transport) {
+                        PathTransport.WIFI -> "Wi-Fi"
+                        PathTransport.CELLULAR -> "Données mobiles"
+                    }
+                    val median = score.medianHttpsTotalMs?.let { "$it ms" } ?: "indisponible"
+                    val dispersion = score.medianAbsoluteDeviationMs?.let { "$it ms" } ?: "—"
+                    val result = if (score.eligible) "Score ${score.score} ms" else "Non admissible"
+                    "$name — médiane HTTPS : $median ; dispersion : $dispersion ; $result"
+                }
+                val summary = buildList {
+                    add(comparison.explanation)
+                    addAll(details)
+                    if (comparison.recommendedNetworkHandle != null) {
+                        add("Choix mémorisé pour le prochain démarrage du tunnel. Vérifie que les deux réseaux restent disponibles.")
+                    } else {
+                        add("Aucun réseau n'a été sélectionné.")
+                    }
+                    add("Important : les mesures HTTPS ne représentent pas le ping du serveur CODM.")
+                }.joinToString("\n")
+                runOnUiThread {
+                    pathIntelligenceStatus.text = summary
+                    pathIntelligenceStatus.setTextColor(
+                        if (comparison.recommendedNetworkHandle != null) Color.rgb(100, 210, 150)
+                        else Color.rgb(255, 185, 90)
+                    )
+                    pathIntelligenceButton.isEnabled = true
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    pathIntelligenceStatus.text =
+                        "Comparaison impossible : ${error.message ?: "erreur inconnue"}"
+                    pathIntelligenceStatus.setTextColor(Color.rgb(255, 150, 130))
+                    pathIntelligenceButton.isEnabled = true
+                }
+            }
+        }
     }
 
     private fun runRouteAnalysis(
