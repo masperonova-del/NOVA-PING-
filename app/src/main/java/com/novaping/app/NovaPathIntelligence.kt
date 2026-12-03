@@ -38,6 +38,26 @@ data class PhysicalPathComparison(
  * compare() performs blocking I/O and must be called from a worker thread.
  */
 object NovaPathIntelligence {
+    private const val PATH_PREFERENCES = "nova_path_intelligence"
+    private const val KEY_SELECTED_NETWORK_HANDLE = "selected_network_handle"
+
+    fun saveSelectedNetwork(context: android.content.Context, networkHandle: Long) {
+        require(networkHandle > 0L) { "Identifiant de réseau invalide" }
+        context.getSharedPreferences(PATH_PREFERENCES, android.content.Context.MODE_PRIVATE)
+            .edit().putLong(KEY_SELECTED_NETWORK_HANDLE, networkHandle).apply()
+    }
+
+    fun readSelectedNetworkHandle(context: android.content.Context): Long? {
+        val value = context.getSharedPreferences(PATH_PREFERENCES, android.content.Context.MODE_PRIVATE)
+            .getLong(KEY_SELECTED_NETWORK_HANDLE, 0L)
+        return value.takeIf { it > 0L }
+    }
+
+    fun clearSelectedNetwork(context: android.content.Context) {
+        context.getSharedPreferences(PATH_PREFERENCES, android.content.Context.MODE_PRIVATE)
+            .edit().remove(KEY_SELECTED_NETWORK_HANDLE).apply()
+    }
+
     private const val DEFAULT_ROUNDS = 3
     private const val MIN_COMPLETED_SAMPLES = 3
     private const val FAILURE_PENALTY_MS = 1_500L
