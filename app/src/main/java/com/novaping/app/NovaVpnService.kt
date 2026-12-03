@@ -281,19 +281,46 @@ internal class NovaVpnService : VpnService() {
             VpnRoutingPolicy.requiresSocketProtection(packageName, allowedVpnPackages)
 
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        mobileTransportPreferenceEnabled = getSharedPreferences(
+        val mobileLockRequested = getSharedPreferences(
             "nova_mobile_data_lock", Context.MODE_PRIVATE
         ).getBoolean("enabled", false)
+        val selectedPathHandle = NovaPathIntelligence.readSelectedNetworkHandle(this)
+        val pathSelectionRequested = selectedPathHandle != null
+        mobileTransportPreferenceEnabled = mobileLockRequested || pathSelectionRequested
         publishMobileTransportStatus(if (mobileTransportPreferenceEnabled) "selecting" else "disabled")
 
-        val mobileNetwork = if (mobileTransportPreferenceEnabled) {
-            connectivity.allNetworks
+        val selectedNetwork = when {
+            selectedPathHandle != null -> {
+                val network = connectivity.allNetworks.firstOrNull {
+                    it.networkHandle == selectedPathHandle
+                } ?: run {
+                    publishMobileTransportStatus("selected_network_unavailable")
+                    throw IllegalStateException(
+                        "Le réseau choisi par NOVA PATH n'est plus disponible. Relance la comparaison avant de démarrer le tunnel."
+                    )
+                }
+                val caps = connectivity.getNetworkCapabilities(network)
+                val supported = caps != null &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                    (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                if (!supported) {
+                    publishMobileTransportStatus("selected_network_unvalidated")
+                    throw IllegalStateException(
+                        "Le réseau choisi n'est plus validé par Android. Aucun basculement automatique ne sera effectué."
+                    )
+                }
+                network
+            }
+            mobileLockRequested -> connectivity.allNetworks
                 .mapNotNull { network ->
                     val capabilities = connectivity.getNetworkCapabilities(network)
-                    if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true &&
-                        capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true &&
+                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                     ) {
-                        network to capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                        network to capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                     } else null
                 }
                 .sortedByDescending { it.second }
@@ -304,11 +331,12 @@ internal class NovaVpnService : VpnService() {
                         "Mobile Data Lock est activé, mais aucun réseau mobile Internet n'est disponible. Le Wi-Fi ne sera pas utilisé en remplacement."
                     )
                 }
-        } else null
+            else -> null
+        }
 
-        preferredMobileNetwork = mobileNetwork
+        preferredMobileNetwork = selectedNetwork
 
-        val underlying = mobileNetwork ?: connectivity.activeNetwork
+        val underlying = selectedNetwork ?: connectivity.activeNetwork
             ?: throw IllegalStateException("Aucun réseau Internet actif")
         val linkProperties: LinkProperties = connectivity.getLinkProperties(underlying)
             ?: throw IllegalStateException("Configuration du réseau indisponible")
@@ -341,9 +369,9 @@ internal class NovaVpnService : VpnService() {
 
         // Configure the VPN's underlying network before establish().
         // VpnService.setUnderlyingNetworks() is only valid after the VPN is established.
-        if (mobileNetwork != null) {
+        if (selectedNetwork != null) {
             try {
-                builder.setUnderlyingNetworks(arrayOf(mobileNetwork))
+                builder.setUnderlyingNetworks(arrayOf(selectedNetwork))
                 publishMobileTransportStatus("selected")
             } catch (error: Exception) {
                 publishMobileTransportStatus("selection_failed")
@@ -372,8 +400,8 @@ internal class NovaVpnService : VpnService() {
 
         stopping.set(false)
         tunnelEstablished = true
-        if (mobileTransportPreferenceEnabled && mobileNetwork != null) {
-            registerPreferredMobileNetworkMonitor(connectivity, mobileNetwork)
+        if (mobileTransportPreferenceEnabled && selectedNetwork != null) {
+            registerPreferredMobileNetworkMonitor(connectivity, selectedNetwork)
         }
         publishState("starting", null)
         val thread = Thread({
@@ -547,14 +575,23 @@ internal class NovaVpnService : VpnService() {
         selectedNetwork: Network
     ) {
         connectivityManager = connectivity
+        val selectedCapabilities = connectivity.getNetworkCapabilities(selectedNetwork)
+            ?: throw IllegalStateException("Le réseau sélectionné n'expose plus ses capacités.")
+        val selectedTransport = when {
+            selectedCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ->
+                NetworkCapabilities.TRANSPORT_WIFI
+            selectedCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ->
+                NetworkCapabilities.TRANSPORT_CELLULAR
+            else -> throw IllegalStateException("Le transport sélectionné n'est ni Wi-Fi ni mobile.")
+        }
         val request = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+            .addTransportType(selectedTransport)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onLost(network: Network) {
                 if (network != selectedNetwork) return
-                failClosedForPreferredNetworkChange(selectedNetwork, "mobile_lost")
+                failClosedForPreferredNetworkChange(selectedNetwork, "selected_network_lost")
             }
 
             override fun onCapabilitiesChanged(
@@ -563,10 +600,11 @@ internal class NovaVpnService : VpnService() {
             ) {
                 if (network != selectedNetwork) return
                 val networkStillUsable =
-                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
-                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    capabilities.hasTransport(selectedTransport) &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 if (!networkStillUsable) {
-                    failClosedForPreferredNetworkChange(selectedNetwork, "mobile_capability_lost")
+                    failClosedForPreferredNetworkChange(selectedNetwork, "selected_network_unusable")
                 }
             }
         }
@@ -582,12 +620,15 @@ internal class NovaVpnService : VpnService() {
         }
 
         val capabilities = connectivity.getNetworkCapabilities(selectedNetwork)
-        val stillAvailable = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true &&
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val stillAvailable = capabilities != null &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
         if (!stillAvailable) {
-            publishMobileTransportStatus("mobile_lost")
+            publishMobileTransportStatus("selected_network_lost")
             throw IllegalStateException(
-                "Le réseau mobile a disparu pendant le démarrage du tunnel."
+                "Le réseau choisi a disparu pendant le démarrage du tunnel."
             )
         }
     }
@@ -604,10 +645,10 @@ internal class NovaVpnService : VpnService() {
                 )
             ) return@post
 
-            val message = if (reason == "mobile_lost") {
-                "Le réseau mobile utilisé par le tunnel a disparu. NOVA PING arrête le tunnel pour éviter un basculement silencieux vers le Wi-Fi."
+            val message = if (reason == "selected_network_lost") {
+                "Le réseau choisi par NOVA PATH a disparu. NOVA PING arrête le tunnel plutôt que de basculer silencieusement."
             } else {
-                "Le réseau mobile sélectionné a perdu ses capacités Internet. NOVA PING arrête le tunnel pour éviter un basculement silencieux vers le Wi-Fi."
+                "Le réseau choisi par NOVA PATH a perdu sa validation Internet. NOVA PING arrête le tunnel plutôt que de basculer silencieusement."
             }
             terminalError = message
             publishMobileTransportStatus(reason)
@@ -665,7 +706,7 @@ internal class NovaVpnService : VpnService() {
         val invalidPrecondition = socket.isClosed || socket.isConnected
         if (!requiresProtection) {
             // Per-app allowlisting keeps NOVA PING's upstream sockets outside the TUN.
-            // When requested, explicitly bind those sockets to the selected cellular network.
+            // When requested, explicitly bind those sockets to the selected physical network.
             val bound = bindToPreferredMobileNetwork(socket)
             VpnDiagnostics.tracker.recordSocketProtection(
                 purpose = purpose,
@@ -795,7 +836,7 @@ internal class NovaVpnService : VpnService() {
         val transportStatus = getSharedPreferences(
             VPN_PREFERENCES, Context.MODE_PRIVATE
         ).getString(KEY_MOBILE_TRANSPORT_STATUS, null)
-        if (transportStatus != "mobile_lost") {
+        if (transportStatus != "mobile_lost" && transportStatus != "selected_network_lost") {
             publishMobileTransportStatus("stopped")
         }
         runCatching { setUnderlyingNetworks(null) }
