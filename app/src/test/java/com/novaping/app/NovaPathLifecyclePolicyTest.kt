@@ -35,6 +35,13 @@ class NovaPathLifecyclePolicyTest {
         )
     }
 
+    @Test fun socketSourceAddressMismatchAndUnavailableAreRejected() {
+        assertTrue(NovaPathIntelligence.isSocketSourceAddressAccepted("matched"))
+        assertTrue(NovaPathIntelligence.isSocketSourceAddressAccepted("not_requested"))
+        assertFalse(NovaPathIntelligence.isSocketSourceAddressAccepted("mismatch"))
+        assertFalse(NovaPathIntelligence.isSocketSourceAddressAccepted("unavailable"))
+    }
+
     @Test fun selectedNetworkLossStopsLockedActiveTunnel() {
         assertTrue(
             NovaPathIntelligence.shouldStopAfterSelectedNetworkLoss(
