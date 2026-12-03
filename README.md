@@ -201,3 +201,7 @@ La surveillance de stabilité est exécutée par un service Android démarré ex
 **Limite de cadence :** les relevés périodiques visent environ 60 secondes mais peuvent être retardés pendant la veille profonde Android ; il ne s'agit pas d'un échantillonnage garanti à la seconde près.
 
 **Validation :** les tests automatisés et la compilation CI valident les modèles et le code compilé. Le comportement des callbacks simultanés, les notifications et la continuité du service doivent encore être confirmés sur un appareil réel. Le service reste soumis aux restrictions Android et des constructeurs.
+
+## Wi-Fi Radio Intelligence — diagnostic local
+
+Le tableau de bord peut présenter le RSSI Wi-Fi, la bande radio et la vitesse de liaison négociée fournis par Android. Ces indicateurs aident à repérer un signal local faible, mais ne représentent ni le ping CODM ni le débit Internet. Aucune route, DNS ou configuration VPN n'est modifiée par cette fonction. Voir [la documentation Wi-Fi Radio Intelligence](docs/WIFI-RADIO-INTELLIGENCE.md).
