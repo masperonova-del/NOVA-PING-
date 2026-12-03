@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class LocalSocks5UdpRelay(
     private val protectUpstreamDatagramSocket: (DatagramSocket) -> Boolean,
+    private val verifyUpstreamLocalAddress: (InetAddress) -> Unit = {},
     private val bindAddress: InetAddress = InetAddress.getLoopbackAddress(),
     private val protectedDnsResolver: ProtectedDnsResolver? = null
 ) : Closeable {
@@ -132,6 +133,7 @@ internal class LocalSocks5UdpRelay(
                         VpnDiagnostics.tracker.recordUdpSendFailure()
                     } else {
                         socket.send(DatagramPacket(datagram.payload, datagram.payload.size, remote))
+                        verifyUpstreamLocalAddress(socket.localAddress)
                         VpnDiagnostics.tracker.recordUdpOutbound()
                     }
                 } catch (_: Exception) {
