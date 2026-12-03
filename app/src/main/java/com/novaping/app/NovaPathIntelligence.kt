@@ -107,8 +107,8 @@ object NovaPathIntelligence {
             score(candidate, samplesByCandidate[index])
         }
 
-        val eligible = scores.filter { it.eligible && it.score != null }
-        val best = eligible.minByOrNull { it.score!! }
+        val recommendedHandle = chooseRecommendedNetworkHandle(scores)
+        val best = scores.firstOrNull { it.candidate.networkHandle == recommendedHandle }
         val explanation = when {
             candidates.isEmpty() ->
                 "Aucun réseau Wi-Fi ou mobile validé n'est disponible pour la comparaison."
@@ -118,7 +118,7 @@ object NovaPathIntelligence {
                 "Le réseau " + best.candidate.transport.name +
                     " est le meilleur candidat selon les mesures HTTPS. Cela ne prouve pas une baisse du ping CODM."
         }
-        return PhysicalPathComparison(scores, best?.candidate?.networkHandle, explanation)
+        return PhysicalPathComparison(scores, recommendedHandle, explanation)
     }
 
     /** Builds a fair, deterministic schedule: each endpoint is probed on every
@@ -142,6 +142,20 @@ object NovaPathIntelligence {
             }
         }
     }
+
+    /** Selects only an eligible candidate with a complete score. */
+    internal fun chooseRecommendedNetworkHandle(scores: List<PhysicalPathScore>): Long? =
+        scores.asSequence()
+            .filter { it.eligible && it.score != null }
+            .minByOrNull { it.score!! }
+            ?.candidate?.networkHandle
+
+    /** Fail-closed lifecycle rule: never silently move a locked tunnel to another transport. */
+    internal fun shouldStopAfterSelectedNetworkLoss(
+        isSelectedNetwork: Boolean,
+        selectionLockEnabled: Boolean,
+        tunnelEstablished: Boolean
+    ): Boolean = isSelectedNetwork && selectionLockEnabled && tunnelEstablished
 
     internal data class PathScoreMetrics(
         val completedSamples: Int,
