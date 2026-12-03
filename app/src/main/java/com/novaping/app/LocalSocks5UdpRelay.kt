@@ -19,7 +19,7 @@ internal class LocalSocks5UdpRelay(
     private val protectUpstreamDatagramSocket: (DatagramSocket) -> Boolean,
     private val bindAddress: InetAddress = InetAddress.getLoopbackAddress(),
     private val protectedDnsResolver: ProtectedDnsResolver? = null,
-    private val verifyUpstreamLocalAddress: (InetAddress) -> Unit = {}
+    private val verifyUpstreamLocalAddress: (InetAddress) -> Boolean = { true }
 ) : Closeable {
     private val running = AtomicBoolean(false)
     private val endpointLock = Any()
@@ -132,9 +132,19 @@ internal class LocalSocks5UdpRelay(
                     if (socket == null) {
                         VpnDiagnostics.tracker.recordUdpSendFailure()
                     } else {
-                        socket.send(DatagramPacket(datagram.payload, datagram.payload.size, remote))
-                        verifyUpstreamLocalAddress(socket.localAddress)
-                        VpnDiagnostics.tracker.recordUdpOutbound()
+                        socket.connect(remote)
+                        val sourceMatches = verifyUpstreamLocalAddress(socket.localAddress)
+                        if (!sourceMatches) {
+                            socket.disconnect()
+                            VpnDiagnostics.tracker.recordUdpDrop()
+                            continue
+                        }
+                        try {
+                            socket.send(DatagramPacket(datagram.payload, datagram.payload.size))
+                            VpnDiagnostics.tracker.recordUdpOutbound()
+                        } finally {
+                            socket.disconnect()
+                        }
                     }
                 } catch (_: Exception) {
                     VpnDiagnostics.tracker.recordUdpSendFailure()
