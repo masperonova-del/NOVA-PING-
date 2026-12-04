@@ -3,6 +3,7 @@ package com.novaping.app
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Looper
 import android.os.SystemClock
 import android.system.ErrnoException
@@ -64,6 +65,16 @@ internal class AndroidIcmpEchoProbe(
         var detail = "Échange ICMP Echo terminé"
         try {
             requireValidatedPhysicalNetwork(network)
+            // android.system.Os.connect(FileDescriptor, SocketAddress) is API 29+.
+            // Keep minSdk 26 compatible and report an explicit unsupported state
+            // instead of invoking an unavailable platform method on API 26–28.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                return failedResult(
+                    attempts, attemptCount, batchStartedAt, networkLabel, targetLabel,
+                    RttAttemptFailure.UNSUPPORTED,
+                    "Mesure ICMP Echo indisponible sur Android antérieur à 10 (API 29)"
+                )
+            }
             val socketFd = Os.socket(OsConstants.AF_INET, OsConstants.SOCK_DGRAM, OsConstants.IPPROTO_ICMP)
             descriptor = socketFd
             network.bindSocket(socketFd)
