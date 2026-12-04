@@ -44,7 +44,8 @@ Every sample and displayed result must carry a measurement kind:
 
 ### Stage B — supported reference probes
 - Reuse the existing `Network` selection and socket provenance logic.
-- Add a true ICMP echo implementation only if Android's supported runtime path can send and match ICMP Echo Replies without privilege assumptions or fallback ambiguity.
+- `AndroidIcmpSocketCapabilityProbe` now performs a no-packet capability check: it attempts an IPv4 ICMP datagram socket and binds its file descriptor to the selected physical Android Network, then closes it.
+- A successful socket/bind check proves only socket access and network binding; it does NOT prove Echo Request/Reply exchange. A real ICMP echo implementation is still gated on sending and matching valid replies (source, type/code, identifier/sequence, and nonce) without privilege assumptions or fallback ambiguity.
 - If ICMP is unavailable, show **ICMP indisponible**. Do not fabricate a ping number.
 - Keep TCP connect timing as a separately labeled fallback/diagnostic metric; never relabel it as ICMP.
 - UDP echo is allowed only against a documented echo service or a user-controlled endpoint that explicitly supports a nonce-based echo contract.
@@ -80,7 +81,7 @@ Every sample and displayed result must carry a measurement kind:
 4. Failed/time-out attempts remain in the denominator for loss accounting.
 5. Median, P95, jitter, and loss are deterministic under unit tests.
 6. A blocked or unsupported probe produces an explicit unavailable state, not a guessed value.
-7. The selected Android Network and VPN protection outcome are validated before a measurement batch is accepted.
+7. The selected Android Network is validated before a measurement batch is accepted; the ICMP socket capability check is explicitly not an RTT measurement.
 8. CODM endpoint RTT remains unavailable until a valid permitted request/response or trusted game telemetry exists.
 9. Existing HTTPS route comparison behavior remains unchanged.
 10. No change is made to `main`; this work remains in a draft PR until CI and review pass.
