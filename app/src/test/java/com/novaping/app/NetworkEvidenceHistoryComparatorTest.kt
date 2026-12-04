@@ -27,7 +27,8 @@ class NetworkEvidenceHistoryComparatorTest {
         icmpFailed = totalAttempts - successful,
         icmpMedianMs = median,
         icmpP95Ms = median,
-        icmpLossPercent = (5 - attempts) * 20.0,
+        icmpLossPercent = if (totalAttempts == 0) 100.0 else
+            (totalAttempts - successful) * 100.0 / totalAttempts,
         httpsCompleted = 3,
         httpsSuccessful = 3,
         httpsEndpointCount = endpointNames.size,
