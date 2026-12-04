@@ -1,0 +1,96 @@
+# NOVA RTT ENGINE — Design v1
+
+## Objective
+
+Introduce a measurement engine that reports real, repeatable network round-trip measurements without presenting HTTPS transaction time or TCP connection setup time as game-server ping.
+
+The engine is initially a measurement subsystem. It must not change Android routing, inject traffic into CODM, scan arbitrary hosts, or infer server ownership from packet metadata.
+
+## Existing components audited
+
+- `PingMetrics.kt`: already computes median, observed P95, adjacent-sample variation, and loss counts from ordered attempts. Reuse its statistical contract where appropriate; do not create a competing definition.
+- `RouteProbe.kt`: already measures DNS, TCP connect, TLS handshake, and HTTP status-line phases against HTTPS control endpoints. Its `tcpConnectMs` is a TCP connection-establishment duration, not ICMP RTT and not game RTT.
+- `RouteComparisonEngine.kt`: already compares paired HTTPS control batches and explicitly disclaims game-ping inference.
+- `GameEndpointObservationSession.kt` and `GameSessionEvidenceEngine.kt`: provide manually marked lobby/match correlation from opted-in header metadata. They do not contain request/response timestamps and cannot calculate RTT.
+- `NovaVpnService.kt`: owns the per-game tunnel and existing socket-protection / network-binding lifecycle. Any future active probe must preserve the established socket-protection and selected-Android-Network rules.
+
+## Measurement taxonomy (mandatory)
+
+Every sample and displayed result must carry a measurement kind:
+
+1. **ICMP_ECHO_RTT** — elapsed time from an ICMP Echo Request to its matching Echo Reply. Only report when the platform and destination actually provide ICMP echo replies. No TCP fallback may be silently labeled ICMP.
+2. **UDP_ECHO_RTT** — elapsed time for a documented echo request/response protocol with a matching nonce and response validation. A UDP send without a valid response is not an RTT sample.
+3. **TCP_CONNECT_TIME** — time to establish a fresh TCP connection. This is useful connection-establishment telemetry, but it is not a pure ICMP RTT.
+4. **HTTPS_TRANSACTION_TIME** — existing DNS/TCP/TLS/HTTP timings. Keep it in the existing HTTPS category.
+5. **CODM_REPORTED_MATCH_PING** — value explicitly reported by CODM and captured with a user-authorized, verifiable source. It must remain separate from NOVA's external probes.
+6. **CODM_ENDPOINT_RTT** — unavailable unless a documented, permitted game protocol exchange or trusted telemetry exposes a matching request/response. Passive one-way HEV metadata is insufficient.
+
+## Proposed architecture
+
+- `RttProbeRequest`: destination, measurement kind, timeout, sample count, and optional explicit Android `Network`.
+- `RttProbeAttempt`: sequence number, monotonic start/end timestamps, elapsed nanoseconds, success/failure category, and measurement kind. Do not store payloads.
+- `RttProbeResult`: target label, measurement kind, transport/network provenance, ordered attempts, sample count, timeout count, and derived metrics.
+- `RttStatistics`: reuse or extend the existing `PingMetrics` contract for median, observed P95, jitter/variation, and loss. Preserve failed attempts in the original ordered sequence; never drop them before computing loss.
+- `RttProbeRunner`: bounded, cancellable execution on a worker thread; no UI-thread networking; no unbounded retries.
+- `RttResultRepository`: session-scoped history with explicit target and network fingerprints. Do not persist raw packet payloads or infer a CODM endpoint from public port ranges.
+
+## Probe strategy and implementation order
+
+### Stage A — measurement contract and deterministic tests
+- Define typed probe kinds and failure states.
+- Use `SystemClock.elapsedRealtimeNanos()` for durations; wall-clock timestamps are metadata only.
+- Enforce positive timeout, bounded sample count, monotonic elapsed values, and a maximum concurrency of one probe batch per target/network.
+- Test median, P95, jitter, timeout/loss accounting, all-failed batches, cancellation, and invalid samples.
+
+### Stage B — supported reference probes
+- Reuse the existing `Network` selection and socket provenance logic.
+- Add a true ICMP echo implementation only if Android's supported runtime path can send and match ICMP Echo Replies without privilege assumptions or fallback ambiguity.
+- If ICMP is unavailable, show **ICMP indisponible**. Do not fabricate a ping number.
+- Keep TCP connect timing as a separately labeled fallback/diagnostic metric; never relabel it as ICMP.
+- UDP echo is allowed only against a documented echo service or a user-controlled endpoint that explicitly supports a nonce-based echo contract.
+
+### Stage C — CODM correlation
+- Join probe batches to the already explicit lobby/match phase markers for context only.
+- Do not send arbitrary probes to observed CODM IP addresses or ports.
+- Do not inject packets into the game flow or replay game packets.
+- A passive endpoint candidate is not a server identity and does not provide RTT.
+- Show CODM's own in-game ping separately when the user supplies or authorizes a verifiable reading source.
+
+### Stage D — decision and history
+- Report median, P95, min/max, jitter, successful/failed attempts, loss percentage, target, probe kind, network, and confidence/sample count.
+- Compare Wi-Fi and mobile only when the exact Android Network used by each probe is recorded and the target/probe kind/sample plan are identical.
+- Never recommend a route based only on one sample or on HTTPS transaction time.
+- Mark results inconclusive when samples are too few, target behavior is unstable, or the probe is blocked/rate-limited.
+
+## Safety, privacy, and routing invariants
+
+- No payload capture or storage.
+- No arbitrary endpoint scanning, port enumeration, or game packet injection.
+- Probe only configured reference destinations or documented echo services.
+- Explicit user start/stop; bounded sample counts and timeouts.
+- Preserve VPN socket protection and `Network.bindSocket()` provenance. Prevent a probe from being captured by NOVA's own tunnel unintentionally.
+- A probe must never silently switch between VPN, Wi-Fi, and mobile data during a batch.
+- Store aggregate results by default; avoid retaining raw endpoint IP addresses unless essential and explicitly disclosed.
+
+## Acceptance criteria
+
+1. Every result declares its exact measurement kind.
+2. A TCP connect duration can never be rendered as ICMP RTT or CODM ping.
+3. Every attempt uses monotonic elapsed time.
+4. Failed/time-out attempts remain in the denominator for loss accounting.
+5. Median, P95, jitter, and loss are deterministic under unit tests.
+6. A blocked or unsupported probe produces an explicit unavailable state, not a guessed value.
+7. The selected Android Network and VPN protection outcome are validated before a measurement batch is accepted.
+8. CODM endpoint RTT remains unavailable until a valid permitted request/response or trusted game telemetry exists.
+9. Existing HTTPS route comparison behavior remains unchanged.
+10. No change is made to `main`; this work remains in a draft PR until CI and review pass.
+
+## First implementation milestone
+
+Implement the typed measurement contract, statistics tests, and a safe reference-probe adapter after confirming the Android runtime support path. The initial UI must distinguish:
+- Ping ICMP (when truly available)
+- Connexion TCP
+- Contrôle HTTPS
+- Ping affiché par CODM (external/user-reported)
+
+No APK is required for this design milestone.
