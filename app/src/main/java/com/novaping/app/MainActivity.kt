@@ -1346,10 +1346,15 @@ class MainActivity : Activity() {
                 val median = entry.icmpMedianMs?.let {
                     String.format(Locale.US, "%.2f ms", it)
                 } ?: "indisponible"
+                val p95 = entry.icmpP95Ms?.let {
+                    String.format(Locale.US, "%.2f ms", it)
+                } ?: "indisponible"
                 append(date).append(" · ").append(entry.networkLabel).append("\n")
                 append("ICMP ").append(entry.icmpSuccessful).append("/")
                     .append(entry.icmpAttemptCount).append(" · médiane ").append(median)
-                    .append(" · HTTPS ").append(entry.httpsCompleted).append("/")
+                    .append(" · P95 ").append(p95)
+                    .append(" · pertes ").append(String.format(Locale.US, "%.1f%%", entry.icmpLossPercent))
+                    .append("\nHTTPS ").append(entry.httpsCompleted).append("/")
                     .append(entry.httpsEndpointCount).append("\n")
                 append(entry.verdict).append("\n\n")
             }
@@ -1368,6 +1373,10 @@ class MainActivity : Activity() {
                     String.format(Locale.US, "%+.2f ms", it)
                 } ?: "non calculable (médiane indisponible)"
                 append("Écart médiane ICMP : ").append(medianDelta).append("\n")
+                val p95Delta = comparison.icmpP95DeltaMs?.let {
+                    String.format(Locale.US, "%+.2f ms", it)
+                } ?: "non calculable (P95 indisponible)"
+                append("Écart P95 ICMP : ").append(p95Delta).append("\n")
                 comparison.endpointDeltas.forEach { delta ->
                     append(delta.name).append(" : ")
                     append(delta.totalMsDelta?.let { String.format(Locale.US, "%+d ms", it) }
