@@ -967,6 +967,13 @@ class MainActivity : Activity() {
             setOnClickListener { runNetworkEvidenceDiagnostic() }
         })
         measurementDetailCard.addView(Button(this).apply {
+            text = "HISTORIQUE ANALYSE CROISÉE"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener { showNetworkEvidenceHistory() }
+        })
+        measurementDetailCard.addView(Button(this).apply {
             text = "EXPORTER LES DONNÉES CSV"
             isAllCaps = false
             setTextColor(Color.WHITE)
@@ -1192,6 +1199,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 val message = result.fold(
                     onSuccess = { (assessment, https) ->
+                        saveNetworkEvidenceSession(assessment, https, network.networkHandle)
                         buildString {
                             append("Réseau : ").append(assessment.networkLabel).append("\n\n")
                             append("ICMP : ").append(assessment.icmpSuccessfulAttempts)
@@ -1222,6 +1230,161 @@ class MainActivity : Activity() {
                     .show()
             }
         }
+    }
+
+    private fun saveNetworkEvidenceSession(
+        assessment: NetworkEvidenceAssessment,
+        outcomes: List<RouteProbeOutcome>,
+        networkHandle: Long
+    ) {
+        val history = runCatching {
+            JSONArray(preferences.getString("network_evidence_history", "[]"))
+        }.getOrElse { JSONArray() }
+        val endpoints = JSONArray()
+        outcomes.forEachIndexed { index, outcome ->
+            val endpoint = JSONObject()
+                .put("name", targets.getOrNull(index)?.name ?: ("Contrôle " + (index + 1)))
+                .put("dnsMs", outcome.dnsMs ?: JSONObject.NULL)
+                .put("tcpConnectMs", outcome.tcpConnectMs ?: JSONObject.NULL)
+                .put("tlsHandshakeMs", outcome.tlsHandshakeMs ?: JSONObject.NULL)
+                .put("httpStatusLineMs", outcome.httpStatusLineMs ?: JSONObject.NULL)
+                .put("httpStatus", outcome.httpStatus ?: JSONObject.NULL)
+                .put("totalMs", outcome.totalMs)
+                .put("failure", outcome.failure?.name ?: JSONObject.NULL)
+            endpoints.put(endpoint)
+        }
+        val batch = JSONObject()
+            .put("id", UUID.randomUUID().toString())
+            .put("timestampEpochMs", System.currentTimeMillis())
+            .put("networkLabel", assessment.networkLabel)
+            .put("networkHandle", networkHandle)
+            .put("icmpSuccessful", assessment.icmpSuccessfulAttempts)
+            .put("icmpFailed", assessment.icmpFailedAttempts)
+            .put("icmpMedianMs", latestIcmpMedianMs ?: JSONObject.NULL)
+            .put("icmpP95Ms", latestIcmpP95Ms ?: JSONObject.NULL)
+            .put("icmpLossPercent", if (assessment.icmpSuccessfulAttempts + assessment.icmpFailedAttempts == 0)
+                100.0 else assessment.icmpFailedAttempts * 100.0 /
+                (assessment.icmpSuccessfulAttempts + assessment.icmpFailedAttempts))
+            .put("httpsCompleted", assessment.httpsCompletedEndpoints)
+            .put("httpsSuccessful", assessment.httpsSuccessfulEndpoints)
+            .put("httpsEndpointCount", assessment.httpsEndpointCount)
+            .put("verdict", assessment.verdict.name)
+            .put("summary", assessment.summary)
+            .put("endpoints", endpoints)
+        history.put(batch)
+        while (history.length() > 30) history.remove(0)
+        preferences.edit().putString("network_evidence_history", history.toString()).apply()
+    }
+
+    private var latestIcmpMedianMs: Double? = null
+    private var latestIcmpP95Ms: Double? = null
+
+    private fun readNetworkEvidenceHistory(): List<NetworkEvidenceHistoryEntry> {
+        val array = runCatching {
+            JSONArray(preferences.getString("network_evidence_history", "[]"))
+        }.getOrElse { JSONArray() }
+        return buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val endpointsJson = item.optJSONArray("endpoints") ?: JSONArray()
+                val endpoints = buildList {
+                    for (endpointIndex in 0 until endpointsJson.length()) {
+                        val endpoint = endpointsJson.optJSONObject(endpointIndex) ?: continue
+                        add(
+                            NetworkEvidenceHistoryEndpoint(
+                                name = endpoint.optString("name", "Contrôle"),
+                                totalMs = if (endpoint.has("totalMs") && !endpoint.isNull("totalMs"))
+                                    endpoint.optLong("totalMs") else null,
+                                httpStatus = if (endpoint.has("httpStatus") && !endpoint.isNull("httpStatus"))
+                                    endpoint.optInt("httpStatus") else null,
+                                failure = if (endpoint.has("failure") && !endpoint.isNull("failure"))
+                                    endpoint.optString("failure") else null
+                            )
+                        )
+                    }
+                }
+                add(
+                    NetworkEvidenceHistoryEntry(
+                        id = item.optString("id", "legacy-" + index),
+                        timestampEpochMs = item.optLong("timestampEpochMs", 0L),
+                        networkLabel = item.optString("networkLabel", "Inconnu"),
+                        networkHandle = item.optLong("networkHandle", 0L),
+                        icmpSuccessful = item.optInt("icmpSuccessful", 0),
+                        icmpFailed = item.optInt("icmpFailed", 0),
+                        icmpMedianMs = if (item.has("icmpMedianMs") && !item.isNull("icmpMedianMs"))
+                            item.optDouble("icmpMedianMs") else null,
+                        icmpP95Ms = if (item.has("icmpP95Ms") && !item.isNull("icmpP95Ms"))
+                            item.optDouble("icmpP95Ms") else null,
+                        icmpLossPercent = item.optDouble("icmpLossPercent", 100.0),
+                        httpsCompleted = item.optInt("httpsCompleted", 0),
+                        httpsSuccessful = item.optInt("httpsSuccessful", 0),
+                        httpsEndpointCount = item.optInt("httpsEndpointCount", endpoints.size),
+                        verdict = item.optString("verdict", "UNKNOWN"),
+                        summary = item.optString("summary", ""),
+                        endpoints = endpoints
+                    )
+                )
+            }
+        }.filter { it.timestampEpochMs > 0L }
+    }
+
+    private fun showNetworkEvidenceHistory() {
+        val entries = readNetworkEvidenceHistory().sortedByDescending { it.timestampEpochMs }
+        if (entries.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Historique analyse croisée")
+                .setMessage("Aucun diagnostic croisé enregistré. Lance une analyse ICMP + HTTPS pour créer la première session.")
+                .setPositiveButton("FERMER", null)
+                .show()
+            return
+        }
+
+        val message = buildString {
+            append("30 dernières sessions maximum\n\n")
+            entries.take(10).forEach { entry ->
+                val date = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
+                    .format(Date(entry.timestampEpochMs))
+                val median = entry.icmpMedianMs?.let {
+                    String.format(Locale.US, "%.2f ms", it)
+                } ?: "indisponible"
+                append(date).append(" · ").append(entry.networkLabel).append("\n")
+                append("ICMP ").append(entry.icmpSuccessful).append("/")
+                    .append(entry.icmpAttemptCount).append(" · médiane ").append(median)
+                    .append(" · HTTPS ").append(entry.httpsCompleted).append("/")
+                    .append(entry.httpsEndpointCount).append("\n")
+                append(entry.verdict).append("\n\n")
+            }
+
+            val comparison = NetworkEvidenceHistoryComparator.latestComparable(entries)
+            append("COMPARAISON DES DEUX DERNIÈRES SESSIONS COMPATIBLES\n")
+            if (comparison == null) {
+                append("Pas encore deux sessions comparables. Il faut le même réseau, le même nombre d'essais ICMP et les mêmes points HTTPS.")
+            } else {
+                val olderDate = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
+                    .format(Date(comparison.older.timestampEpochMs))
+                val newerDate = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
+                    .format(Date(comparison.newer.timestampEpochMs))
+                append(olderDate).append(" → ").append(newerDate).append("\n")
+                val medianDelta = comparison.icmpMedianDeltaMs?.let {
+                    String.format(Locale.US, "%+.2f ms", it)
+                } ?: "non calculable (médiane indisponible)"
+                append("Écart médiane ICMP : ").append(medianDelta).append("\n")
+                comparison.endpointDeltas.forEach { delta ->
+                    append(delta.name).append(" : ")
+                    append(delta.totalMsDelta?.let { String.format(Locale.US, "%+d ms", it) }
+                        ?: "durée indisponible")
+                    if (delta.statusChanged) append(" · statut/échec modifié")
+                    append("\n")
+                }
+                append("\nLes écarts positifs indiquent une durée plus élevée dans la session récente. Les mesures HTTPS restent des contrôles publics, pas du ping CODM.")
+            }
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Historique analyse croisée")
+            .setMessage(message)
+            .setPositiveButton("FERMER", null)
+            .show()
     }
 
     private fun transportName(capabilities: NetworkCapabilities?): String = when {
