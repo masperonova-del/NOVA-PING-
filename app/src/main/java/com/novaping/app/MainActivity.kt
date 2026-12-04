@@ -1260,11 +1260,9 @@ class MainActivity : Activity() {
             .put("networkHandle", networkHandle)
             .put("icmpSuccessful", assessment.icmpSuccessfulAttempts)
             .put("icmpFailed", assessment.icmpFailedAttempts)
-            .put("icmpMedianMs", latestIcmpMedianMs ?: JSONObject.NULL)
-            .put("icmpP95Ms", latestIcmpP95Ms ?: JSONObject.NULL)
-            .put("icmpLossPercent", if (assessment.icmpSuccessfulAttempts + assessment.icmpFailedAttempts == 0)
-                100.0 else assessment.icmpFailedAttempts * 100.0 /
-                (assessment.icmpSuccessfulAttempts + assessment.icmpFailedAttempts))
+            .put("icmpMedianMs", assessment.icmpMedianMs ?: JSONObject.NULL)
+            .put("icmpP95Ms", assessment.icmpP95ObservedMs ?: JSONObject.NULL)
+            .put("icmpLossPercent", assessment.icmpLossPercent)
             .put("httpsCompleted", assessment.httpsCompletedEndpoints)
             .put("httpsSuccessful", assessment.httpsSuccessfulEndpoints)
             .put("httpsEndpointCount", assessment.httpsEndpointCount)
@@ -1275,9 +1273,6 @@ class MainActivity : Activity() {
         while (history.length() > 30) history.remove(0)
         preferences.edit().putString("network_evidence_history", history.toString()).apply()
     }
-
-    private var latestIcmpMedianMs: Double? = null
-    private var latestIcmpP95Ms: Double? = null
 
     private fun readNetworkEvidenceHistory(): List<NetworkEvidenceHistoryEntry> {
         val array = runCatching {
