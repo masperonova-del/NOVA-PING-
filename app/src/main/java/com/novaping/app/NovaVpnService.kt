@@ -41,6 +41,10 @@ internal class NovaVpnService : VpnService() {
         const val ACTION_STOP = "com.novaping.app.action.STOP_GAME_TUNNEL"
         const val ACTION_STATE = "com.novaping.app.action.GAME_TUNNEL_STATE"
         const val ACTION_REQUEST_ENDPOINTS = "com.novaping.app.action.REQUEST_ENDPOINT_OBSERVATIONS"
+        const val ACTION_SET_GAME_PHASE = "com.novaping.app.action.SET_GAME_PHASE"
+        const val EXTRA_GAME_PHASE = "game_phase"
+        const val EXTRA_PHASE_EVIDENCE_JSON = "endpoint_phase_evidence_json"
+        const val EXTRA_PHASE_ERROR = "game_phase_error"
         const val ACTION_ENDPOINTS = "com.novaping.app.action.ENDPOINT_OBSERVATIONS"
         const val EXTRA_STATE = "state"
         const val EXTRA_ERROR = "error"
@@ -189,6 +193,22 @@ internal class NovaVpnService : VpnService() {
             ACTION_REQUEST_ENDPOINTS -> {
                 publishEndpointObservations()
                 if (!tunnelEstablished && engineThread?.isAlive != true) stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            ACTION_SET_GAME_PHASE -> {
+                val requested = intent.getStringExtra(EXTRA_GAME_PHASE)
+                    ?.let { runCatching { GameSessionPhase.valueOf(it) }.getOrNull() }
+                val session = endpointObservationSession
+                if (tunnelEstablished && session != null && requested != null &&
+                    requested != GameSessionPhase.UNKNOWN && session.markPhase(requested)
+                ) {
+                    publishEndpointObservations()
+                } else {
+                    sendBroadcast(Intent(ACTION_ENDPOINTS).setPackage(packageName).apply {
+                        putExtra(EXTRA_ENDPOINTS_ENABLED, session != null)
+                        putExtra(EXTRA_PHASE_ERROR, "Marqueur refusé : tunnel ou observation indisponible.")
+                    })
+                }
                 return START_NOT_STICKY
             }
             ACTION_START -> {
@@ -998,6 +1018,23 @@ internal class NovaVpnService : VpnService() {
                 put("last_observed_at_ms", candidate.lastObservedAtEpochMs)
             })
         }
+        val evidencePayload = JSONArray()
+        session?.evaluatePhaseEvidence()?.forEach { evidence ->
+            evidencePayload.put(JSONObject().apply {
+                put("port", evidence.port)
+                put("transport", evidence.transport.name)
+                put("match_observations", evidence.matchObservationCount)
+                put("lobby_observations", evidence.lobbyObservationCount)
+                put("match_windows", evidence.distinctMatchWindows)
+                put("vpn_sessions", evidence.distinctVpnSessions)
+                put("inbound_match_packets", evidence.inboundMatchPackets)
+                put("outbound_match_packets", evidence.outboundMatchPackets)
+                put("match_share", evidence.matchShare)
+                put("score", evidence.score)
+                put("level", evidence.level.name)
+                put("explanation", evidence.explanation)
+            })
+        }
         val preferences = getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE)
         val sessionJson = sessionJsonOverride
             ?: session?.let { endpointObservationSessionJson(it.summary()) }
@@ -1011,6 +1048,8 @@ internal class NovaVpnService : VpnService() {
         sendBroadcast(Intent(ACTION_ENDPOINTS).setPackage(packageName).apply {
             putExtra(EXTRA_ENDPOINTS_ENABLED, session != null || sessionJson != null)
             putExtra(EXTRA_ENDPOINTS_JSON, payload.toString())
+            putExtra(EXTRA_PHASE_EVIDENCE_JSON, evidencePayload.toString())
+            if (session != null) putExtra(EXTRA_GAME_PHASE, session.currentPhase().name)
             if (sessionJson != null) putExtra(EXTRA_ENDPOINT_SESSION_JSON, sessionJson)
         })
     }
@@ -1040,6 +1079,19 @@ internal class NovaVpnService : VpnService() {
         }
     }
 
+    private fun phaseMarkerPendingIntent(
+        phase: GameSessionPhase,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(this, NovaVpnService::class.java)
+            .setAction(ACTION_SET_GAME_PHASE)
+            .putExtra(EXTRA_GAME_PHASE, phase.name)
+        return PendingIntent.getService(
+            this, requestCode, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun buildNotification(): Notification {
         val stopIntent = Intent(this, NovaVpnService::class.java).setAction(ACTION_STOP)
         val stopPendingIntent = PendingIntent.getService(
@@ -1048,10 +1100,13 @@ internal class NovaVpnService : VpnService() {
         )
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle("NOVA PING — tunnel en démarrage")
-            .setContentText("Initialisation du moteur HEV pour le jeu choisi")
+            .setContentTitle("NOVA PING — tunnel de jeu actif")
+            .setContentText("Marque le lobby et les matchs depuis cette notification")
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
+            .addAction(0, "Lobby", phaseMarkerPendingIntent(GameSessionPhase.LOBBY, 4210))
+            .addAction(0, "Début match", phaseMarkerPendingIntent(GameSessionPhase.MATCH, 4211))
+            .addAction(0, "Fin match", phaseMarkerPendingIntent(GameSessionPhase.POST_MATCH, 4212))
             .addAction(0, "Arrêter", stopPendingIntent)
             .build()
     }

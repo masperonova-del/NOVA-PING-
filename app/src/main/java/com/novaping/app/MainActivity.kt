@@ -129,6 +129,8 @@ class MainActivity : Activity() {
     private lateinit var endpointObservationOptInCheckBox: CheckBox
     private lateinit var endpointObservationResults: TextView
     private lateinit var endpointObservationRefreshButton: Button
+    private lateinit var endpointPhaseStatus: TextView
+    private val endpointPhaseButtons = mutableListOf<Button>()
     private var installedGameApps: List<InstalledLaunchableApp> = emptyList()
     private var selectedVpnGamePackage: String? = null
     private var vpnTunnelStartRequested = false
@@ -192,6 +194,9 @@ class MainActivity : Activity() {
         if (::endpointObservationRefreshButton.isInitialized) {
             endpointObservationRefreshButton.isEnabled =
                 state != "starting" && endpointObservationOptInCheckBox.isChecked
+        }
+        endpointPhaseButtons.forEach { button ->
+            button.isEnabled = state == "ready" && endpointObservationOptInCheckBox.isChecked
         }
     }
 
@@ -788,6 +793,27 @@ class MainActivity : Activity() {
             setOnClickListener { requestEndpointObservations() }
         }
         vpnConsentCard.addView(endpointObservationRefreshButton)
+        endpointPhaseStatus = label(
+            "Phase de jeu : inconnue. Marque manuellement chaque transition.",
+            12f, mutedColor, false, Gravity.START
+        ).apply { setPadding(0, dp(10), 0, dp(4)) }
+        vpnConsentCard.addView(endpointPhaseStatus)
+        listOf(
+            "MARQUER LE LOBBY" to GameSessionPhase.LOBBY,
+            "DÉBUT DU MATCH" to GameSessionPhase.MATCH,
+            "FIN DU MATCH" to GameSessionPhase.POST_MATCH
+        ).forEach { (caption, phase) ->
+            val markerButton = Button(this).apply {
+                text = caption
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = actionButtonBackground()
+                isEnabled = false
+                setOnClickListener { markGamePhase(phase) }
+            }
+            endpointPhaseButtons.add(markerButton)
+            vpnConsentCard.addView(markerButton)
+        }
         vpnConsentButton = Button(this).apply {
             text = "DÉMARRER LE TUNNEL VPN"
             isAllCaps = false
@@ -3331,6 +3357,23 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun markGamePhase(phase: GameSessionPhase) {
+        if (!::endpointObservationOptInCheckBox.isInitialized ||
+            !endpointObservationOptInCheckBox.isChecked || !vpnTunnelStartRequested
+        ) return
+        endpointPhaseStatus.text = "Envoi du marqueur : $phase…"
+        runCatching {
+            startService(
+                Intent(this, NovaVpnService::class.java)
+                    .setAction(NovaVpnService.ACTION_SET_GAME_PHASE)
+                    .putExtra(NovaVpnService.EXTRA_GAME_PHASE, phase.name)
+            )
+        }.onFailure { error ->
+            endpointPhaseStatus.text =
+                "Marqueur non envoyé : ${error.message ?: "erreur Android"}"
+        }
+    }
+
     private fun requestEndpointObservations() {
         if (!::endpointObservationOptInCheckBox.isInitialized ||
             !endpointObservationOptInCheckBox.isChecked
@@ -3362,6 +3405,14 @@ class MainActivity : Activity() {
 
         val raw = intent.getStringExtra(NovaVpnService.EXTRA_ENDPOINTS_JSON).orEmpty()
         val candidates = runCatching { JSONArray(raw) }.getOrNull() ?: JSONArray()
+        val phase = intent.getStringExtra(NovaVpnService.EXTRA_GAME_PHASE) ?: "UNKNOWN"
+        val phaseError = intent.getStringExtra(NovaVpnService.EXTRA_PHASE_ERROR)
+        val evidence = runCatching {
+            JSONArray(intent.getStringExtra(NovaVpnService.EXTRA_PHASE_EVIDENCE_JSON).orEmpty())
+        }.getOrNull() ?: JSONArray()
+        if (::endpointPhaseStatus.isInitialized) {
+            endpointPhaseStatus.text = phaseError ?: "Phase de jeu actuelle : $phase"
+        }
         val displayLimit = 20
         val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
         val lines = buildList {
@@ -3395,6 +3446,18 @@ class MainActivity : Activity() {
                 add("Métadonnées acceptées au dernier relevé : $totalRecorded")
                 add("Échantillons conservés au dernier relevé : $retained • évincés de la mémoire : $evicted")
                 add("Les compteurs par endpoint utilisent uniquement les échantillons conservés.")
+                add("")
+            }
+
+            if (evidence.length() > 0) {
+                add("INDICES CORRÉLÉS AUX FENÊTRES MARQUÉES")
+                for (index in 0 until minOf(evidence.length(), 10)) {
+                    val item = evidence.optJSONObject(index) ?: continue
+                    add("${item.optString("level")} • ${item.optString("transport")} / port ${item.optInt("port")}")
+                    add("Match : ${item.optInt("match_observations")} • lobby : ${item.optInt("lobby_observations")} • fenêtres : ${item.optInt("match_windows")}")
+                    add(item.optString("explanation"))
+                }
+                add("Ces niveaux expriment une corrélation avec tes marqueurs, pas une confirmation du serveur CODM ni un RTT.")
                 add("")
             }
 

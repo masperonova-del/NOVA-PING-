@@ -29,6 +29,9 @@ internal class GameEndpointObservationSession(
     }
 
     private val observations = ArrayDeque<GameEndpointObservation>()
+    private val phaseObservations = ArrayDeque<GameEndpointPhaseObservation>()
+    private var currentPhase = GameSessionPhase.UNKNOWN
+    private var currentMatchWindowId: String? = null
     private var totalRecordedObservations = 0L
     private var evictedObservations = 0L
     private var endedAtEpochMs: Long? = null
@@ -77,6 +80,22 @@ internal class GameEndpointObservationSession(
             evictedObservations += 1
         }
         observations.addLast(observation)
+        if (currentPhase == GameSessionPhase.MATCH || currentPhase == GameSessionPhase.LOBBY) {
+            if (phaseObservations.size == maxObservations) phaseObservations.removeFirst()
+            phaseObservations.addLast(
+                GameEndpointPhaseObservation(
+                    endpoint = observation.remoteAddress,
+                    port = observation.remotePort,
+                    transport = observation.transport,
+                    direction = observation.direction,
+                    packetLengthBytes = observation.packetLengthBytes,
+                    observedAtEpochMs = observation.observedAtEpochMs,
+                    vpnSessionId = observation.sessionId,
+                    matchWindowId = currentMatchWindowId,
+                    phase = currentPhase
+                )
+            )
+        }
         totalRecordedObservations += 1
         return true
     }
@@ -86,6 +105,22 @@ internal class GameEndpointObservationSession(
         GameEndpointObservationRegistry.candidatesForGame(
             observations.toList(), gameId, gameAppPackage
         )
+
+    /** Changes the explicit phase label; packet patterns never infer this state. */
+    @Synchronized
+    fun markPhase(phase: GameSessionPhase): Boolean {
+        if (endedAtEpochMs != null || phase == GameSessionPhase.UNKNOWN || currentPhase == phase) return false
+        currentPhase = phase
+        currentMatchWindowId = if (phase == GameSessionPhase.MATCH) UUID.randomUUID().toString() else null
+        return true
+    }
+
+    @Synchronized
+    fun currentPhase(): GameSessionPhase = currentPhase
+
+    @Synchronized
+    fun evaluatePhaseEvidence(): List<GameEndpointEvidence> =
+        GameSessionEvidenceEngine.evaluate(phaseObservations.toList())
 
     @Synchronized
     fun observationCount(): Int = observations.size
@@ -120,5 +155,8 @@ internal class GameEndpointObservationSession(
     @Synchronized
     fun clear() {
         observations.clear()
+        phaseObservations.clear()
+        currentPhase = GameSessionPhase.UNKNOWN
+        currentMatchWindowId = null
     }
 }
