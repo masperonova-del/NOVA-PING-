@@ -960,6 +960,13 @@ class MainActivity : Activity() {
             setOnClickListener { runIcmpCapabilityDiagnostic() }
         })
         measurementDetailCard.addView(Button(this).apply {
+            text = "ANALYSE CROISÉE ICMP + HTTPS"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener { runNetworkEvidenceDiagnostic() }
+        })
+        measurementDetailCard.addView(Button(this).apply {
             text = "EXPORTER LES DONNÉES CSV"
             isAllCaps = false
             setTextColor(Color.WHITE)
@@ -1121,6 +1128,95 @@ class MainActivity : Activity() {
                 }
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Résultat du ping ICMP")
+                    .setMessage(message)
+                    .setPositiveButton("FERMER", null)
+                    .show()
+            }
+        }
+    }
+
+    /**
+     * Runs ICMP and HTTPS controls sequentially on the same validated physical
+     * Android Network, then classifies only the evidence actually observed.
+     */
+    private fun runNetworkEvidenceDiagnostic() {
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val physicalNetworks = connectivity.allNetworks.mapNotNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+            val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val physical = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+            if (validated && physical && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                network to capabilities
+            } else {
+                null
+            }
+        }
+        val active = connectivity.activeNetwork
+        val selected = physicalNetworks.firstOrNull { it.first == active }
+            ?: physicalNetworks.firstOrNull { it.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
+            ?: physicalNetworks.firstOrNull()
+
+        if (selected == null) {
+            AlertDialog.Builder(this)
+                .setTitle("Analyse croisée ICMP + HTTPS")
+                .setMessage("Aucun réseau Wi-Fi ou mobile physique validé n'est disponible. Aucun test n'a été effectué.")
+                .setPositiveButton("FERMER", null)
+                .show()
+            return
+        }
+
+        val network = selected.first
+        val networkName = if (selected.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            "Wi-Fi"
+        } else {
+            "Données mobiles"
+        }
+        Toast.makeText(this, "Analyse croisée en cours sur $networkName…", Toast.LENGTH_SHORT).show()
+        executor.execute {
+            val result = runCatching {
+                val icmp = AndroidIcmpEchoProbe(connectivity).measureBatch(
+                    network = network,
+                    networkLabel = networkName
+                )
+                val https = targets.map { target ->
+                    RouteProbe.measure(target.endpoint, network = network)
+                }
+                NetworkEvidenceEngine.assess(
+                    icmpBatch = icmp.batch,
+                    httpsOutcomes = https,
+                    expectedNetworkLabel = networkName
+                ) to https
+            }
+            runOnUiThread {
+                val message = result.fold(
+                    onSuccess = { (assessment, https) ->
+                        buildString {
+                            append("Réseau : ").append(assessment.networkLabel).append("\n\n")
+                            append("ICMP : ").append(assessment.icmpSuccessfulAttempts)
+                                .append("/").append(
+                                    assessment.icmpSuccessfulAttempts + assessment.icmpFailedAttempts
+                                ).append(" réponses\n")
+                            append("HTTPS : ").append(assessment.httpsCompletedEndpoints)
+                                .append("/").append(assessment.httpsEndpointCount)
+                                .append(" réponses HTTP, dont ")
+                                .append(assessment.httpsSuccessfulEndpoints).append(" réponses 2xx\n\n")
+                            https.forEachIndexed { index, outcome ->
+                                append(targets[index].name).append(" : ")
+                                append(outcome.httpStatus?.toString() ?: outcome.failure?.name ?: "sans réponse")
+                                append("\n")
+                            }
+                            append("\n").append(assessment.summary).append("\n\n")
+                            assessment.limitations.forEach { append("• ").append(it).append("\n") }
+                        }
+                    },
+                    onFailure = { error ->
+                        "L'analyse croisée n'a pas pu être terminée : ${error.message ?: "erreur inconnue"}"
+                    }
+                )
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Analyse croisée ICMP + HTTPS")
                     .setMessage(message)
                     .setPositiveButton("FERMER", null)
                     .show()
