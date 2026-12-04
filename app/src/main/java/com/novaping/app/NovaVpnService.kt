@@ -1079,6 +1079,19 @@ internal class NovaVpnService : VpnService() {
         }
     }
 
+    private fun phaseMarkerPendingIntent(
+        phase: GameSessionPhase,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(this, NovaVpnService::class.java)
+            .setAction(ACTION_SET_GAME_PHASE)
+            .putExtra(EXTRA_GAME_PHASE, phase.name)
+        return PendingIntent.getService(
+            this, requestCode, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun buildNotification(): Notification {
         val stopIntent = Intent(this, NovaVpnService::class.java).setAction(ACTION_STOP)
         val stopPendingIntent = PendingIntent.getService(
@@ -1087,10 +1100,13 @@ internal class NovaVpnService : VpnService() {
         )
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle("NOVA PING — tunnel en démarrage")
-            .setContentText("Initialisation du moteur HEV pour le jeu choisi")
+            .setContentTitle("NOVA PING — tunnel de jeu actif")
+            .setContentText("Marque le lobby et les matchs depuis cette notification")
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
+            .addAction(0, "Lobby", phaseMarkerPendingIntent(GameSessionPhase.LOBBY, 4210))
+            .addAction(0, "Début match", phaseMarkerPendingIntent(GameSessionPhase.MATCH, 4211))
+            .addAction(0, "Fin match", phaseMarkerPendingIntent(GameSessionPhase.POST_MATCH, 4212))
             .addAction(0, "Arrêter", stopPendingIntent)
             .build()
     }
