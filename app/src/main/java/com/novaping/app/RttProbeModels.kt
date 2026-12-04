@@ -1,5 +1,7 @@
 package com.novaping.app
 
+import kotlin.math.abs
+
 /**
  * Identifies what was actually timed. Values must never be relabelled in UI.
  */
@@ -65,11 +67,11 @@ data class RttProbeStatistics(
     val failedAttempts: Int,
     val totalAttempts: Int,
     val lossPercent: Double,
-    val medianMs: Long?,
-    val p95ObservedMs: Long?,
-    val minMs: Long?,
-    val maxMs: Long?,
-    val jitterMs: Long?
+    val medianNanos: Long?,
+    val p95ObservedNanos: Long?,
+    val minNanos: Long?,
+    val maxNanos: Long?,
+    val jitterNanos: Long?
 ) {
     init {
         require(totalAttempts > 0)
@@ -77,7 +79,16 @@ data class RttProbeStatistics(
         require(lossPercent in 0.0..100.0)
     }
 
+    // Millisecond views are for display only; nanosecond values remain canonical.
+    val medianMs: Double? get() = medianNanos?.toDouble()?.div(NANOS_PER_MILLISECOND)
+    val p95ObservedMs: Double? get() = p95ObservedNanos?.toDouble()?.div(NANOS_PER_MILLISECOND)
+    val minMs: Double? get() = minNanos?.toDouble()?.div(NANOS_PER_MILLISECOND)
+    val maxMs: Double? get() = maxNanos?.toDouble()?.div(NANOS_PER_MILLISECOND)
+    val jitterMs: Double? get() = jitterNanos?.toDouble()?.div(NANOS_PER_MILLISECOND)
+
     companion object {
+        private const val NANOS_PER_MILLISECOND = 1_000_000L
+
         fun from(attempts: List<RttProbeAttempt>): RttProbeStatistics {
             require(attempts.isNotEmpty()) { "At least one attempt is required" }
             require(attempts.map { it.sequence } == attempts.indices.toList()) {
@@ -87,7 +98,7 @@ data class RttProbeStatistics(
                 "A batch cannot mix measurement kinds"
             }
 
-            val values = attempts.mapNotNull { it.elapsedMs }
+            val values = attempts.mapNotNull { it.elapsedNanos }
             val failed = attempts.size - values.size
             if (values.isEmpty()) {
                 return RttProbeStatistics(
@@ -95,25 +106,41 @@ data class RttProbeStatistics(
                     failedAttempts = failed,
                     totalAttempts = attempts.size,
                     lossPercent = 100.0,
-                    medianMs = null,
-                    p95ObservedMs = null,
-                    minMs = null,
-                    maxMs = null,
-                    jitterMs = null
+                    medianNanos = null,
+                    p95ObservedNanos = null,
+                    minNanos = null,
+                    maxNanos = null,
+                    jitterNanos = null
                 )
             }
 
-            val summary = SampleStatistics.summarizeAttempts(attempts.map { it.elapsedMs })
+            val sorted = values.sorted()
+            val middle = sorted.size / 2
+            val median = if (sorted.size % 2 == 0) {
+                val lower = sorted[middle - 1]
+                lower + (sorted[middle] - lower) / 2L
+            } else {
+                sorted[middle]
+            }
+            val nearestRank = (95L * sorted.size + 99L) / 100L
+            val p95 = sorted[(nearestRank - 1L).toInt()]
+            val adjacentDifferences = attempts.map { it.elapsedNanos }.zipWithNext()
+                .mapNotNull { (first, second) ->
+                    if (first != null && second != null) abs(first - second) else null
+                }
+            val jitter = adjacentDifferences.takeIf { it.isNotEmpty() }
+                ?.average()?.toLong()
+
             return RttProbeStatistics(
                 successfulAttempts = values.size,
                 failedAttempts = failed,
                 totalAttempts = attempts.size,
                 lossPercent = failed * 100.0 / attempts.size,
-                medianMs = summary.medianMs,
-                p95ObservedMs = summary.p95ObservedMs,
-                minMs = values.minOrNull(),
-                maxMs = values.maxOrNull(),
-                jitterMs = summary.meanAbsoluteVariationMs
+                medianNanos = median,
+                p95ObservedNanos = p95,
+                minNanos = sorted.first(),
+                maxNanos = sorted.last(),
+                jitterNanos = jitter
             )
         }
     }
