@@ -84,6 +84,25 @@ class NetworkEvidenceHistoryComparatorTest {
         ))
     }
 
+
+    @Test
+    fun rejectsDifferentMeasurementKinds() {
+        val older = entry("a", 1_000, handle = 100)
+        val newer = entry("b", 2_000, handle = 100).copy(
+            icmpMeasurementKind = RttMeasurementKind.TCP_CONNECT_TIME.name
+        )
+        assertNull(NetworkEvidenceHistoryComparator.compare(older, newer))
+    }
+
+    @Test
+    fun leavesMedianDeltaUnavailableWhenEitherSessionHasNoIcmpMedian() {
+        val older = entry("a", 1_000, handle = 100, median = null)
+        val newer = entry("b", 2_000, handle = 100, median = 90.0)
+        val result = NetworkEvidenceHistoryComparator.compare(older, newer)
+        assertNotNull(result)
+        assertNull(result!!.icmpMedianDeltaMs)
+    }
+
     @Test
     fun refusesSameOrReverseChronology() {
         assertNull(NetworkEvidenceHistoryComparator.compare(entry("a", 2_000), entry("a", 2_000)))
