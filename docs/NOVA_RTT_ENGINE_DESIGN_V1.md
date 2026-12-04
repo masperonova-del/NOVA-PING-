@@ -63,7 +63,7 @@ Every sample and displayed result must carry a measurement kind:
 - Report median, P95, min/max, jitter, successful/failed attempts, loss percentage, target, probe kind, network, and confidence/sample count.
 - Persist each cross-check as a bounded session record (maximum 30) containing timestamp, transport label, Android Network handle for provenance, ICMP target and measurement kind, ICMP aggregate metrics, endpoint labels, HTTPS phase timings/status/failure, and verdict. Do not persist raw IPs or payloads.
 - Expose a dedicated history view with the latest ten sessions and the latest compatible pair comparison.
-- Compare only sessions with the same transport label, ICMP target and measurement kind, ICMP attempt count, and ordered HTTPS endpoint set. Android Network handles are recorded but may change after reconnecting to the same transport, so they are not treated as stable identities.
+- Compare only sessions with the same transport label, exact Android Network handle, ICMP target and measurement kind, ICMP attempt count, and ordered HTTPS endpoint set. A reconnect or network switch creates a new comparison series rather than assuming that two Wi-Fi or two cellular connections are identical.
 - Display deltas as newer minus older; positive latency deltas mean the newer session took longer. Missing measurements remain unavailable rather than becoming zero.
 - Never recommend a route based only on one sample or on HTTPS transaction time.
 - Mark results inconclusive when samples are too few, target behavior is unstable, or the probe is blocked/rate-limited.
