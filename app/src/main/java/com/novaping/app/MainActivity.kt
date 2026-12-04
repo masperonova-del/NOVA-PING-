@@ -946,6 +946,13 @@ class MainActivity : Activity() {
             setOnClickListener { showLatestRouteDetails() }
         })
         measurementDetailCard.addView(Button(this).apply {
+            text = "DIAGNOSTIC D'ACCÈS ICMP (SANS ENVOI)"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener { runIcmpCapabilityDiagnostic() }
+        })
+        measurementDetailCard.addView(Button(this).apply {
             text = "EXPORTER LES DONNÉES CSV"
             isAllCaps = false
             setTextColor(Color.WHITE)
@@ -977,6 +984,71 @@ class MainActivity : Activity() {
         scroll.addView(root)
         setContentView(scroll)
         NovaMotion.animateEntrance(root)
+    }
+
+    private fun runIcmpCapabilityDiagnostic() {
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val physicalNetworks = connectivity.allNetworks.mapNotNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+            val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val physical = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+            if (validated && physical && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                network to capabilities
+            } else {
+                null
+            }
+        }
+        val active = connectivity.activeNetwork
+        val selected = physicalNetworks.firstOrNull { it.first == active }
+            ?: physicalNetworks.firstOrNull { it.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
+            ?: physicalNetworks.firstOrNull()
+
+        if (selected == null) {
+            AlertDialog.Builder(this)
+                .setTitle("Diagnostic ICMP")
+                .setMessage("Aucun réseau Wi-Fi ou mobile physique validé n'est disponible. Aucun test n'a été effectué.")
+                .setPositiveButton("FERMER", null)
+                .show()
+            return
+        }
+
+        val network = selected.first
+        val networkName = if (selected.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            "Wi-Fi"
+        } else {
+            "Données mobiles"
+        }
+
+        Toast.makeText(this, "Vérification de l'accès au socket ICMP…", Toast.LENGTH_SHORT).show()
+        executor.execute {
+            val result = AndroidIcmpSocketCapabilityProbe(connectivity).check(network)
+            runOnUiThread {
+                val statusText = when (result.status) {
+                    AndroidIcmpSocketCapabilityProbe.Status.SOCKET_CREATED_AND_NETWORK_BOUND ->
+                        "SOCKET ACCESSIBLE"
+                    AndroidIcmpSocketCapabilityProbe.Status.UNSUPPORTED_BY_SYSTEM ->
+                        "ACCÈS REFUSÉ / NON PRIS EN CHARGE"
+                    AndroidIcmpSocketCapabilityProbe.Status.NETWORK_UNAVAILABLE ->
+                        "RÉSEAU INDISPONIBLE"
+                    AndroidIcmpSocketCapabilityProbe.Status.SOCKET_ERROR ->
+                        "ERREUR SOCKET / LIAISON"
+                }
+                val details = buildString {
+                    append("Réseau testé : ").append(networkName).append("\\n")
+                    append("Résultat : ").append(statusText).append("\\n\\n")
+                    append(result.detail)
+                    result.errno?.let { append("\\nCode système (errno) : ").append(it) }
+                    append("\\n\\nCe diagnostic n'envoie aucun paquet. Même si le socket est accessible, le ping ICMP aller-retour reste à implémenter et à vérifier.")
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Diagnostic ICMP")
+                    .setMessage(details)
+                    .setPositiveButton("FERMER", null)
+                    .show()
+            }
+        }
     }
 
     private fun transportName(capabilities: NetworkCapabilities?): String = when {
