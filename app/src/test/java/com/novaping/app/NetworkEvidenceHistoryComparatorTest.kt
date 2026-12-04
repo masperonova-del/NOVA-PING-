@@ -23,6 +23,8 @@ class NetworkEvidenceHistoryComparatorTest {
         timestampEpochMs = time,
         networkLabel = network,
         networkHandle = handle,
+        icmpTargetLabel = "Cloudflare reference",
+        icmpMeasurementKind = RttMeasurementKind.ICMP_ECHO_RTT.name,
         icmpSuccessful = successful,
         icmpFailed = totalAttempts - successful,
         icmpMedianMs = median,
@@ -71,6 +73,10 @@ class NetworkEvidenceHistoryComparatorTest {
         ))
         assertNull(NetworkEvidenceHistoryComparator.compare(
             entry("a", 1_000), entry("b", 2_000, successful = 4, totalAttempts = 6)
+        ))
+        assertNull(NetworkEvidenceHistoryComparator.compare(
+            entry("a", 1_000),
+            entry("b", 2_000).copy(icmpTargetLabel = "Other reference")
         ))
         assertNull(NetworkEvidenceHistoryComparator.compare(
             entry("a", 1_000), entry("b", 2_000, endpointNames = listOf("Google", "Cloudflare"))
