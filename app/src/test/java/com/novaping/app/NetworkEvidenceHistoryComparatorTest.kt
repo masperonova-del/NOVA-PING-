@@ -47,7 +47,7 @@ class NetworkEvidenceHistoryComparatorTest {
     fun comparesLikeForLikeSessionsAndReportsDeltas() {
         val older = entry("a", 1_000, handle = 10, median = 100.0)
         val newer = entry(
-            "b", 2_000, handle = 20, median = 125.0,
+            "b", 2_000, handle = 10, median = 125.0,
             totals = listOf(110L, 100L, 160L)
         )
         val result = NetworkEvidenceHistoryComparator.compare(older, newer)
@@ -59,12 +59,12 @@ class NetworkEvidenceHistoryComparatorTest {
     }
 
     @Test
-    fun allowsNewAndroidHandleForSameTransportAfterReconnect() {
+    fun rejectsDifferentAndroidNetworkHandlesEvenOnSameTransport() {
         val result = NetworkEvidenceHistoryComparator.compare(
             entry("a", 1_000, handle = 100),
             entry("b", 2_000, handle = 200)
         )
-        assertNotNull(result)
+        assertNull(result)
     }
 
     @Test
@@ -92,10 +92,10 @@ class NetworkEvidenceHistoryComparatorTest {
 
     @Test
     fun selectsNewestComparablePairAndTracksStatusChanges() {
-        val old = entry("old", 1_000)
-        val incompatible = entry("mobile", 2_000, network = "Données mobiles")
+        val old = entry("old", 1_000, handle = 10)
+        val incompatible = entry("mobile", 2_000, network = "Données mobiles", handle = 20)
         val newest = entry(
-            "new", 3_000, median = 90.0,
+            "new", 3_000, handle = 10, median = 90.0,
             statuses = listOf(204, 503, 200)
         )
         val result = NetworkEvidenceHistoryComparator.latestComparable(
