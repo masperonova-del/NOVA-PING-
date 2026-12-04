@@ -88,6 +88,11 @@ class NetworkEvidenceEngineTest {
         assertEquals("Wi-Fi", result.networkLabel)
         assertEquals(5, result.icmpSuccessfulAttempts)
         assertEquals(3, result.httpsSuccessfulEndpoints)
+        assertEquals(200.0, result.icmpMedianMs!!, 0.0)
+        assertEquals(200.0, result.icmpP95ObservedMs!!, 0.0)
+        assertEquals(0.0, result.icmpLossPercent, 0.0)
+        assertEquals("Cloudflare - référence publique", result.icmpTargetLabel)
+        assertEquals(RttMeasurementKind.ICMP_ECHO_RTT.name, result.icmpMeasurementKind)
     }
 
     @Test
