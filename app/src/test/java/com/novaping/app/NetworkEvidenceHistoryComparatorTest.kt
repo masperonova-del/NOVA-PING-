@@ -53,6 +53,7 @@ class NetworkEvidenceHistoryComparatorTest {
         val result = NetworkEvidenceHistoryComparator.compare(older, newer)
         assertNotNull(result)
         assertEquals(25.0, result!!.icmpMedianDeltaMs!!, 0.0)
+        assertEquals(25.0, result.icmpP95DeltaMs!!, 0.0)
         assertEquals(10L, result.endpointDeltas[0].totalMsDelta)
         assertEquals(-20L, result.endpointDeltas[1].totalMsDelta)
     }
