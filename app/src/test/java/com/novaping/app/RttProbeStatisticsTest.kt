@@ -5,12 +5,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RttProbeStatisticsTest {
-    private fun success(sequence: Int, ms: Long) = RttProbeAttempt(
+    private fun success(sequence: Int, ms: Long) = successNanos(sequence, ms * 1_000_000L)
+
+    private fun successNanos(sequence: Int, nanos: Long) = RttProbeAttempt(
         sequence = sequence,
         kind = RttMeasurementKind.ICMP_ECHO_RTT,
         startedAtElapsedNanos = sequence * 2_000_000_000L,
-        completedAtElapsedNanos = sequence * 2_000_000_000L + ms * 1_000_000L,
-        elapsedNanos = ms * 1_000_000L
+        completedAtElapsedNanos = sequence * 2_000_000_000L + nanos,
+        elapsedNanos = nanos
     )
 
     private fun timeout(sequence: Int) = RttProbeAttempt(
@@ -31,20 +33,32 @@ class RttProbeStatisticsTest {
         assertEquals(1, stats.failedAttempts)
         assertEquals(5, stats.totalAttempts)
         assertEquals(20.0, stats.lossPercent, 0.0)
-        assertEquals(50L, stats.medianMs)
-        assertEquals(80L, stats.p95ObservedMs)
-        assertEquals(20L, stats.minMs)
-        assertEquals(80L, stats.maxMs)
-        assertEquals(20L, stats.jitterMs)
+        assertEquals(50_000_000L, stats.medianNanos)
+        assertEquals(80_000_000L, stats.p95ObservedNanos)
+        assertEquals(20_000_000L, stats.minNanos)
+        assertEquals(80_000_000L, stats.maxNanos)
+        assertEquals(20_000_000L, stats.jitterNanos)
+        assertEquals(50.0, stats.medianMs!!, 0.0)
+    }
+
+    @Test
+    fun preservesSubMillisecondPrecision() {
+        val stats = RttProbeStatistics.from(
+            listOf(successNanos(0, 250_000L), successNanos(1, 750_000L))
+        )
+        assertEquals(500_000L, stats.medianNanos)
+        assertEquals(250_000L, stats.minNanos)
+        assertEquals(750_000L, stats.maxNanos)
+        assertEquals(0.5, stats.medianMs!!, 0.0)
     }
 
     @Test
     fun allFailedAttemptsHaveHundredPercentLossAndNoLatency() {
         val stats = RttProbeStatistics.from(listOf(timeout(0), timeout(1)))
         assertEquals(100.0, stats.lossPercent, 0.0)
-        assertNull(stats.medianMs)
-        assertNull(stats.p95ObservedMs)
-        assertNull(stats.jitterMs)
+        assertNull(stats.medianNanos)
+        assertNull(stats.p95ObservedNanos)
+        assertNull(stats.jitterNanos)
     }
 
     @Test(expected = IllegalArgumentException::class)
