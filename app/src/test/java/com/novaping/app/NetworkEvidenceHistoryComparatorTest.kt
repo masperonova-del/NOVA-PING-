@@ -70,14 +70,14 @@ class NetworkEvidenceHistoryComparatorTest {
     @Test
     fun rejectsDifferentNetworksOrProbePlans() {
         assertNull(NetworkEvidenceHistoryComparator.compare(
-            entry("a", 1_000), entry("b", 2_000, network = "Données mobiles")
+            entry("a", 1_000, handle = 100), entry("b", 2_000, handle = 100, network = "Données mobiles")
         ))
         assertNull(NetworkEvidenceHistoryComparator.compare(
-            entry("a", 1_000), entry("b", 2_000, successful = 4, totalAttempts = 6)
+            entry("a", 1_000, handle = 100), entry("b", 2_000, handle = 100, successful = 4, totalAttempts = 6)
         ))
         assertNull(NetworkEvidenceHistoryComparator.compare(
-            entry("a", 1_000),
-            entry("b", 2_000).copy(icmpTargetLabel = "Other reference")
+            entry("a", 1_000, handle = 100),
+            entry("b", 2_000, handle = 100).copy(icmpTargetLabel = "Other reference")
         ))
         assertNull(NetworkEvidenceHistoryComparator.compare(
             entry("a", 1_000), entry("b", 2_000, endpointNames = listOf("Google", "Cloudflare"))
