@@ -61,7 +61,10 @@ Every sample and displayed result must carry a measurement kind:
 
 ### Stage D — decision and history
 - Report median, P95, min/max, jitter, successful/failed attempts, loss percentage, target, probe kind, network, and confidence/sample count.
-- Compare Wi-Fi and mobile only when the exact Android Network used by each probe is recorded and the target/probe kind/sample plan are identical.
+- Persist each cross-check as a bounded session record (maximum 30) containing timestamp, transport label, Android Network handle for provenance, ICMP aggregate metrics, endpoint labels, HTTPS phase timings/status/failure, and verdict. Do not persist raw IPs or payloads.
+- Expose a dedicated history view with the latest ten sessions and the latest compatible pair comparison.
+- Compare only sessions with the same transport label, ICMP attempt count, and ordered HTTPS endpoint set. Android Network handles are recorded but may change after reconnecting to the same transport, so they are not treated as stable identities.
+- Display deltas as newer minus older; positive latency deltas mean the newer session took longer. Missing measurements remain unavailable rather than becoming zero.
 - Never recommend a route based only on one sample or on HTTPS transaction time.
 - Mark results inconclusive when samples are too few, target behavior is unstable, or the probe is blocked/rate-limited.
 
@@ -86,7 +89,8 @@ Every sample and displayed result must carry a measurement kind:
 7. The selected Android Network is validated before a measurement batch is accepted; the ICMP socket capability check is explicitly not an RTT measurement.
 8. CODM endpoint RTT remains unavailable until a valid permitted request/response or trusted game telemetry exists.
 9. Existing HTTPS route comparison behavior remains unchanged.
-10. No change is made to `main`; this work remains in a draft PR until CI and review pass.
+10. Cross-check sessions are saved locally with a 30-session cap; history comparison rejects mismatched transport or probe plans.
+11. No change is made to `main`; this work remains in a draft PR until CI and review pass.
 
 ## First implementation milestone
 
