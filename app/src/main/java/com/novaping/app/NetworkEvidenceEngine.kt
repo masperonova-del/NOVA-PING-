@@ -23,6 +23,9 @@ data class NetworkEvidenceAssessment(
     val httpsCompletedEndpoints: Int,
     val httpsSuccessfulEndpoints: Int,
     val httpsEndpointCount: Int,
+    val icmpMedianMs: Double?,
+    val icmpP95ObservedMs: Double?,
+    val icmpLossPercent: Double,
     val summary: String,
     val limitations: List<String>
 )
@@ -93,6 +96,9 @@ object NetworkEvidenceEngine {
             httpsCompletedEndpoints = completedHttps,
             httpsSuccessfulEndpoints = successfulHttps,
             httpsEndpointCount = httpsOutcomes.size,
+            icmpMedianMs = stats.medianMs,
+            icmpP95ObservedMs = stats.p95ObservedMs,
+            icmpLossPercent = stats.lossPercent,
             summary = summary,
             limitations = listOf(
                 "Une absence de réponse ICMP peut provenir d'un filtrage ou d'une absence de réponse de la cible ; elle ne prouve pas une coupure Internet.",
