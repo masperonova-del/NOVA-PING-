@@ -44,8 +44,10 @@ Every sample and displayed result must carry a measurement kind:
 
 ### Stage B — supported reference probes
 - Reuse the existing `Network` selection and socket provenance logic.
-- `AndroidIcmpSocketCapabilityProbe` now performs a no-packet capability check: it attempts an IPv4 ICMP datagram socket and binds its file descriptor to the selected physical Android Network, then closes it.
-- A successful socket/bind check proves only socket access and network binding; it does NOT prove Echo Request/Reply exchange. A real ICMP echo implementation is still gated on sending and matching valid replies (source, type/code, identifier/sequence, and nonce) without privilege assumptions or fallback ambiguity.
+- `AndroidIcmpSocketCapabilityProbe` remains a no-packet capability check.
+- `AndroidIcmpEchoProbe` now sends a bounded five-attempt IPv4 Echo batch to the configured Cloudflare reference address `1.1.1.1`, through a ping datagram socket bound to one validated physical Android Network.
+- Each reply is accepted only when the connected peer matches and ICMP type/code, kernel-assigned identifier, sequence, and per-attempt nonce match. Durations use `SystemClock.elapsedRealtimeNanos()`.
+- The result is strictly `ICMP_ECHO_RTT` to a public reference host. It is not a CODM match-server RTT and must never be displayed as such. Unsupported socket access, timeouts, and mismatches remain explicit failures.
 - If ICMP is unavailable, show **ICMP indisponible**. Do not fabricate a ping number.
 - Keep TCP connect timing as a separately labeled fallback/diagnostic metric; never relabel it as ICMP.
 - UDP echo is allowed only against a documented echo service or a user-controlled endpoint that explicitly supports a nonce-based echo contract.

@@ -22,6 +22,7 @@ enum class RttAttemptFailure {
     RESPONSE_MISMATCH,
     CANCELLED,
     UNSUPPORTED,
+    NETWORK_UNAVAILABLE,
     UNKNOWN
 }
 

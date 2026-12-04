@@ -946,6 +946,13 @@ class MainActivity : Activity() {
             setOnClickListener { showLatestRouteDetails() }
         })
         measurementDetailCard.addView(Button(this).apply {
+            text = "PING ICMP DE RÉFÉRENCE (5 ESSAIS)"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener { runIcmpReferenceBatch() }
+        })
+        measurementDetailCard.addView(Button(this).apply {
             text = "DIAGNOSTIC D'ACCÈS ICMP (SANS ENVOI)"
             isAllCaps = false
             setTextColor(Color.WHITE)
@@ -1045,6 +1052,76 @@ class MainActivity : Activity() {
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Diagnostic ICMP")
                     .setMessage(details)
+                    .setPositiveButton("FERMER", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun runIcmpReferenceBatch() {
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val physicalNetworks = connectivity.allNetworks.mapNotNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+            val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val physical = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+            if (validated && physical && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                network to capabilities
+            } else {
+                null
+            }
+        }
+        val active = connectivity.activeNetwork
+        val selected = physicalNetworks.firstOrNull { it.first == active }
+            ?: physicalNetworks.firstOrNull { it.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
+            ?: physicalNetworks.firstOrNull()
+
+        if (selected == null) {
+            AlertDialog.Builder(this)
+                .setTitle("Ping ICMP de référence")
+                .setMessage("Aucun réseau Wi-Fi ou mobile physique validé n'est disponible. Aucun paquet n'a été envoyé.")
+                .setPositiveButton("FERMER", null)
+                .show()
+            return
+        }
+
+        val network = selected.first
+        val networkName = if (selected.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            "Wi-Fi"
+        } else {
+            "Données mobiles"
+        }
+        Toast.makeText(this, "Mesure ICMP en cours : 5 essais…", Toast.LENGTH_SHORT).show()
+        executor.execute {
+            val result = AndroidIcmpEchoProbe(connectivity).measureBatch(
+                network = network,
+                networkLabel = networkName
+            )
+            runOnUiThread {
+                val stats = result.batch.statistics
+                val median = stats.medianMs?.let { String.format(Locale.US, "%.2f ms", it) }
+                    ?: "indisponible"
+                val p95 = stats.p95ObservedMs?.let { String.format(Locale.US, "%.2f ms", it) }
+                    ?: "indisponible"
+                val jitter = stats.jitterMs?.let { String.format(Locale.US, "%.2f ms", it) }
+                    ?: "indisponible"
+                val message = buildString {
+                    append("Cible : ").append(result.batch.targetLabel).append("\n")
+                    append("Réseau : ").append(result.batch.networkLabel).append("\n")
+                    append("Type : ICMP Echo aller-retour réel\n\n")
+                    append("Réussites : ").append(stats.successfulAttempts)
+                        .append("/").append(stats.totalAttempts).append("\n")
+                    append("Pertes : ").append(String.format(Locale.US, "%.1f%%", stats.lossPercent)).append("\n")
+                    append("Médiane : ").append(median).append("\n")
+                    append("P95 observé : ").append(p95).append("\n")
+                    append("Variation : ").append(jitter).append("\n\n")
+                    append(result.detail).append("\n\n")
+                    append("Cette mesure concerne la cible publique de référence, pas le serveur de match CODM.")
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Résultat du ping ICMP")
+                    .setMessage(message)
                     .setPositiveButton("FERMER", null)
                     .show()
             }
