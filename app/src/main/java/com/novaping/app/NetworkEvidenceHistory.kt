@@ -43,6 +43,7 @@ data class NetworkEvidenceHistoryComparison(
     val older: NetworkEvidenceHistoryEntry,
     val newer: NetworkEvidenceHistoryEntry,
     val icmpMedianDeltaMs: Double?,
+    val icmpP95DeltaMs: Double?,
     val endpointDeltas: List<NetworkEvidenceEndpointDelta>
 )
 
@@ -80,6 +81,9 @@ object NetworkEvidenceHistoryComparator {
             newer = newer,
             icmpMedianDeltaMs = if (older.icmpMedianMs != null && newer.icmpMedianMs != null) {
                 newer.icmpMedianMs - older.icmpMedianMs
+            } else null,
+            icmpP95DeltaMs = if (older.icmpP95Ms != null && newer.icmpP95Ms != null) {
+                newer.icmpP95Ms - older.icmpP95Ms
             } else null,
             endpointDeltas = endpointDeltas
         )
