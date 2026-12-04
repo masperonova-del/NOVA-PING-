@@ -1258,6 +1258,8 @@ class MainActivity : Activity() {
             .put("timestampEpochMs", System.currentTimeMillis())
             .put("networkLabel", assessment.networkLabel)
             .put("networkHandle", networkHandle)
+            .put("icmpTargetLabel", assessment.icmpTargetLabel)
+            .put("icmpMeasurementKind", assessment.icmpMeasurementKind)
             .put("icmpSuccessful", assessment.icmpSuccessfulAttempts)
             .put("icmpFailed", assessment.icmpFailedAttempts)
             .put("icmpMedianMs", assessment.icmpMedianMs ?: JSONObject.NULL)
@@ -1304,6 +1306,8 @@ class MainActivity : Activity() {
                         timestampEpochMs = item.optLong("timestampEpochMs", 0L),
                         networkLabel = item.optString("networkLabel", "Inconnu"),
                         networkHandle = item.optLong("networkHandle", 0L),
+                        icmpTargetLabel = item.optString("icmpTargetLabel", "Cloudflare — référence publique"),
+                        icmpMeasurementKind = item.optString("icmpMeasurementKind", RttMeasurementKind.ICMP_ECHO_RTT.name),
                         icmpSuccessful = item.optInt("icmpSuccessful", 0),
                         icmpFailed = item.optInt("icmpFailed", 0),
                         icmpMedianMs = if (item.has("icmpMedianMs") && !item.isNull("icmpMedianMs"))
