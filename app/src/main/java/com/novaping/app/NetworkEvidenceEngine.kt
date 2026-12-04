@@ -18,6 +18,8 @@ enum class NetworkEvidenceVerdict {
 data class NetworkEvidenceAssessment(
     val verdict: NetworkEvidenceVerdict,
     val networkLabel: String,
+    val icmpTargetLabel: String,
+    val icmpMeasurementKind: String,
     val icmpSuccessfulAttempts: Int,
     val icmpFailedAttempts: Int,
     val httpsCompletedEndpoints: Int,
@@ -91,6 +93,8 @@ object NetworkEvidenceEngine {
         return NetworkEvidenceAssessment(
             verdict = verdict,
             networkLabel = icmpBatch.networkLabel,
+            icmpTargetLabel = icmpBatch.targetLabel,
+            icmpMeasurementKind = icmpBatch.kind.name,
             icmpSuccessfulAttempts = stats.successfulAttempts,
             icmpFailedAttempts = stats.failedAttempts,
             httpsCompletedEndpoints = completedHttps,
