@@ -16,6 +16,8 @@ data class NetworkEvidenceHistoryEntry(
     val timestampEpochMs: Long,
     val networkLabel: String,
     val networkHandle: Long,
+    val icmpTargetLabel: String,
+    val icmpMeasurementKind: String,
     val icmpSuccessful: Int,
     val icmpFailed: Int,
     val icmpMedianMs: Double?,
@@ -57,6 +59,8 @@ object NetworkEvidenceHistoryComparator {
         if (older.id == newer.id) return null
         if (older.timestampEpochMs >= newer.timestampEpochMs) return null
         if (older.networkLabel != newer.networkLabel) return null
+        if (older.icmpTargetLabel != newer.icmpTargetLabel) return null
+        if (older.icmpMeasurementKind != newer.icmpMeasurementKind) return null
         if (older.icmpAttemptCount != newer.icmpAttemptCount) return null
         if (older.httpsEndpointCount != newer.httpsEndpointCount) return null
         if (older.endpoints.map { it.name } != newer.endpoints.map { it.name }) return null
