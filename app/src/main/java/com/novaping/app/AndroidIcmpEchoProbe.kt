@@ -64,10 +64,11 @@ internal class AndroidIcmpEchoProbe(
         var detail = "Échange ICMP Echo terminé"
         try {
             requireValidatedPhysicalNetwork(network)
-            descriptor = Os.socket(OsConstants.AF_INET, OsConstants.SOCK_DGRAM, OsConstants.IPPROTO_ICMP)
-            network.bindSocket(descriptor)
-            Os.connect(descriptor, InetSocketAddress(target, 0))
-            val local = Os.getsockname(descriptor) as? InetSocketAddress
+            val socketFd = Os.socket(OsConstants.AF_INET, OsConstants.SOCK_DGRAM, OsConstants.IPPROTO_ICMP)
+            descriptor = socketFd
+            network.bindSocket(socketFd)
+            Os.connect(socketFd, InetSocketAddress(target, 0))
+            val local = Os.getsockname(socketFd) as? InetSocketAddress
                 ?: throw IOException("Adresse locale du socket ICMP indisponible")
             val identifier = local.port and 0xFFFF
             if (identifier == 0) throw IOException("Identifiant ICMP local non attribué")
@@ -84,7 +85,7 @@ internal class AndroidIcmpEchoProbe(
                     requireValidatedPhysicalNetwork(network)
                     val nonce = ByteArray(NONCE_SIZE).also(random::nextBytes)
                     val request = IcmpEchoPacketCodec.createEchoRequest(sequence, nonce)
-                    val sent = Os.write(descriptor, request, 0, request.size)
+                    val sent = Os.write(socketFd, request, 0, request.size)
                     if (sent != request.size) throw IOException("Envoi ICMP incomplet")
 
                     val deadline = started + timeoutMs.toLong() * NANOS_PER_MILLISECOND
@@ -96,10 +97,10 @@ internal class AndroidIcmpEchoProbe(
                         val remaining = (deadline - SystemClock.elapsedRealtimeNanos()).coerceAtLeast(1L)
                         val remainingMs = ((remaining + NANOS_PER_MILLISECOND - 1L) /
                             NANOS_PER_MILLISECOND).coerceAtLeast(1L)
-                        Os.setsockoptTimeval(descriptor, OsConstants.SOL_SOCKET,
+                        Os.setsockoptTimeval(socketFd, OsConstants.SOL_SOCKET,
                             OsConstants.SO_RCVTIMEO, StructTimeval.fromMillis(remainingMs))
                         val received = try {
-                            Os.read(descriptor, response, 0, response.size)
+                            Os.read(socketFd, response, 0, response.size)
                         } catch (error: ErrnoException) {
                             if (error.errno == OsConstants.EAGAIN) break
                             throw error
