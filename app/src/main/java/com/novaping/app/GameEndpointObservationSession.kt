@@ -109,7 +109,7 @@ internal class GameEndpointObservationSession(
     /** Changes the explicit phase label; packet patterns never infer this state. */
     @Synchronized
     fun markPhase(phase: GameSessionPhase): Boolean {
-        if (endedAtEpochMs != null || phase == GameSessionPhase.UNKNOWN) return false
+        if (endedAtEpochMs != null || phase == GameSessionPhase.UNKNOWN || currentPhase == phase) return false
         currentPhase = phase
         currentMatchWindowId = if (phase == GameSessionPhase.MATCH) UUID.randomUUID().toString() else null
         return true
