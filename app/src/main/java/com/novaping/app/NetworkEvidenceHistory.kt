@@ -51,7 +51,7 @@ object NetworkEvidenceHistoryComparator {
     /**
      * Only compare sessions made on the same transport with the same number
      * of ICMP attempts and the same ordered HTTPS control destinations.
-     * Handles are retained for audit but can legitimately change after reconnect.
+     * Network handles must match: a reconnect or network switch starts a new comparison series.
      */
     fun compare(
         older: NetworkEvidenceHistoryEntry,
@@ -60,6 +60,7 @@ object NetworkEvidenceHistoryComparator {
         if (older.id == newer.id) return null
         if (older.timestampEpochMs >= newer.timestampEpochMs) return null
         if (older.networkLabel != newer.networkLabel) return null
+        if (older.networkHandle != newer.networkHandle) return null
         if (older.icmpTargetLabel != newer.icmpTargetLabel) return null
         if (older.icmpMeasurementKind != newer.icmpMeasurementKind) return null
         if (older.icmpAttemptCount != newer.icmpAttemptCount) return null
