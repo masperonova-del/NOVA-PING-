@@ -16,14 +16,15 @@ class NetworkEvidenceHistoryComparatorTest {
         totals: List<Long?> = listOf(100L, 120L, 140L),
         statuses: List<Int?> = listOf(204, 204, 200),
         failures: List<String?> = listOf(null, null, null),
-        attempts: Int = 5
+        successful: Int = 5,
+        totalAttempts: Int = 5
     ) = NetworkEvidenceHistoryEntry(
         id = id,
         timestampEpochMs = time,
         networkLabel = network,
         networkHandle = handle,
-        icmpSuccessful = attempts,
-        icmpFailed = 5 - attempts,
+        icmpSuccessful = successful,
+        icmpFailed = totalAttempts - successful,
         icmpMedianMs = median,
         icmpP95Ms = median,
         icmpLossPercent = (5 - attempts) * 20.0,
@@ -68,7 +69,7 @@ class NetworkEvidenceHistoryComparatorTest {
             entry("a", 1_000), entry("b", 2_000, network = "Données mobiles")
         ))
         assertNull(NetworkEvidenceHistoryComparator.compare(
-            entry("a", 1_000), entry("b", 2_000, attempts = 4)
+            entry("a", 1_000), entry("b", 2_000, successful = 4, totalAttempts = 6)
         ))
         assertNull(NetworkEvidenceHistoryComparator.compare(
             entry("a", 1_000), entry("b", 2_000, endpointNames = listOf("Google", "Cloudflare"))
