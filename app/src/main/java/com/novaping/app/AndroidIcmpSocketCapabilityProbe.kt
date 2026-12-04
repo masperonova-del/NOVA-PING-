@@ -61,12 +61,13 @@ internal class AndroidIcmpSocketCapabilityProbe(
 
         var descriptor: FileDescriptor? = null
         return try {
-            descriptor = Os.socket(
+            val socketFd = Os.socket(
                 OsConstants.AF_INET,
                 OsConstants.SOCK_DGRAM,
                 OsConstants.IPPROTO_ICMP
             )
-            network.bindSocket(descriptor)
+            descriptor = socketFd
+            network.bindSocket(socketFd)
             Result(
                 Status.SOCKET_CREATED_AND_NETWORK_BOUND,
                 "Socket ICMP créé et lié au réseau sélectionné ; aucun échange ICMP n'a été envoyé"
