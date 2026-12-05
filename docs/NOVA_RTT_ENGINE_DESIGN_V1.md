@@ -112,7 +112,7 @@ No APK is required for this design milestone.
 - The existing history comparator must also accept the pair: same ICMP target/type/sample count and same ordered HTTPS controls.
 - Missing, stale, network-mismatched, or incompatible snapshots produce explicit statuses; no delta is fabricated.
 - A successful result is labelled `CORRELATED_REFERENCE_EVIDENCE_ONLY` and explicitly states that it is not CODM server RTT and does not establish causation.
-- This milestone is a pure correlation model with unit tests. It does not yet claim automatic in-game ping extraction or a user-facing match timeline; those require a separate UI/lifecycle integration and device validation.
+- This pure correlation model has unit tests. The user-facing manual marker/history integration is documented in the following section; automatic in-game ping extraction remains out of scope and device validation is still required.
 
 
 ## CODM match-window UI integration
