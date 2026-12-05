@@ -361,6 +361,13 @@ internal class NovaVpnService : VpnService() {
 
         val underlying = selectedNetwork ?: connectivity.activeNetwork
             ?: throw IllegalStateException("Aucun réseau Internet actif")
+        val underlyingCapabilities = connectivity.getNetworkCapabilities(underlying)
+        val underlyingLabel = when {
+            underlyingCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "Wi-Fi"
+            underlyingCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "Données mobiles"
+            else -> "Autre"
+        }
+        endpointObservationSession?.setNetworkIdentity(underlyingLabel, underlying.networkHandle)
         val linkProperties: LinkProperties = connectivity.getLinkProperties(underlying)
             ?: throw IllegalStateException("Configuration du réseau indisponible")
         val dnsServer = linkProperties.dnsServers.firstOrNull()
@@ -960,6 +967,11 @@ internal class NovaVpnService : VpnService() {
         put("total_recorded_observations", summary.totalRecordedObservations)
         put("retained_observations", summary.retainedObservations)
         put("evicted_observations", summary.evictedObservations)
+        put("match_window_id", summary.matchWindowId ?: JSONObject.NULL)
+        put("match_started_at_ms", summary.matchStartedAtEpochMs ?: JSONObject.NULL)
+        put("match_ended_at_ms", summary.matchEndedAtEpochMs ?: JSONObject.NULL)
+        put("network_label", summary.networkLabel)
+        put("network_handle", summary.networkHandle)
     }.toString()
 
     /**
