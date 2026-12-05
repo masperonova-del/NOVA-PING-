@@ -13,7 +13,12 @@ internal data class GameEndpointObservationSessionSummary(
     val endReason: String?,
     val totalRecordedObservations: Long,
     val retainedObservations: Int,
-    val evictedObservations: Long
+    val evictedObservations: Long,
+    val matchWindowId: String?,
+    val matchStartedAtEpochMs: Long?,
+    val matchEndedAtEpochMs: Long?,
+    val networkLabel: String,
+    val networkHandle: Long
 )
 
 internal class GameEndpointObservationSession(
@@ -32,6 +37,10 @@ internal class GameEndpointObservationSession(
     private val phaseObservations = ArrayDeque<GameEndpointPhaseObservation>()
     private var currentPhase = GameSessionPhase.UNKNOWN
     private var currentMatchWindowId: String? = null
+    private var matchStartedAtEpochMs: Long? = null
+    private var matchEndedAtEpochMs: Long? = null
+    private var networkLabel: String = "Inconnu"
+    private var networkHandle: Long = 0L
     private var totalRecordedObservations = 0L
     private var evictedObservations = 0L
     private var endedAtEpochMs: Long? = null
@@ -108,11 +117,30 @@ internal class GameEndpointObservationSession(
 
     /** Changes the explicit phase label; packet patterns never infer this state. */
     @Synchronized
-    fun markPhase(phase: GameSessionPhase): Boolean {
-        if (endedAtEpochMs != null || phase == GameSessionPhase.UNKNOWN || currentPhase == phase) return false
+    fun markPhase(
+        phase: GameSessionPhase,
+        atEpochMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (endedAtEpochMs != null || phase == GameSessionPhase.UNKNOWN ||
+            currentPhase == phase || atEpochMs <= 0L
+        ) return false
+        if (phase == GameSessionPhase.MATCH) {
+            currentMatchWindowId = UUID.randomUUID().toString()
+            matchStartedAtEpochMs = atEpochMs
+            matchEndedAtEpochMs = null
+        } else if (phase == GameSessionPhase.POST_MATCH && currentMatchWindowId != null) {
+            matchEndedAtEpochMs = atEpochMs
+        }
         currentPhase = phase
-        currentMatchWindowId = if (phase == GameSessionPhase.MATCH) UUID.randomUUID().toString() else null
         return true
+    }
+
+    @Synchronized
+    fun setNetworkIdentity(label: String, handle: Long) {
+        require(label.isNotBlank())
+        require(handle != 0L)
+        networkLabel = label
+        networkHandle = handle
     }
 
     @Synchronized
@@ -134,7 +162,12 @@ internal class GameEndpointObservationSession(
             endReason = endReason,
             totalRecordedObservations = totalRecordedObservations,
             retainedObservations = observations.size,
-            evictedObservations = evictedObservations
+            evictedObservations = evictedObservations,
+            matchWindowId = currentMatchWindowId,
+            matchStartedAtEpochMs = matchStartedAtEpochMs,
+            matchEndedAtEpochMs = matchEndedAtEpochMs,
+            networkLabel = networkLabel,
+            networkHandle = networkHandle
         )
 
     /** Marks the session ended once; subsequent calls preserve the original end marker. */
@@ -158,5 +191,9 @@ internal class GameEndpointObservationSession(
         phaseObservations.clear()
         currentPhase = GameSessionPhase.UNKNOWN
         currentMatchWindowId = null
+        matchStartedAtEpochMs = null
+        matchEndedAtEpochMs = null
+        networkLabel = "Inconnu"
+        networkHandle = 0L
     }
 }
