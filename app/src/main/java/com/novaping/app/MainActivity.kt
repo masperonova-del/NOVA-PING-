@@ -814,6 +814,13 @@ class MainActivity : Activity() {
             endpointPhaseButtons.add(markerButton)
             vpnConsentCard.addView(markerButton)
         }
+        vpnConsentCard.addView(Button(this).apply {
+            text = "HISTORIQUE DES PREUVES DE MATCH CODM"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener { showCodmMatchEvidenceHistory() }
+        })
         vpnConsentButton = Button(this).apply {
             text = "DÉMARRER LE TUNNEL VPN"
             isAllCaps = false
@@ -946,6 +953,34 @@ class MainActivity : Activity() {
             setOnClickListener { showLatestRouteDetails() }
         })
         measurementDetailCard.addView(Button(this).apply {
+            text = "PING ICMP DE RÉFÉRENCE (5 ESSAIS)"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener { runIcmpReferenceBatch() }
+        })
+        measurementDetailCard.addView(Button(this).apply {
+            text = "DIAGNOSTIC D'ACCÈS ICMP (SANS ENVOI)"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener { runIcmpCapabilityDiagnostic() }
+        })
+        measurementDetailCard.addView(Button(this).apply {
+            text = "ANALYSE CROISÉE ICMP + HTTPS"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener { runNetworkEvidenceDiagnostic() }
+        })
+        measurementDetailCard.addView(Button(this).apply {
+            text = "HISTORIQUE ANALYSE CROISÉE"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener { showNetworkEvidenceHistory() }
+        })
+        measurementDetailCard.addView(Button(this).apply {
             text = "EXPORTER LES DONNÉES CSV"
             isAllCaps = false
             setTextColor(Color.WHITE)
@@ -977,6 +1012,394 @@ class MainActivity : Activity() {
         scroll.addView(root)
         setContentView(scroll)
         NovaMotion.animateEntrance(root)
+    }
+
+    private fun runIcmpCapabilityDiagnostic() {
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val physicalNetworks = connectivity.allNetworks.mapNotNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+            val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val physical = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+            if (validated && physical && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                network to capabilities
+            } else {
+                null
+            }
+        }
+        val active = connectivity.activeNetwork
+        val selected = physicalNetworks.firstOrNull { it.first == active }
+            ?: physicalNetworks.firstOrNull { it.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
+            ?: physicalNetworks.firstOrNull()
+
+        if (selected == null) {
+            AlertDialog.Builder(this)
+                .setTitle("Diagnostic ICMP")
+                .setMessage("Aucun réseau Wi-Fi ou mobile physique validé n'est disponible. Aucun test n'a été effectué.")
+                .setPositiveButton("FERMER", null)
+                .show()
+            return
+        }
+
+        val network = selected.first
+        val networkName = if (selected.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            "Wi-Fi"
+        } else {
+            "Données mobiles"
+        }
+
+        Toast.makeText(this, "Vérification de l'accès au socket ICMP…", Toast.LENGTH_SHORT).show()
+        executor.execute {
+            val result = AndroidIcmpSocketCapabilityProbe(connectivity).check(network)
+            runOnUiThread {
+                val statusText = when (result.status) {
+                    AndroidIcmpSocketCapabilityProbe.Status.SOCKET_CREATED_AND_NETWORK_BOUND ->
+                        "SOCKET ACCESSIBLE"
+                    AndroidIcmpSocketCapabilityProbe.Status.UNSUPPORTED_BY_SYSTEM ->
+                        "ACCÈS REFUSÉ / NON PRIS EN CHARGE"
+                    AndroidIcmpSocketCapabilityProbe.Status.NETWORK_UNAVAILABLE ->
+                        "RÉSEAU INDISPONIBLE"
+                    AndroidIcmpSocketCapabilityProbe.Status.SOCKET_ERROR ->
+                        "ERREUR SOCKET / LIAISON"
+                }
+                val details = buildString {
+                    append("Réseau testé : ").append(networkName).append("\\n")
+                    append("Résultat : ").append(statusText).append("\\n\\n")
+                    append(result.detail)
+                    result.errno?.let { append("\\nCode système (errno) : ").append(it) }
+                    append("\\n\\nCe diagnostic n'envoie aucun paquet. Même si le socket est accessible, le ping ICMP aller-retour reste à implémenter et à vérifier.")
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Diagnostic ICMP")
+                    .setMessage(details)
+                    .setPositiveButton("FERMER", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun runIcmpReferenceBatch() {
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val physicalNetworks = connectivity.allNetworks.mapNotNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+            val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val physical = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+            if (validated && physical && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                network to capabilities
+            } else {
+                null
+            }
+        }
+        val active = connectivity.activeNetwork
+        val selected = physicalNetworks.firstOrNull { it.first == active }
+            ?: physicalNetworks.firstOrNull { it.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
+            ?: physicalNetworks.firstOrNull()
+
+        if (selected == null) {
+            AlertDialog.Builder(this)
+                .setTitle("Ping ICMP de référence")
+                .setMessage("Aucun réseau Wi-Fi ou mobile physique validé n'est disponible. Aucun paquet n'a été envoyé.")
+                .setPositiveButton("FERMER", null)
+                .show()
+            return
+        }
+
+        val network = selected.first
+        val networkName = if (selected.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            "Wi-Fi"
+        } else {
+            "Données mobiles"
+        }
+        Toast.makeText(this, "Mesure ICMP en cours : 5 essais…", Toast.LENGTH_SHORT).show()
+        executor.execute {
+            val result = AndroidIcmpEchoProbe(connectivity).measureBatch(
+                network = network,
+                networkLabel = networkName
+            )
+            runOnUiThread {
+                val stats = result.batch.statistics
+                val median = stats.medianMs?.let { String.format(Locale.US, "%.2f ms", it) }
+                    ?: "indisponible"
+                val p95 = stats.p95ObservedMs?.let { String.format(Locale.US, "%.2f ms", it) }
+                    ?: "indisponible"
+                val jitter = stats.jitterMs?.let { String.format(Locale.US, "%.2f ms", it) }
+                    ?: "indisponible"
+                val message = buildString {
+                    append("Cible : ").append(result.batch.targetLabel).append("\n")
+                    append("Réseau : ").append(result.batch.networkLabel).append("\n")
+                    append("Type : ICMP Echo aller-retour réel\n\n")
+                    append("Réussites : ").append(stats.successfulAttempts)
+                        .append("/").append(stats.totalAttempts).append("\n")
+                    append("Pertes : ").append(String.format(Locale.US, "%.1f%%", stats.lossPercent)).append("\n")
+                    append("Médiane : ").append(median).append("\n")
+                    append("P95 observé : ").append(p95).append("\n")
+                    append("Variation : ").append(jitter).append("\n\n")
+                    append(result.detail).append("\n\n")
+                    append("Cette mesure concerne la cible publique de référence, pas le serveur de match CODM.")
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Résultat du ping ICMP")
+                    .setMessage(message)
+                    .setPositiveButton("FERMER", null)
+                    .show()
+            }
+        }
+    }
+
+    /**
+     * Runs ICMP and HTTPS controls sequentially on the same validated physical
+     * Android Network, then classifies only the evidence actually observed.
+     */
+    private fun runNetworkEvidenceDiagnostic() {
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val physicalNetworks = connectivity.allNetworks.mapNotNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+            val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val physical = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+            if (validated && physical && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                network to capabilities
+            } else {
+                null
+            }
+        }
+        val active = connectivity.activeNetwork
+        val selected = physicalNetworks.firstOrNull { it.first == active }
+            ?: physicalNetworks.firstOrNull { it.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
+            ?: physicalNetworks.firstOrNull()
+
+        if (selected == null) {
+            AlertDialog.Builder(this)
+                .setTitle("Analyse croisée ICMP + HTTPS")
+                .setMessage("Aucun réseau Wi-Fi ou mobile physique validé n'est disponible. Aucun test n'a été effectué.")
+                .setPositiveButton("FERMER", null)
+                .show()
+            return
+        }
+
+        val network = selected.first
+        val networkName = if (selected.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            "Wi-Fi"
+        } else {
+            "Données mobiles"
+        }
+        Toast.makeText(this, "Analyse croisée en cours sur $networkName…", Toast.LENGTH_SHORT).show()
+        executor.execute {
+            val result = runCatching {
+                val icmp = AndroidIcmpEchoProbe(connectivity).measureBatch(
+                    network = network,
+                    networkLabel = networkName
+                )
+                val https = targets.map { target ->
+                    RouteProbe.measure(target.endpoint, network = network)
+                }
+                NetworkEvidenceEngine.assess(
+                    icmpBatch = icmp.batch,
+                    httpsOutcomes = https,
+                    expectedNetworkLabel = networkName
+                ) to https
+            }
+            runOnUiThread {
+                val message = result.fold(
+                    onSuccess = { (assessment, https) ->
+                        saveNetworkEvidenceSession(assessment, https, network.networkHandle)
+                        buildString {
+                            append("Réseau : ").append(assessment.networkLabel).append("\n\n")
+                            append("ICMP : ").append(assessment.icmpSuccessfulAttempts)
+                                .append("/").append(
+                                    assessment.icmpSuccessfulAttempts + assessment.icmpFailedAttempts
+                                ).append(" réponses\n")
+                            append("HTTPS : ").append(assessment.httpsCompletedEndpoints)
+                                .append("/").append(assessment.httpsEndpointCount)
+                                .append(" réponses HTTP, dont ")
+                                .append(assessment.httpsSuccessfulEndpoints).append(" réponses 2xx\n\n")
+                            https.forEachIndexed { index, outcome ->
+                                append(targets[index].name).append(" : ")
+                                append(outcome.httpStatus?.toString() ?: outcome.failure?.name ?: "sans réponse")
+                                append("\n")
+                            }
+                            append("\n").append(assessment.summary).append("\n\n")
+                            assessment.limitations.forEach { append("• ").append(it).append("\n") }
+                        }
+                    },
+                    onFailure = { error ->
+                        "L'analyse croisée n'a pas pu être terminée : ${error.message ?: "erreur inconnue"}"
+                    }
+                )
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Analyse croisée ICMP + HTTPS")
+                    .setMessage(message)
+                    .setPositiveButton("FERMER", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun saveNetworkEvidenceSession(
+        assessment: NetworkEvidenceAssessment,
+        outcomes: List<RouteProbeOutcome>,
+        networkHandle: Long
+    ) {
+        val history = runCatching {
+            JSONArray(preferences.getString("network_evidence_history", "[]"))
+        }.getOrElse { JSONArray() }
+        val endpoints = JSONArray()
+        outcomes.forEachIndexed { index, outcome ->
+            val endpoint = JSONObject()
+                .put("name", targets.getOrNull(index)?.name ?: ("Contrôle " + (index + 1)))
+                .put("dnsMs", outcome.dnsMs ?: JSONObject.NULL)
+                .put("tcpConnectMs", outcome.tcpConnectMs ?: JSONObject.NULL)
+                .put("tlsHandshakeMs", outcome.tlsHandshakeMs ?: JSONObject.NULL)
+                .put("httpStatusLineMs", outcome.httpStatusLineMs ?: JSONObject.NULL)
+                .put("httpStatus", outcome.httpStatus ?: JSONObject.NULL)
+                .put("totalMs", outcome.totalMs)
+                .put("failure", outcome.failure?.name ?: JSONObject.NULL)
+            endpoints.put(endpoint)
+        }
+        val batch = JSONObject()
+            .put("id", UUID.randomUUID().toString())
+            .put("timestampEpochMs", System.currentTimeMillis())
+            .put("networkLabel", assessment.networkLabel)
+            .put("networkHandle", networkHandle)
+            .put("icmpTargetLabel", assessment.icmpTargetLabel)
+            .put("icmpMeasurementKind", assessment.icmpMeasurementKind)
+            .put("icmpSuccessful", assessment.icmpSuccessfulAttempts)
+            .put("icmpFailed", assessment.icmpFailedAttempts)
+            .put("icmpMedianMs", assessment.icmpMedianMs ?: JSONObject.NULL)
+            .put("icmpP95Ms", assessment.icmpP95ObservedMs ?: JSONObject.NULL)
+            .put("icmpLossPercent", assessment.icmpLossPercent)
+            .put("httpsCompleted", assessment.httpsCompletedEndpoints)
+            .put("httpsSuccessful", assessment.httpsSuccessfulEndpoints)
+            .put("httpsEndpointCount", assessment.httpsEndpointCount)
+            .put("verdict", assessment.verdict.name)
+            .put("summary", assessment.summary)
+            .put("endpoints", endpoints)
+        history.put(batch)
+        while (history.length() > 30) history.remove(0)
+        preferences.edit().putString("network_evidence_history", history.toString()).apply()
+    }
+
+    private fun readNetworkEvidenceHistory(): List<NetworkEvidenceHistoryEntry> {
+        val array = runCatching {
+            JSONArray(preferences.getString("network_evidence_history", "[]"))
+        }.getOrElse { JSONArray() }
+        return buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val endpointsJson = item.optJSONArray("endpoints") ?: JSONArray()
+                val endpoints = buildList {
+                    for (endpointIndex in 0 until endpointsJson.length()) {
+                        val endpoint = endpointsJson.optJSONObject(endpointIndex) ?: continue
+                        add(
+                            NetworkEvidenceHistoryEndpoint(
+                                name = endpoint.optString("name", "Contrôle"),
+                                totalMs = if (endpoint.has("totalMs") && !endpoint.isNull("totalMs"))
+                                    endpoint.optLong("totalMs") else null,
+                                httpStatus = if (endpoint.has("httpStatus") && !endpoint.isNull("httpStatus"))
+                                    endpoint.optInt("httpStatus") else null,
+                                failure = if (endpoint.has("failure") && !endpoint.isNull("failure"))
+                                    endpoint.optString("failure") else null
+                            )
+                        )
+                    }
+                }
+                add(
+                    NetworkEvidenceHistoryEntry(
+                        id = item.optString("id", "legacy-" + index),
+                        timestampEpochMs = item.optLong("timestampEpochMs", 0L),
+                        networkLabel = item.optString("networkLabel", "Inconnu"),
+                        networkHandle = item.optLong("networkHandle", 0L),
+                        icmpTargetLabel = item.optString("icmpTargetLabel", "Cloudflare — référence publique"),
+                        icmpMeasurementKind = item.optString("icmpMeasurementKind", RttMeasurementKind.ICMP_ECHO_RTT.name),
+                        icmpSuccessful = item.optInt("icmpSuccessful", 0),
+                        icmpFailed = item.optInt("icmpFailed", 0),
+                        icmpMedianMs = if (item.has("icmpMedianMs") && !item.isNull("icmpMedianMs"))
+                            item.optDouble("icmpMedianMs") else null,
+                        icmpP95Ms = if (item.has("icmpP95Ms") && !item.isNull("icmpP95Ms"))
+                            item.optDouble("icmpP95Ms") else null,
+                        icmpLossPercent = item.optDouble("icmpLossPercent", 100.0),
+                        httpsCompleted = item.optInt("httpsCompleted", 0),
+                        httpsSuccessful = item.optInt("httpsSuccessful", 0),
+                        httpsEndpointCount = item.optInt("httpsEndpointCount", endpoints.size),
+                        verdict = item.optString("verdict", "UNKNOWN"),
+                        summary = item.optString("summary", ""),
+                        endpoints = endpoints
+                    )
+                )
+            }
+        }.filter { it.timestampEpochMs > 0L }
+    }
+
+    private fun showNetworkEvidenceHistory() {
+        val entries = readNetworkEvidenceHistory().sortedByDescending { it.timestampEpochMs }
+        if (entries.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Historique analyse croisée")
+                .setMessage("Aucun diagnostic croisé enregistré. Lance une analyse ICMP + HTTPS pour créer la première session.")
+                .setPositiveButton("FERMER", null)
+                .show()
+            return
+        }
+
+        val message = buildString {
+            append("30 dernières sessions maximum\n\n")
+            entries.take(10).forEach { entry ->
+                val date = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
+                    .format(Date(entry.timestampEpochMs))
+                val median = entry.icmpMedianMs?.let {
+                    String.format(Locale.US, "%.2f ms", it)
+                } ?: "indisponible"
+                val p95 = entry.icmpP95Ms?.let {
+                    String.format(Locale.US, "%.2f ms", it)
+                } ?: "indisponible"
+                append(date).append(" · ").append(entry.networkLabel).append("\n")
+                append("ICMP ").append(entry.icmpSuccessful).append("/")
+                    .append(entry.icmpAttemptCount).append(" · médiane ").append(median)
+                    .append(" · P95 ").append(p95)
+                    .append(" · pertes ").append(String.format(Locale.US, "%.1f%%", entry.icmpLossPercent))
+                    .append("\nHTTPS ").append(entry.httpsCompleted).append("/")
+                    .append(entry.httpsEndpointCount).append("\n")
+                append(entry.verdict).append("\n\n")
+            }
+
+            val comparison = NetworkEvidenceHistoryComparator.latestComparable(entries)
+            append("COMPARAISON DES DEUX DERNIÈRES SESSIONS COMPATIBLES\n")
+            if (comparison == null) {
+                append("Pas encore deux sessions comparables. Il faut le même réseau, le même nombre d'essais ICMP et les mêmes points HTTPS.")
+            } else {
+                val olderDate = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
+                    .format(Date(comparison.older.timestampEpochMs))
+                val newerDate = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
+                    .format(Date(comparison.newer.timestampEpochMs))
+                append(olderDate).append(" → ").append(newerDate).append("\n")
+                val medianDelta = comparison.icmpMedianDeltaMs?.let {
+                    String.format(Locale.US, "%+.2f ms", it)
+                } ?: "non calculable (médiane indisponible)"
+                append("Écart médiane ICMP : ").append(medianDelta).append("\n")
+                val p95Delta = comparison.icmpP95DeltaMs?.let {
+                    String.format(Locale.US, "%+.2f ms", it)
+                } ?: "non calculable (P95 indisponible)"
+                append("Écart P95 ICMP : ").append(p95Delta).append("\n")
+                comparison.endpointDeltas.forEach { delta ->
+                    append(delta.name).append(" : ")
+                    append(delta.totalMsDelta?.let { String.format(Locale.US, "%+d ms", it) }
+                        ?: "durée indisponible")
+                    if (delta.statusChanged) append(" · statut/échec modifié")
+                    append("\n")
+                }
+                append("\nLes écarts positifs indiquent une durée plus élevée dans la session récente. Les mesures HTTPS restent des contrôles publics, pas du ping CODM.")
+            }
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Historique analyse croisée")
+            .setMessage(message)
+            .setPositiveButton("FERMER", null)
+            .show()
     }
 
     private fun transportName(capabilities: NetworkCapabilities?): String = when {
@@ -3357,6 +3780,102 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun saveCompletedCodmMatchWindow(session: JSONObject) {
+        val matchId = session.optString("match_window_id", "").takeIf { it.isNotBlank() } ?: return
+        val startedAt = session.optLong("match_started_at_ms", 0L)
+        val endedAt = session.optLong("match_ended_at_ms", 0L)
+        val networkHandle = session.optLong("network_handle", 0L)
+        val networkLabel = session.optString("network_label", "Inconnu")
+        if (startedAt <= 0L || endedAt < startedAt || networkHandle == 0L ||
+            networkLabel == "Inconnu"
+        ) return
+
+        val history = runCatching {
+            JSONArray(preferences.getString("codm_match_windows", "[]"))
+        }.getOrElse { JSONArray() }
+        if ((0 until history.length()).any { history.optJSONObject(it)?.optString("matchId") == matchId }) {
+            return
+        }
+        history.put(JSONObject()
+            .put("matchId", matchId)
+            .put("startedAtEpochMs", startedAt)
+            .put("endedAtEpochMs", endedAt)
+            .put("networkLabel", networkLabel)
+            .put("networkHandle", networkHandle))
+        while (history.length() > 30) history.remove(0)
+        preferences.edit().putString("codm_match_windows", history.toString()).apply()
+        if (::endpointPhaseStatus.isInitialized) {
+            endpointPhaseStatus.text = "Match enregistré : fenêtre temporelle et réseau du tunnel conservés."
+        }
+    }
+
+    private fun showCodmMatchEvidenceHistory() {
+        val windowsJson = runCatching {
+            JSONArray(preferences.getString("codm_match_windows", "[]"))
+        }.getOrElse { JSONArray() }
+        if (windowsJson.length() == 0) {
+            AlertDialog.Builder(this)
+                .setTitle("Preuves de match CODM")
+                .setMessage("Aucune fenêtre de match complète enregistrée. Active l'observation, démarre le tunnel, puis utilise DÉBUT DU MATCH et FIN DU MATCH.")
+                .setPositiveButton("FERMER", null)
+                .show()
+            return
+        }
+
+        val snapshots = readNetworkEvidenceHistory()
+        val windows = buildList {
+            for (index in 0 until windowsJson.length()) {
+                val item = windowsJson.optJSONObject(index) ?: continue
+                val started = item.optLong("startedAtEpochMs", 0L)
+                val ended = item.optLong("endedAtEpochMs", 0L)
+                val handle = item.optLong("networkHandle", 0L)
+                val label = item.optString("networkLabel", "")
+                if (started <= 0L || ended < started || handle == 0L || label.isBlank()) continue
+                add(CodmMatchWindow(
+                    matchId = item.optString("matchId", "match-$index"),
+                    startedAtEpochMs = started,
+                    endedAtEpochMs = ended,
+                    networkLabel = label,
+                    networkHandle = handle
+                ))
+            }
+        }.sortedByDescending { it.startedAtEpochMs }
+
+        val message = buildString {
+            append("CORRÉLATION DES MESURES PUBLIQUES AUTOUR DES MATCHS\n")
+            append("Fenêtre de recherche : 15 minutes avant/après les marqueurs.\n\n")
+            windows.take(10).forEach { window ->
+                val date = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
+                    .format(Date(window.startedAtEpochMs))
+                val result = CodmMatchEvidenceCorrelator.correlate(window, snapshots)
+                append(date).append(" • ").append(window.networkLabel).append("\n")
+                append(when (result.status) {
+                    CodmMatchCorrelationStatus.CORRELATED_REFERENCE_EVIDENCE_ONLY -> "RÉFÉRENCES COMPARABLES"
+                    CodmMatchCorrelationStatus.MISSING_BEFORE_SNAPSHOT -> "MESURE AVANT MATCH MANQUANTE"
+                    CodmMatchCorrelationStatus.MISSING_AFTER_SNAPSHOT -> "MESURE APRÈS MATCH MANQUANTE"
+                    CodmMatchCorrelationStatus.NETWORK_IDENTITY_MISMATCH -> "IDENTITÉ RÉSEAU DIFFÉRENTE"
+                    CodmMatchCorrelationStatus.INCOMPATIBLE_REFERENCE_MEASUREMENTS -> "MESURES INCOMPATIBLES"
+                }).append("\n")
+                result.comparison?.let { comparison ->
+                    append("Médiane ICMP : ").append(comparison.icmpMedianDeltaMs?.let {
+                        String.format(Locale.US, "%+.2f ms", it)
+                    } ?: "indisponible").append("\n")
+                    append("P95 ICMP : ").append(comparison.icmpP95DeltaMs?.let {
+                        String.format(Locale.US, "%+.2f ms", it)
+                    } ?: "indisponible").append("\n")
+                }
+                append(result.explanation).append("\n\n")
+            }
+            append("IMPORTANT : ces mesures décrivent des destinations publiques de référence. Elles ne représentent pas le ping du serveur CODM et ne prouvent pas que le réseau a causé un problème en match.")
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Historique des preuves CODM")
+            .setMessage(message)
+            .setPositiveButton("FERMER", null)
+            .show()
+    }
+
     private fun markGamePhase(phase: GameSessionPhase) {
         if (!::endpointObservationOptInCheckBox.isInitialized ||
             !endpointObservationOptInCheckBox.isChecked || !vpnTunnelStartRequested
@@ -3396,6 +3915,7 @@ class MainActivity : Activity() {
         val enabled = intent.getBooleanExtra(NovaVpnService.EXTRA_ENDPOINTS_ENABLED, false)
         val sessionJson = intent.getStringExtra(NovaVpnService.EXTRA_ENDPOINT_SESSION_JSON)
         val session = sessionJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (session != null) saveCompletedCodmMatchWindow(session)
         if (!enabled && session == null) {
             endpointObservationResults.text =
                 "Observation désactivée. Active l'autorisation dédiée avant de démarrer le tunnel."

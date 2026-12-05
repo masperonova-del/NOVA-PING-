@@ -54,6 +54,46 @@ class GameEndpointObservationSessionPhaseTest {
     }
 
     @Test
+    fun explicitMatchMarkersRetainWindowTimesAndTunnelNetworkIdentity() {
+        val session = GameEndpointObservationSession(
+            gameId = "codm",
+            gameAppPackage = "com.activision.callofduty.shooter",
+            endpointObservationOptInGranted = true,
+            startedAtEpochMs = 1_000L
+        )
+        session.setNetworkIdentity("Wi-Fi", 77L)
+
+        assertTrue(session.markPhase(GameSessionPhase.LOBBY, 2_000L))
+        assertTrue(session.markPhase(GameSessionPhase.MATCH, 3_000L))
+        val duringMatch = session.summary()
+        assertEquals(3_000L, duringMatch.matchStartedAtEpochMs)
+        assertEquals(null, duringMatch.matchEndedAtEpochMs)
+        assertEquals("Wi-Fi", duringMatch.networkLabel)
+        assertEquals(77L, duringMatch.networkHandle)
+        assertTrue(duringMatch.matchWindowId!!.isNotBlank())
+
+        assertTrue(session.markPhase(GameSessionPhase.POST_MATCH, 8_000L))
+        val completed = session.summary()
+        assertEquals(3_000L, completed.matchStartedAtEpochMs)
+        assertEquals(8_000L, completed.matchEndedAtEpochMs)
+        assertEquals(duringMatch.matchWindowId, completed.matchWindowId)
+    }
+
+    @Test
+    fun postMatchWithoutMatchStartDoesNotCreateWindow() {
+        val session = GameEndpointObservationSession(
+            gameId = "codm",
+            gameAppPackage = "com.activision.callofduty.shooter",
+            endpointObservationOptInGranted = true
+        )
+        assertTrue(session.markPhase(GameSessionPhase.LOBBY, 2_000L))
+        assertTrue(session.markPhase(GameSessionPhase.POST_MATCH, 8_000L))
+        assertEquals(null, session.summary().matchWindowId)
+        assertEquals(null, session.summary().matchStartedAtEpochMs)
+        assertEquals(null, session.summary().matchEndedAtEpochMs)
+    }
+
+    @Test
     fun noPhaseEvidenceIsCreatedBeforeAnExplicitMarker() {
         val session = GameEndpointObservationSession(
             gameId = "codm",
