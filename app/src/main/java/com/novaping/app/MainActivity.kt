@@ -814,6 +814,13 @@ class MainActivity : Activity() {
             endpointPhaseButtons.add(markerButton)
             vpnConsentCard.addView(markerButton)
         }
+        vpnConsentCard.addView(Button(this).apply {
+            text = "HISTORIQUE DES PREUVES DE MATCH CODM"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener { showCodmMatchEvidenceHistory() }
+        })
         vpnConsentButton = Button(this).apply {
             text = "DÉMARRER LE TUNNEL VPN"
             isAllCaps = false
@@ -3773,6 +3780,102 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun saveCompletedCodmMatchWindow(session: JSONObject) {
+        val matchId = session.optString("match_window_id", "").takeIf { it.isNotBlank() } ?: return
+        val startedAt = session.optLong("match_started_at_ms", 0L)
+        val endedAt = session.optLong("match_ended_at_ms", 0L)
+        val networkHandle = session.optLong("network_handle", 0L)
+        val networkLabel = session.optString("network_label", "Inconnu")
+        if (startedAt <= 0L || endedAt < startedAt || networkHandle == 0L ||
+            networkLabel == "Inconnu"
+        ) return
+
+        val history = runCatching {
+            JSONArray(preferences.getString("codm_match_windows", "[]"))
+        }.getOrElse { JSONArray() }
+        if ((0 until history.length()).any { history.optJSONObject(it)?.optString("matchId") == matchId }) {
+            return
+        }
+        history.put(JSONObject()
+            .put("matchId", matchId)
+            .put("startedAtEpochMs", startedAt)
+            .put("endedAtEpochMs", endedAt)
+            .put("networkLabel", networkLabel)
+            .put("networkHandle", networkHandle))
+        while (history.length() > 30) history.remove(0)
+        preferences.edit().putString("codm_match_windows", history.toString()).apply()
+        if (::endpointPhaseStatus.isInitialized) {
+            endpointPhaseStatus.text = "Match enregistré : fenêtre temporelle et réseau du tunnel conservés."
+        }
+    }
+
+    private fun showCodmMatchEvidenceHistory() {
+        val windowsJson = runCatching {
+            JSONArray(preferences.getString("codm_match_windows", "[]"))
+        }.getOrElse { JSONArray() }
+        if (windowsJson.length() == 0) {
+            AlertDialog.Builder(this)
+                .setTitle("Preuves de match CODM")
+                .setMessage("Aucune fenêtre de match complète enregistrée. Active l'observation, démarre le tunnel, puis utilise DÉBUT DU MATCH et FIN DU MATCH.")
+                .setPositiveButton("FERMER", null)
+                .show()
+            return
+        }
+
+        val snapshots = readNetworkEvidenceHistory()
+        val windows = buildList {
+            for (index in 0 until windowsJson.length()) {
+                val item = windowsJson.optJSONObject(index) ?: continue
+                val started = item.optLong("startedAtEpochMs", 0L)
+                val ended = item.optLong("endedAtEpochMs", 0L)
+                val handle = item.optLong("networkHandle", 0L)
+                val label = item.optString("networkLabel", "")
+                if (started <= 0L || ended < started || handle == 0L || label.isBlank()) continue
+                add(CodmMatchWindow(
+                    matchId = item.optString("matchId", "match-$index"),
+                    startedAtEpochMs = started,
+                    endedAtEpochMs = ended,
+                    networkLabel = label,
+                    networkHandle = handle
+                ))
+            }
+        }.sortedByDescending { it.startedAtEpochMs }
+
+        val message = buildString {
+            append("CORRÉLATION DES MESURES PUBLIQUES AUTOUR DES MATCHS\n")
+            append("Fenêtre de recherche : 15 minutes avant/après les marqueurs.\n\n")
+            windows.take(10).forEach { window ->
+                val date = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
+                    .format(Date(window.startedAtEpochMs))
+                val result = CodmMatchEvidenceCorrelator.correlate(window, snapshots)
+                append(date).append(" • ").append(window.networkLabel).append("\n")
+                append(when (result.status) {
+                    CodmMatchCorrelationStatus.CORRELATED_REFERENCE_EVIDENCE_ONLY -> "RÉFÉRENCES COMPARABLES"
+                    CodmMatchCorrelationStatus.MISSING_BEFORE_SNAPSHOT -> "MESURE AVANT MATCH MANQUANTE"
+                    CodmMatchCorrelationStatus.MISSING_AFTER_SNAPSHOT -> "MESURE APRÈS MATCH MANQUANTE"
+                    CodmMatchCorrelationStatus.NETWORK_IDENTITY_MISMATCH -> "IDENTITÉ RÉSEAU DIFFÉRENTE"
+                    CodmMatchCorrelationStatus.INCOMPATIBLE_REFERENCE_MEASUREMENTS -> "MESURES INCOMPATIBLES"
+                }).append("\n")
+                result.comparison?.let { comparison ->
+                    append("Médiane ICMP : ").append(comparison.icmpMedianDeltaMs?.let {
+                        String.format(Locale.US, "%+.2f ms", it)
+                    } ?: "indisponible").append("\n")
+                    append("P95 ICMP : ").append(comparison.icmpP95DeltaMs?.let {
+                        String.format(Locale.US, "%+.2f ms", it)
+                    } ?: "indisponible").append("\n")
+                }
+                append(result.explanation).append("\n\n")
+            }
+            append("IMPORTANT : ces mesures décrivent des destinations publiques de référence. Elles ne représentent pas le ping du serveur CODM et ne prouvent pas que le réseau a causé un problème en match.")
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Historique des preuves CODM")
+            .setMessage(message)
+            .setPositiveButton("FERMER", null)
+            .show()
+    }
+
     private fun markGamePhase(phase: GameSessionPhase) {
         if (!::endpointObservationOptInCheckBox.isInitialized ||
             !endpointObservationOptInCheckBox.isChecked || !vpnTunnelStartRequested
@@ -3812,6 +3915,7 @@ class MainActivity : Activity() {
         val enabled = intent.getBooleanExtra(NovaVpnService.EXTRA_ENDPOINTS_ENABLED, false)
         val sessionJson = intent.getStringExtra(NovaVpnService.EXTRA_ENDPOINT_SESSION_JSON)
         val session = sessionJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (session != null) saveCompletedCodmMatchWindow(session)
         if (!enabled && session == null) {
             endpointObservationResults.text =
                 "Observation désactivée. Active l'autorisation dédiée avant de démarrer le tunnel."
