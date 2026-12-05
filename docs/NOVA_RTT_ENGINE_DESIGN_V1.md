@@ -113,3 +113,14 @@ No APK is required for this design milestone.
 - Missing, stale, network-mismatched, or incompatible snapshots produce explicit statuses; no delta is fabricated.
 - A successful result is labelled `CORRELATED_REFERENCE_EVIDENCE_ONLY` and explicitly states that it is not CODM server RTT and does not establish causation.
 - This milestone is a pure correlation model with unit tests. It does not yet claim automatic in-game ping extraction or a user-facing match timeline; those require a separate UI/lifecycle integration and device validation.
+
+
+## CODM match-window UI integration
+
+- The VPN observation session now records explicit match start/end timestamps from the user-operated phase markers.
+- It stores the exact Android underlay Network label and handle selected for the tunnel, not the VPN transport label.
+- The session summary broadcasts and persists the match-window ID, marker times, and underlay identity.
+- The app stores up to 30 completed match windows locally and exposes **HISTORIQUE DES PREUVES DE MATCH CODM**.
+- Each window is correlated against public ICMP + HTTPS snapshots only when snapshots exist within 15 minutes of the match boundaries and the exact underlay identity and reference parameters are compatible.
+- Missing or incompatible evidence is reported as such; the UI explicitly says these public references are not CODM server RTT and do not establish causation.
+- This remains a manual marker workflow. It does not infer match boundaries or inspect game payloads.
