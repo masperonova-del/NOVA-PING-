@@ -101,3 +101,15 @@ Implement the typed measurement contract, statistics tests, and a safe reference
 - Ping affiché par CODM (external/user-reported)
 
 No APK is required for this design milestone.
+
+
+## CODM match-window correlation milestone
+
+`CodmMatchEvidenceCorrelator` associates the closest compatible public-reference snapshot before an explicitly marked match start and after an explicitly marked match end.
+
+- Each snapshot must be within a bounded 15-minute window of its match boundary by default.
+- Both snapshots must match the exact transport label and Android Network handle recorded for the match window.
+- The existing history comparator must also accept the pair: same ICMP target/type/sample count and same ordered HTTPS controls.
+- Missing, stale, network-mismatched, or incompatible snapshots produce explicit statuses; no delta is fabricated.
+- A successful result is labelled `CORRELATED_REFERENCE_EVIDENCE_ONLY` and explicitly states that it is not CODM server RTT and does not establish causation.
+- This milestone is a pure correlation model with unit tests. It does not yet claim automatic in-game ping extraction or a user-facing match timeline; those require a separate UI/lifecycle integration and device validation.
