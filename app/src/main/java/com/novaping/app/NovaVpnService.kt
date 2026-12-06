@@ -959,6 +959,7 @@ internal class NovaVpnService : VpnService() {
     private fun endpointObservationSessionJson(
         summary: GameEndpointObservationSessionSummary
     ): String = JSONObject().apply {
+        put("game_id", summary.gameId)
         put("session_id", summary.sessionId)
         put("started_at_ms", summary.startedAtEpochMs)
         put("snapshot_at_ms", System.currentTimeMillis())
