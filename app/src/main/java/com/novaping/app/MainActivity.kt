@@ -3791,90 +3791,37 @@ class MainActivity : Activity() {
         ) return
 
         val gameId = session.optString("game_id", "codm").ifBlank { "other" }
-        val history = runCatching {
-            JSONArray(preferences.getString("game_session_windows", "[]"))
-        }.getOrElse { JSONArray() }
-        // One-time, backward-compatible migration of existing CODM match windows.
-        val legacy = runCatching {
-            JSONArray(preferences.getString("codm_match_windows", "[]"))
-        }.getOrElse { JSONArray() }
-        val knownIds = (0 until history.length()).mapNotNull {
-            history.optJSONObject(it)?.optString("sessionId")
-        }.toSet()
-        for (index in 0 until legacy.length()) {
-            val item = legacy.optJSONObject(index) ?: continue
-            val legacyId = item.optString("matchId", "legacy-$index")
-            if (legacyId in knownIds) continue
-            history.put(JSONObject()
-                .put("gameId", "codm")
-                .put("sessionId", legacyId)
-                .put("startedAtEpochMs", item.optLong("startedAtEpochMs"))
-                .put("endedAtEpochMs", item.optLong("endedAtEpochMs"))
-                .put("networkLabel", item.optString("networkLabel", "Inconnu"))
-                .put("networkHandle", item.optLong("networkHandle")))
-        }
-        if ((0 until history.length()).any { history.optJSONObject(it)?.optString("sessionId") == matchId }) {
-            return
-        }
-        history.put(JSONObject()
-            .put("gameId", gameId)
-            .put("sessionId", matchId)
-            .put("startedAtEpochMs", startedAt)
-            .put("endedAtEpochMs", endedAt)
-            .put("networkLabel", networkLabel)
-            .put("networkHandle", networkHandle))
-        while (history.length() > 30) history.remove(0)
-        preferences.edit().putString("game_session_windows", history.toString()).apply()
-        // Keep the legacy CODM key readable until the generic history UI lands.
+        val window = runCatching {
+            GameSessionWindow(gameId, matchId, startedAt, endedAt, networkLabel, networkHandle)
+        }.getOrNull() ?: return
+        val migrated = GameSessionHistoryStore.mergeLegacy(
+            preferences.getString("game_session_windows", "[]"),
+            preferences.getString("codm_match_windows", "[]")
+        )
+        val updated = GameSessionHistoryStore.append(migrated, window)
+        preferences.edit().putString("game_session_windows", updated).apply()
         if (gameId == "codm") {
-            val codm = JSONArray()
-            for (index in 0 until history.length()) {
-                val item = history.optJSONObject(index) ?: continue
-                if (item.optString("gameId") != "codm") continue
-                codm.put(JSONObject()
-                    .put("matchId", item.optString("sessionId"))
-                    .put("startedAtEpochMs", item.optLong("startedAtEpochMs"))
-                    .put("endedAtEpochMs", item.optLong("endedAtEpochMs"))
-                    .put("networkLabel", item.optString("networkLabel"))
-                    .put("networkHandle", item.optLong("networkHandle")))
-            }
-            preferences.edit().putString("codm_match_windows", codm.toString()).apply()
+            preferences.edit()
+                .putString("codm_match_windows", GameSessionHistoryStore.encodeLegacyCodm(updated))
+                .apply()
         }
         if (::endpointPhaseStatus.isInitialized) {
-            endpointPhaseStatus.text = "Match enregistré : fenêtre temporelle et réseau du tunnel conservés."
+            endpointPhaseStatus.text = "Session enregistrée : fenêtre temporelle et réseau du tunnel conservés."
         }
     }
 
     private fun showGameSessionEvidenceHistory() {
-        val windowsJson = runCatching {
-            JSONArray(preferences.getString("game_session_windows", "[]"))
-        }.getOrElse { JSONArray() }
-        val legacy = runCatching {
-            JSONArray(preferences.getString("codm_match_windows", "[]"))
-        }.getOrElse { JSONArray() }
-        // Migrate legacy CODM entries when opening history, even before another match is saved.
-        val knownIds = (0 until windowsJson.length()).mapNotNull {
-            windowsJson.optJSONObject(it)?.optString("sessionId")
-        }.toSet()
-        var migrated = false
-        for (index in 0 until legacy.length()) {
-            val item = legacy.optJSONObject(index) ?: continue
-            val id = item.optString("matchId", "legacy-$index")
-            if (id in knownIds) continue
-            windowsJson.put(JSONObject()
-                .put("gameId", "codm")
-                .put("sessionId", id)
-                .put("startedAtEpochMs", item.optLong("startedAtEpochMs"))
-                .put("endedAtEpochMs", item.optLong("endedAtEpochMs"))
-                .put("networkLabel", item.optString("networkLabel", "Inconnu"))
-                .put("networkHandle", item.optLong("networkHandle")))
-            migrated = true
+        val original = preferences.getString("game_session_windows", "[]")
+        val merged = GameSessionHistoryStore.mergeLegacy(
+            original,
+            preferences.getString("codm_match_windows", "[]")
+        )
+        if (merged != original) {
+            preferences.edit().putString("game_session_windows", merged).apply()
         }
-        if (migrated) {
-            while (windowsJson.length() > 30) windowsJson.remove(0)
-            preferences.edit().putString("game_session_windows", windowsJson.toString()).apply()
-        }
-        if (windowsJson.length() == 0) {
+        val windows = GameSessionHistoryStore.decode(merged)
+            .sortedByDescending { it.startedAtEpochMs }
+        if (windows.isEmpty()) {
             AlertDialog.Builder(this)
                 .setTitle("Historique des sessions de jeu")
                 .setMessage("Aucune session complète enregistrée. Active l’observation, démarre le tunnel, puis utilise DÉBUT DU MATCH et FIN DU MATCH.")
@@ -3883,42 +3830,28 @@ class MainActivity : Activity() {
             return
         }
         val snapshots = readNetworkEvidenceHistory()
-        val windows = buildList {
-            for (index in 0 until windowsJson.length()) {
-                val item = windowsJson.optJSONObject(index) ?: continue
-                val started = item.optLong("startedAtEpochMs", 0L)
-                val ended = item.optLong("endedAtEpochMs", 0L)
-                val handle = item.optLong("networkHandle", 0L)
-                val label = item.optString("networkLabel", "")
-                val gameId = item.optString("gameId", "codm").ifBlank { "other" }
-                if (started <= 0L || ended < started || handle == 0L || label.isBlank()) continue
-                runCatching {
-                    GameSessionWindow(gameId, item.optString("sessionId", "session-$index"), started, ended, label, handle)
-                }.getOrNull()?.let(::add)
-            }
-        }.sortedByDescending { it.startedAtEpochMs }
         val message = buildString {
-            append("CORRÉLATION DES MESURES PUBLIQUES AUTOUR DES SESSIONS\n")
-            append("Fenêtre de recherche : 15 minutes avant/après les marqueurs.\n")
-            append("Historique commun, données séparées par jeu.\n\n")
+            append("CORRÉLATION DES MESURES PUBLIQUES AUTOUR DES SESSIONS\\n")
+            append("Fenêtre de recherche : 15 minutes avant/après les marqueurs.\\n")
+            append("Historique commun, données séparées par jeu.\\n\\n")
             windows.take(10).forEach { window ->
                 val date = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date(window.startedAtEpochMs))
                 val gameName = GameCatalog.profiles.firstOrNull { it.id == window.gameId }?.displayName ?: "Jeu inconnu (${window.gameId})"
                 val result = GameSessionEvidenceCorrelator.correlate(window, snapshots)
-                append(gameName).append(" • ").append(date).append("\n")
-                append(window.networkLabel).append("\n")
+                append(gameName).append(" • ").append(date).append("\\n")
+                append(window.networkLabel).append("\\n")
                 append(when (result.status) {
                     GameSessionCorrelationStatus.CORRELATED_REFERENCE_EVIDENCE_ONLY -> "RÉFÉRENCES COMPARABLES"
                     GameSessionCorrelationStatus.MISSING_BEFORE_SNAPSHOT -> "MESURE AVANT SESSION MANQUANTE"
                     GameSessionCorrelationStatus.MISSING_AFTER_SNAPSHOT -> "MESURE APRÈS SESSION MANQUANTE"
                     GameSessionCorrelationStatus.NETWORK_IDENTITY_MISMATCH -> "IDENTITÉ RÉSEAU DIFFÉRENTE"
                     GameSessionCorrelationStatus.INCOMPATIBLE_REFERENCE_MEASUREMENTS -> "MESURES INCOMPATIBLES"
-                }).append("\n")
+                }).append("\\n")
                 result.comparison?.let { comparison ->
-                    append("Médiane ICMP : ").append(comparison.icmpMedianDeltaMs?.let { String.format(Locale.US, "%+.2f ms", it) } ?: "indisponible").append("\n")
-                    append("P95 ICMP : ").append(comparison.icmpP95DeltaMs?.let { String.format(Locale.US, "%+.2f ms", it) } ?: "indisponible").append("\n")
+                    append("Médiane ICMP : ").append(comparison.icmpMedianDeltaMs?.let { String.format(Locale.US, "%+.2f ms", it) } ?: "indisponible").append("\\n")
+                    append("P95 ICMP : ").append(comparison.icmpP95DeltaMs?.let { String.format(Locale.US, "%+.2f ms", it) } ?: "indisponible").append("\\n")
                 }
-                append(result.explanation).append("\n\n")
+                append(result.explanation).append("\\n\\n")
             }
             append("IMPORTANT : ces mesures décrivent des destinations publiques de référence. Elles ne représentent pas le ping du serveur de jeu et ne prouvent pas que le réseau a causé un problème en partie.")
         }
@@ -3928,6 +3861,7 @@ class MainActivity : Activity() {
             .setPositiveButton("FERMER", null)
             .show()
     }
+
     private fun markGamePhase(phase: GameSessionPhase) {
         if (!::endpointObservationOptInCheckBox.isInitialized ||
             !endpointObservationOptInCheckBox.isChecked || !vpnTunnelStartRequested
