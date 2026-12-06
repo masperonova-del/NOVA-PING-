@@ -1064,11 +1064,11 @@ class MainActivity : Activity() {
                         "ERREUR SOCKET / LIAISON"
                 }
                 val details = buildString {
-                    append("Réseau testé : ").append(networkName).append("\\n")
-                    append("Résultat : ").append(statusText).append("\\n\\n")
+                    append("Réseau testé : ").append(networkName).append("\n")
+                    append("Résultat : ").append(statusText).append("\n\n")
                     append(result.detail)
-                    result.errno?.let { append("\\nCode système (errno) : ").append(it) }
-                    append("\\n\\nCe diagnostic n'envoie aucun paquet. Même si le socket est accessible, le ping ICMP aller-retour reste à implémenter et à vérifier.")
+                    result.errno?.let { append("\nCode système (errno) : ").append(it) }
+                    append("\n\nCe diagnostic n'envoie aucun paquet. Même si le socket est accessible, le ping ICMP aller-retour reste à implémenter et à vérifier.")
                 }
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Diagnostic ICMP")
@@ -3831,27 +3831,27 @@ class MainActivity : Activity() {
         }
         val snapshots = readNetworkEvidenceHistory()
         val message = buildString {
-            append("CORRÉLATION DES MESURES PUBLIQUES AUTOUR DES SESSIONS\\n")
-            append("Fenêtre de recherche : 15 minutes avant/après les marqueurs.\\n")
-            append("Historique commun, données séparées par jeu.\\n\\n")
+            append("CORRÉLATION DES MESURES PUBLIQUES AUTOUR DES SESSIONS\n")
+            append("Fenêtre de recherche : 15 minutes avant/après les marqueurs.\n")
+            append("Historique commun, données séparées par jeu.\n\n")
             windows.take(10).forEach { window ->
                 val date = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date(window.startedAtEpochMs))
                 val gameName = GameCatalog.profiles.firstOrNull { it.id == window.gameId }?.displayName ?: "Jeu inconnu (${window.gameId})"
                 val result = GameSessionEvidenceCorrelator.correlate(window, snapshots)
-                append(gameName).append(" • ").append(date).append("\\n")
-                append(window.networkLabel).append("\\n")
+                append(gameName).append(" • ").append(date).append("\n")
+                append(window.networkLabel).append("\n")
                 append(when (result.status) {
                     GameSessionCorrelationStatus.CORRELATED_REFERENCE_EVIDENCE_ONLY -> "RÉFÉRENCES COMPARABLES"
                     GameSessionCorrelationStatus.MISSING_BEFORE_SNAPSHOT -> "MESURE AVANT SESSION MANQUANTE"
                     GameSessionCorrelationStatus.MISSING_AFTER_SNAPSHOT -> "MESURE APRÈS SESSION MANQUANTE"
                     GameSessionCorrelationStatus.NETWORK_IDENTITY_MISMATCH -> "IDENTITÉ RÉSEAU DIFFÉRENTE"
                     GameSessionCorrelationStatus.INCOMPATIBLE_REFERENCE_MEASUREMENTS -> "MESURES INCOMPATIBLES"
-                }).append("\\n")
+                }).append("\n")
                 result.comparison?.let { comparison ->
-                    append("Médiane ICMP : ").append(comparison.icmpMedianDeltaMs?.let { String.format(Locale.US, "%+.2f ms", it) } ?: "indisponible").append("\\n")
-                    append("P95 ICMP : ").append(comparison.icmpP95DeltaMs?.let { String.format(Locale.US, "%+.2f ms", it) } ?: "indisponible").append("\\n")
+                    append("Médiane ICMP : ").append(comparison.icmpMedianDeltaMs?.let { String.format(Locale.US, "%+.2f ms", it) } ?: "indisponible").append("\n")
+                    append("P95 ICMP : ").append(comparison.icmpP95DeltaMs?.let { String.format(Locale.US, "%+.2f ms", it) } ?: "indisponible").append("\n")
                 }
-                append(result.explanation).append("\\n\\n")
+                append(result.explanation).append("\n\n")
             }
             append("IMPORTANT : ces mesures décrivent des destinations publiques de référence. Elles ne représentent pas le ping du serveur de jeu et ne prouvent pas que le réseau a causé un problème en partie.")
         }
