@@ -124,3 +124,13 @@ No APK is required for this design milestone.
 - Each window is correlated against public ICMP + HTTPS snapshots only when snapshots exist within 15 minutes of the match boundaries and the exact underlay identity and reference parameters are compatible.
 - Missing or incompatible evidence is reported as such; the UI explicitly says these public references are not CODM server RTT and do not establish causation.
 - This remains a manual marker workflow. It does not infer match boundaries or inspect game payloads.
+
+
+## Multi-game core generalization milestone
+
+- `GameCatalog` now maps known Android package names to stable game IDs for CODM, PUBG Mobile, Free Fire, and Mobile Legends; unknown packages remain `other`.
+- The endpoint-observation session now receives its game ID from this central package resolver instead of a CODM-versus-other conditional.
+- `GameSessionEvidenceCorrelator` provides the shared before/after public-reference correlation contract for any game ID.
+- The existing `CodmMatchEvidenceCorrelator` remains as a compatibility facade for the current CODM history UI and delegates to the generic engine.
+- This does not verify game-server addresses or convert public-target RTT into game-server RTT. Game-specific endpoint evidence remains unverified until supported by reliable sources and device measurements.
+- The next milestone is to replace CODM-only UI persistence and labels with generic game-session history, while preserving existing stored CODM records during migration.
