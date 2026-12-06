@@ -815,11 +815,11 @@ class MainActivity : Activity() {
             vpnConsentCard.addView(markerButton)
         }
         vpnConsentCard.addView(Button(this).apply {
-            text = "HISTORIQUE DES PREUVES DE MATCH CODM"
+            text = "HISTORIQUE DES SESSIONS DE JEU"
             isAllCaps = false
             setTextColor(Color.WHITE)
             background = actionButtonBackground()
-            setOnClickListener { showCodmMatchEvidenceHistory() }
+            setOnClickListener { showGameSessionEvidenceHistory() }
         })
         vpnConsentButton = Button(this).apply {
             text = "DÉMARRER LE TUNNEL VPN"
@@ -3845,19 +3845,43 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showCodmMatchEvidenceHistory() {
+    private fun showGameSessionEvidenceHistory() {
         val windowsJson = runCatching {
+            JSONArray(preferences.getString("game_session_windows", "[]"))
+        }.getOrElse { JSONArray() }
+        val legacy = runCatching {
             JSONArray(preferences.getString("codm_match_windows", "[]"))
         }.getOrElse { JSONArray() }
+        // Migrate legacy CODM entries when opening history, even before another match is saved.
+        val knownIds = (0 until windowsJson.length()).mapNotNull {
+            windowsJson.optJSONObject(it)?.optString("sessionId")
+        }.toSet()
+        var migrated = false
+        for (index in 0 until legacy.length()) {
+            val item = legacy.optJSONObject(index) ?: continue
+            val id = item.optString("matchId", "legacy-$index")
+            if (id in knownIds) continue
+            windowsJson.put(JSONObject()
+                .put("gameId", "codm")
+                .put("sessionId", id)
+                .put("startedAtEpochMs", item.optLong("startedAtEpochMs"))
+                .put("endedAtEpochMs", item.optLong("endedAtEpochMs"))
+                .put("networkLabel", item.optString("networkLabel", "Inconnu"))
+                .put("networkHandle", item.optLong("networkHandle")))
+            migrated = true
+        }
+        if (migrated) {
+            while (windowsJson.length() > 30) windowsJson.remove(0)
+            preferences.edit().putString("game_session_windows", windowsJson.toString()).apply()
+        }
         if (windowsJson.length() == 0) {
             AlertDialog.Builder(this)
-                .setTitle("Preuves de match CODM")
-                .setMessage("Aucune fenêtre de match complète enregistrée. Active l'observation, démarre le tunnel, puis utilise DÉBUT DU MATCH et FIN DU MATCH.")
+                .setTitle("Historique des sessions de jeu")
+                .setMessage("Aucune session complète enregistrée. Active l’observation, démarre le tunnel, puis utilise DÉBUT DU MATCH et FIN DU MATCH.")
                 .setPositiveButton("FERMER", null)
                 .show()
             return
         }
-
         val snapshots = readNetworkEvidenceHistory()
         val windows = buildList {
             for (index in 0 until windowsJson.length()) {
@@ -3866,52 +3890,44 @@ class MainActivity : Activity() {
                 val ended = item.optLong("endedAtEpochMs", 0L)
                 val handle = item.optLong("networkHandle", 0L)
                 val label = item.optString("networkLabel", "")
+                val gameId = item.optString("gameId", "codm").ifBlank { "other" }
                 if (started <= 0L || ended < started || handle == 0L || label.isBlank()) continue
-                add(CodmMatchWindow(
-                    matchId = item.optString("matchId", "match-$index"),
-                    startedAtEpochMs = started,
-                    endedAtEpochMs = ended,
-                    networkLabel = label,
-                    networkHandle = handle
-                ))
+                runCatching {
+                    GameSessionWindow(gameId, item.optString("sessionId", "session-$index"), started, ended, label, handle)
+                }.getOrNull()?.let(::add)
             }
         }.sortedByDescending { it.startedAtEpochMs }
-
         val message = buildString {
-            append("CORRÉLATION DES MESURES PUBLIQUES AUTOUR DES MATCHS\n")
-            append("Fenêtre de recherche : 15 minutes avant/après les marqueurs.\n\n")
+            append("CORRÉLATION DES MESURES PUBLIQUES AUTOUR DES SESSIONS\n")
+            append("Fenêtre de recherche : 15 minutes avant/après les marqueurs.\n")
+            append("Historique commun, données séparées par jeu.\n\n")
             windows.take(10).forEach { window ->
-                val date = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
-                    .format(Date(window.startedAtEpochMs))
-                val result = CodmMatchEvidenceCorrelator.correlate(window, snapshots)
-                append(date).append(" • ").append(window.networkLabel).append("\n")
+                val date = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date(window.startedAtEpochMs))
+                val gameName = GameCatalog.profiles.firstOrNull { it.id == window.gameId }?.displayName ?: "Jeu inconnu (${window.gameId})"
+                val result = GameSessionEvidenceCorrelator.correlate(window, snapshots)
+                append(gameName).append(" • ").append(date).append("\n")
+                append(window.networkLabel).append("\n")
                 append(when (result.status) {
-                    CodmMatchCorrelationStatus.CORRELATED_REFERENCE_EVIDENCE_ONLY -> "RÉFÉRENCES COMPARABLES"
-                    CodmMatchCorrelationStatus.MISSING_BEFORE_SNAPSHOT -> "MESURE AVANT MATCH MANQUANTE"
-                    CodmMatchCorrelationStatus.MISSING_AFTER_SNAPSHOT -> "MESURE APRÈS MATCH MANQUANTE"
-                    CodmMatchCorrelationStatus.NETWORK_IDENTITY_MISMATCH -> "IDENTITÉ RÉSEAU DIFFÉRENTE"
-                    CodmMatchCorrelationStatus.INCOMPATIBLE_REFERENCE_MEASUREMENTS -> "MESURES INCOMPATIBLES"
+                    GameSessionCorrelationStatus.CORRELATED_REFERENCE_EVIDENCE_ONLY -> "RÉFÉRENCES COMPARABLES"
+                    GameSessionCorrelationStatus.MISSING_BEFORE_SNAPSHOT -> "MESURE AVANT SESSION MANQUANTE"
+                    GameSessionCorrelationStatus.MISSING_AFTER_SNAPSHOT -> "MESURE APRÈS SESSION MANQUANTE"
+                    GameSessionCorrelationStatus.NETWORK_IDENTITY_MISMATCH -> "IDENTITÉ RÉSEAU DIFFÉRENTE"
+                    GameSessionCorrelationStatus.INCOMPATIBLE_REFERENCE_MEASUREMENTS -> "MESURES INCOMPATIBLES"
                 }).append("\n")
                 result.comparison?.let { comparison ->
-                    append("Médiane ICMP : ").append(comparison.icmpMedianDeltaMs?.let {
-                        String.format(Locale.US, "%+.2f ms", it)
-                    } ?: "indisponible").append("\n")
-                    append("P95 ICMP : ").append(comparison.icmpP95DeltaMs?.let {
-                        String.format(Locale.US, "%+.2f ms", it)
-                    } ?: "indisponible").append("\n")
+                    append("Médiane ICMP : ").append(comparison.icmpMedianDeltaMs?.let { String.format(Locale.US, "%+.2f ms", it) } ?: "indisponible").append("\n")
+                    append("P95 ICMP : ").append(comparison.icmpP95DeltaMs?.let { String.format(Locale.US, "%+.2f ms", it) } ?: "indisponible").append("\n")
                 }
                 append(result.explanation).append("\n\n")
             }
-            append("IMPORTANT : ces mesures décrivent des destinations publiques de référence. Elles ne représentent pas le ping du serveur CODM et ne prouvent pas que le réseau a causé un problème en match.")
+            append("IMPORTANT : ces mesures décrivent des destinations publiques de référence. Elles ne représentent pas le ping du serveur de jeu et ne prouvent pas que le réseau a causé un problème en partie.")
         }
-
         AlertDialog.Builder(this)
-            .setTitle("Historique des preuves CODM")
+            .setTitle("Historique des sessions de jeu")
             .setMessage(message)
             .setPositiveButton("FERMER", null)
             .show()
     }
-
     private fun markGamePhase(phase: GameSessionPhase) {
         if (!::endpointObservationOptInCheckBox.isInitialized ||
             !endpointObservationOptInCheckBox.isChecked || !vpnTunnelStartRequested
