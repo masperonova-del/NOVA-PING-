@@ -1,10 +1,6 @@
 package com.novaping.app
 
-/**
- * Correlates public-reference network snapshots with an explicitly marked CODM
- * match window. This is temporal context only: it never converts public-target
- * RTT into CODM match-server RTT or proves that a network change caused lag.
- */
+/** Compatibility model for the existing CODM-specific history UI. */
 data class CodmMatchWindow(
     val matchId: String,
     val startedAtEpochMs: Long,
@@ -18,6 +14,15 @@ data class CodmMatchWindow(
         require(endedAtEpochMs >= startedAtEpochMs)
         require(networkLabel.isNotBlank())
     }
+
+    internal fun asGameSessionWindow() = GameSessionWindow(
+        gameId = "codm",
+        sessionId = matchId,
+        startedAtEpochMs = startedAtEpochMs,
+        endedAtEpochMs = endedAtEpochMs,
+        networkLabel = networkLabel,
+        networkHandle = networkHandle
+    )
 }
 
 enum class CodmMatchCorrelationStatus {
@@ -36,71 +41,35 @@ data class CodmMatchEvidenceCorrelation(
     val explanation: String
 )
 
+/** Legacy CODM entry point delegating all logic to the generic session correlator. */
 object CodmMatchEvidenceCorrelator {
-    const val DEFAULT_MAX_DISTANCE_MS = 15 * 60 * 1000L
+    const val DEFAULT_MAX_DISTANCE_MS = GameSessionEvidenceCorrelator.DEFAULT_MAX_DISTANCE_MS
 
-    /**
-     * Selects the closest snapshot before match start and the closest snapshot
-     * after match end. A snapshot must be within maxDistanceMs of its boundary.
-     * Both snapshots must have the same network identity as the marked window.
-     */
     fun correlate(
         window: CodmMatchWindow,
         entries: List<NetworkEvidenceHistoryEntry>,
         maxDistanceMs: Long = DEFAULT_MAX_DISTANCE_MS
     ): CodmMatchEvidenceCorrelation {
-        require(maxDistanceMs >= 0L)
-
-        val before = entries
-            .filter { it.timestampEpochMs <= window.startedAtEpochMs }
-            .filter { window.startedAtEpochMs - it.timestampEpochMs <= maxDistanceMs }
-            .maxByOrNull { it.timestampEpochMs }
-
-        val after = entries
-            .filter { it.timestampEpochMs >= window.endedAtEpochMs }
-            .filter { it.timestampEpochMs - window.endedAtEpochMs <= maxDistanceMs }
-            .minByOrNull { it.timestampEpochMs }
-
-        if (before == null) {
-            return CodmMatchEvidenceCorrelation(
-                CodmMatchCorrelationStatus.MISSING_BEFORE_SNAPSHOT,
-                null, after, null,
-                "Aucune mesure de référence suffisamment proche avant le début du match."
-            )
+        val result = GameSessionEvidenceCorrelator.correlate(
+            window.asGameSessionWindow(), entries, maxDistanceMs
+        )
+        val status = when (result.status) {
+            GameSessionCorrelationStatus.CORRELATED_REFERENCE_EVIDENCE_ONLY ->
+                CodmMatchCorrelationStatus.CORRELATED_REFERENCE_EVIDENCE_ONLY
+            GameSessionCorrelationStatus.MISSING_BEFORE_SNAPSHOT ->
+                CodmMatchCorrelationStatus.MISSING_BEFORE_SNAPSHOT
+            GameSessionCorrelationStatus.MISSING_AFTER_SNAPSHOT ->
+                CodmMatchCorrelationStatus.MISSING_AFTER_SNAPSHOT
+            GameSessionCorrelationStatus.NETWORK_IDENTITY_MISMATCH ->
+                CodmMatchCorrelationStatus.NETWORK_IDENTITY_MISMATCH
+            GameSessionCorrelationStatus.INCOMPATIBLE_REFERENCE_MEASUREMENTS ->
+                CodmMatchCorrelationStatus.INCOMPATIBLE_REFERENCE_MEASUREMENTS
         }
-        if (after == null) {
-            return CodmMatchEvidenceCorrelation(
-                CodmMatchCorrelationStatus.MISSING_AFTER_SNAPSHOT,
-                before, null, null,
-                "Aucune mesure de référence suffisamment proche après la fin du match."
-            )
-        }
-
-        val sameWindowNetwork = listOf(before, after).all {
-            it.networkLabel == window.networkLabel &&
-                it.networkHandle == window.networkHandle
-        }
-        if (!sameWindowNetwork) {
-            return CodmMatchEvidenceCorrelation(
-                CodmMatchCorrelationStatus.NETWORK_IDENTITY_MISMATCH,
-                before, after, null,
-                "Le réseau mesuré avant ou après le match ne correspond pas au réseau du marqueur de session."
-            )
-        }
-
-        val comparison = NetworkEvidenceHistoryComparator.compare(before, after)
-        if (comparison == null) {
-            return CodmMatchEvidenceCorrelation(
-                CodmMatchCorrelationStatus.INCOMPATIBLE_REFERENCE_MEASUREMENTS,
-                before, after, null,
-                "Les deux mesures ne partagent pas les mêmes paramètres de référence ; aucun écart n'est calculé."
-            )
-        }
-
-        return CodmMatchEvidenceCorrelation(
-            CodmMatchCorrelationStatus.CORRELATED_REFERENCE_EVIDENCE_ONLY,
-            before, after, comparison,
+        val explanation = if (status == CodmMatchCorrelationStatus.CORRELATED_REFERENCE_EVIDENCE_ONLY) {
             "Mesures publiques comparables avant et après le match. Cette corrélation décrit le réseau de référence, pas le ping du serveur CODM et n'établit aucune causalité."
+        } else result.explanation
+        return CodmMatchEvidenceCorrelation(
+            status, result.before, result.after, result.comparison, explanation
         )
     }
 }
