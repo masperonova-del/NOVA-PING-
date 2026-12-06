@@ -280,7 +280,7 @@ internal class NovaVpnService : VpnService() {
         endpointObservationSession?.clear()
         endpointObservationSession = if (endpointObservationOptInForStart) {
             GameEndpointObservationSession(
-                gameId = if (gamePackage == "com.activision.callofduty.shooter") "codm" else "other",
+                gameId = GameCatalog.findByPackageName(gamePackage).id,
                 gameAppPackage = gamePackage,
                 endpointObservationOptInGranted = true
             )
