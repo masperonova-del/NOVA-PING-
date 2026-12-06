@@ -3790,20 +3790,56 @@ class MainActivity : Activity() {
             networkLabel == "Inconnu"
         ) return
 
+        val gameId = session.optString("game_id", "codm").ifBlank { "other" }
         val history = runCatching {
+            JSONArray(preferences.getString("game_session_windows", "[]"))
+        }.getOrElse { JSONArray() }
+        // One-time, backward-compatible migration of existing CODM match windows.
+        val legacy = runCatching {
             JSONArray(preferences.getString("codm_match_windows", "[]"))
         }.getOrElse { JSONArray() }
-        if ((0 until history.length()).any { history.optJSONObject(it)?.optString("matchId") == matchId }) {
+        val knownIds = (0 until history.length()).mapNotNull {
+            history.optJSONObject(it)?.optString("sessionId")
+        }.toSet()
+        for (index in 0 until legacy.length()) {
+            val item = legacy.optJSONObject(index) ?: continue
+            val legacyId = item.optString("matchId", "legacy-$index")
+            if (legacyId in knownIds) continue
+            history.put(JSONObject()
+                .put("gameId", "codm")
+                .put("sessionId", legacyId)
+                .put("startedAtEpochMs", item.optLong("startedAtEpochMs"))
+                .put("endedAtEpochMs", item.optLong("endedAtEpochMs"))
+                .put("networkLabel", item.optString("networkLabel", "Inconnu"))
+                .put("networkHandle", item.optLong("networkHandle")))
+        }
+        if ((0 until history.length()).any { history.optJSONObject(it)?.optString("sessionId") == matchId }) {
             return
         }
         history.put(JSONObject()
-            .put("matchId", matchId)
+            .put("gameId", gameId)
+            .put("sessionId", matchId)
             .put("startedAtEpochMs", startedAt)
             .put("endedAtEpochMs", endedAt)
             .put("networkLabel", networkLabel)
             .put("networkHandle", networkHandle))
         while (history.length() > 30) history.remove(0)
-        preferences.edit().putString("codm_match_windows", history.toString()).apply()
+        preferences.edit().putString("game_session_windows", history.toString()).apply()
+        // Keep the legacy CODM key readable until the generic history UI lands.
+        if (gameId == "codm") {
+            val codm = JSONArray()
+            for (index in 0 until history.length()) {
+                val item = history.optJSONObject(index) ?: continue
+                if (item.optString("gameId") != "codm") continue
+                codm.put(JSONObject()
+                    .put("matchId", item.optString("sessionId"))
+                    .put("startedAtEpochMs", item.optLong("startedAtEpochMs"))
+                    .put("endedAtEpochMs", item.optLong("endedAtEpochMs"))
+                    .put("networkLabel", item.optString("networkLabel"))
+                    .put("networkHandle", item.optLong("networkHandle")))
+            }
+            preferences.edit().putString("codm_match_windows", codm.toString()).apply()
+        }
         if (::endpointPhaseStatus.isInitialized) {
             endpointPhaseStatus.text = "Match enregistré : fenêtre temporelle et réseau du tunnel conservés."
         }
