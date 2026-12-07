@@ -65,6 +65,10 @@ object GameAdapterRegistry {
 
     fun all(): List<GameAdapter> = adapters
 
+    /** Include known games even when an OEM omits CATEGORY_GAME metadata. */
+    fun isEligibleForGamePicker(packageName: String, isPlatformGameCategory: Boolean): Boolean =
+        findByPackageName(packageName) != null || isPlatformGameCategory
+
     fun findByPackageName(packageName: String): GameAdapter? =
         adapters.firstOrNull { it.supports(packageName) }
 
