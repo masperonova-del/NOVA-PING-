@@ -7,6 +7,7 @@ import java.util.UUID
  * Only packet headers are represented; payloads and application contents are excluded.
  */
 internal data class GameEndpointObservationSessionSummary(
+    val gameId: String,
     val sessionId: String,
     val startedAtEpochMs: Long,
     val endedAtEpochMs: Long?,
@@ -156,6 +157,7 @@ internal class GameEndpointObservationSession(
     @Synchronized
     fun summary(): GameEndpointObservationSessionSummary =
         GameEndpointObservationSessionSummary(
+            gameId = gameId,
             sessionId = sessionId,
             startedAtEpochMs = startedAtEpochMs,
             endedAtEpochMs = endedAtEpochMs,

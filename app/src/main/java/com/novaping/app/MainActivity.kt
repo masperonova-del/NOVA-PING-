@@ -124,6 +124,7 @@ class MainActivity : Activity() {
     private val tunnelReportExportRequestCode = 9106
     private val vpnConsentRequestCode = 9105
     private lateinit var vpnGameSpinner: Spinner
+    private lateinit var recentGameDetectionStatus: TextView
     private lateinit var vpnConsentStatus: TextView
     private lateinit var vpnConsentButton: Button
     private lateinit var endpointObservationOptInCheckBox: CheckBox
@@ -754,6 +755,23 @@ class MainActivity : Activity() {
             }
         }
         vpnConsentCard.addView(vpnGameSpinner)
+        recentGameDetectionStatus = label(
+            "Détection facultative inactive. Le choix manuel reste prioritaire.",
+            12f, mutedColor, false, Gravity.START
+        ).apply { setPadding(0, dp(8), 0, dp(4)) }
+        vpnConsentCard.addView(recentGameDetectionStatus)
+        vpnConsentCard.addView(Button(this).apply {
+            text = "DÉTECTER LE JEU AU PREMIER PLAN"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            isEnabled = installedGameApps.isNotEmpty()
+            setOnClickListener { detectCurrentGameAndSelect() }
+        })
+        vpnConsentCard.addView(label(
+            "Cette fonction demande l'accès spécial « Accès aux données d'utilisation » d'Android. Elle vérifie les derniers événements de premier plan (15 minutes) pour identifier un jeu reconnu. Ce contrôle est ponctuel, sans suivi continu, et ne démarre jamais le tunnel automatiquement.",
+            11f, mutedColor, false, Gravity.START
+        ).apply { setPadding(0, dp(2), 0, dp(10)) })
         vpnConsentCard.addView(label(
             "OBSERVATION DES ENDPOINTS — OPTIONNELLE",
             11f, accentColor, true, Gravity.START
@@ -815,11 +833,11 @@ class MainActivity : Activity() {
             vpnConsentCard.addView(markerButton)
         }
         vpnConsentCard.addView(Button(this).apply {
-            text = "HISTORIQUE DES PREUVES DE MATCH CODM"
+            text = "HISTORIQUE DES SESSIONS DE JEU"
             isAllCaps = false
             setTextColor(Color.WHITE)
             background = actionButtonBackground()
-            setOnClickListener { showCodmMatchEvidenceHistory() }
+            setOnClickListener { showGameSessionEvidenceHistory() }
         })
         vpnConsentButton = Button(this).apply {
             text = "DÉMARRER LE TUNNEL VPN"
@@ -1064,11 +1082,11 @@ class MainActivity : Activity() {
                         "ERREUR SOCKET / LIAISON"
                 }
                 val details = buildString {
-                    append("Réseau testé : ").append(networkName).append("\\n")
-                    append("Résultat : ").append(statusText).append("\\n\\n")
+                    append("Réseau testé : ").append(networkName).append("\n")
+                    append("Résultat : ").append(statusText).append("\n\n")
                     append(result.detail)
-                    result.errno?.let { append("\\nCode système (errno) : ").append(it) }
-                    append("\\n\\nCe diagnostic n'envoie aucun paquet. Même si le socket est accessible, le ping ICMP aller-retour reste à implémenter et à vérifier.")
+                    result.errno?.let { append("\nCode système (errno) : ").append(it) }
+                    append("\n\nCe diagnostic n'envoie aucun paquet. Même si le socket est accessible, le ping ICMP aller-retour reste à implémenter et à vérifier.")
                 }
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Diagnostic ICMP")
@@ -3729,6 +3747,47 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun detectCurrentGameAndSelect() {
+        if (!ForegroundGameUsageAccess.hasUsageAccess(this)) {
+            recentGameDetectionStatus.text =
+                "Autorisation requise : active « Accès aux données d'utilisation » pour NOVA PING dans les paramètres Android, puis relance la détection."
+            recentGameDetectionStatus.setTextColor(Color.rgb(255, 190, 110))
+            try {
+                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            } catch (_: Exception) {
+                Toast.makeText(
+                    this,
+                    "Ouvre Paramètres Android > Accès spécial des applications > Accès aux données d'utilisation.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            return
+        }
+
+        val detectedPackage = ForegroundGameUsageAccess.findCurrentKnownForegroundGame(this)
+        if (detectedPackage.isNullOrBlank()) {
+            recentGameDetectionStatus.text =
+                "Aucun jeu reconnu actuellement au premier plan n'a été détecté. Le choix manuel reste disponible."
+            recentGameDetectionStatus.setTextColor(mutedColor)
+            return
+        }
+
+        val index = installedGameApps.indexOfFirst { it.packageName == detectedPackage }
+        if (index < 0) {
+            recentGameDetectionStatus.text =
+                "Un jeu reconnu a été repéré, mais il n'est pas disponible dans la liste actuelle. Actualise l'application ou choisis manuellement."
+            recentGameDetectionStatus.setTextColor(Color.rgb(255, 190, 110))
+            return
+        }
+
+        vpnGameSpinner.setSelection(index)
+        selectedVpnGamePackage = detectedPackage
+        val label = installedGameApps[index].label
+        recentGameDetectionStatus.text =
+            "Jeu au premier plan détecté : $label. Sélection mise à jour ; aucun tunnel n'a été démarré."
+        recentGameDetectionStatus.setTextColor(Color.rgb(100, 210, 150))
+    }
+
     private fun loadInstalledLaunchableApps(): List<InstalledLaunchableApp> {
         val launchIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         return packageManager.queryIntentActivities(launchIntent, 0)
@@ -3739,7 +3798,12 @@ class MainActivity : Activity() {
                 if ((appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) {
                     return@mapNotNull null
                 }
-                if (appInfo.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) {
+                val isPlatformGameCategory =
+                    appInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
+                if (!GameAdapterRegistry.isEligibleForGamePicker(
+                    activityInfo.packageName,
+                    isPlatformGameCategory
+                )) {
                     return@mapNotNull null
                 }
                 InstalledLaunchableApp(
@@ -3790,87 +3854,73 @@ class MainActivity : Activity() {
             networkLabel == "Inconnu"
         ) return
 
-        val history = runCatching {
-            JSONArray(preferences.getString("codm_match_windows", "[]"))
-        }.getOrElse { JSONArray() }
-        if ((0 until history.length()).any { history.optJSONObject(it)?.optString("matchId") == matchId }) {
-            return
+        val gameId = session.optString("game_id", "codm").ifBlank { "other" }
+        val window = runCatching {
+            GameSessionWindow(gameId, matchId, startedAt, endedAt, networkLabel, networkHandle)
+        }.getOrNull() ?: return
+        val migrated = GameSessionHistoryStore.mergeLegacy(
+            preferences.getString("game_session_windows", "[]"),
+            preferences.getString("codm_match_windows", "[]")
+        )
+        val updated = GameSessionHistoryStore.append(migrated, window)
+        preferences.edit().putString("game_session_windows", updated).apply()
+        if (gameId == "codm") {
+            preferences.edit()
+                .putString("codm_match_windows", GameSessionHistoryStore.encodeLegacyCodm(updated))
+                .apply()
         }
-        history.put(JSONObject()
-            .put("matchId", matchId)
-            .put("startedAtEpochMs", startedAt)
-            .put("endedAtEpochMs", endedAt)
-            .put("networkLabel", networkLabel)
-            .put("networkHandle", networkHandle))
-        while (history.length() > 30) history.remove(0)
-        preferences.edit().putString("codm_match_windows", history.toString()).apply()
         if (::endpointPhaseStatus.isInitialized) {
-            endpointPhaseStatus.text = "Match enregistré : fenêtre temporelle et réseau du tunnel conservés."
+            endpointPhaseStatus.text = "Session enregistrée : fenêtre temporelle et réseau du tunnel conservés."
         }
     }
 
-    private fun showCodmMatchEvidenceHistory() {
-        val windowsJson = runCatching {
-            JSONArray(preferences.getString("codm_match_windows", "[]"))
-        }.getOrElse { JSONArray() }
-        if (windowsJson.length() == 0) {
+    private fun showGameSessionEvidenceHistory() {
+        val original = preferences.getString("game_session_windows", "[]")
+        val merged = GameSessionHistoryStore.mergeLegacy(
+            original,
+            preferences.getString("codm_match_windows", "[]")
+        )
+        if (merged != original) {
+            preferences.edit().putString("game_session_windows", merged).apply()
+        }
+        val windows = GameSessionHistoryStore.decode(merged)
+            .sortedByDescending { it.startedAtEpochMs }
+        if (windows.isEmpty()) {
             AlertDialog.Builder(this)
-                .setTitle("Preuves de match CODM")
-                .setMessage("Aucune fenêtre de match complète enregistrée. Active l'observation, démarre le tunnel, puis utilise DÉBUT DU MATCH et FIN DU MATCH.")
+                .setTitle("Historique des sessions de jeu")
+                .setMessage("Aucune session complète enregistrée. Active l’observation, démarre le tunnel, puis utilise DÉBUT DU MATCH et FIN DU MATCH.")
                 .setPositiveButton("FERMER", null)
                 .show()
             return
         }
-
         val snapshots = readNetworkEvidenceHistory()
-        val windows = buildList {
-            for (index in 0 until windowsJson.length()) {
-                val item = windowsJson.optJSONObject(index) ?: continue
-                val started = item.optLong("startedAtEpochMs", 0L)
-                val ended = item.optLong("endedAtEpochMs", 0L)
-                val handle = item.optLong("networkHandle", 0L)
-                val label = item.optString("networkLabel", "")
-                if (started <= 0L || ended < started || handle == 0L || label.isBlank()) continue
-                add(CodmMatchWindow(
-                    matchId = item.optString("matchId", "match-$index"),
-                    startedAtEpochMs = started,
-                    endedAtEpochMs = ended,
-                    networkLabel = label,
-                    networkHandle = handle
-                ))
-            }
-        }.sortedByDescending { it.startedAtEpochMs }
-
         val message = buildString {
-            append("CORRÉLATION DES MESURES PUBLIQUES AUTOUR DES MATCHS\n")
-            append("Fenêtre de recherche : 15 minutes avant/après les marqueurs.\n\n")
+            append("CORRÉLATION DES MESURES PUBLIQUES AUTOUR DES SESSIONS\n")
+            append("Fenêtre de recherche : 15 minutes avant/après les marqueurs.\n")
+            append("Historique commun, données séparées par jeu.\n\n")
             windows.take(10).forEach { window ->
-                val date = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
-                    .format(Date(window.startedAtEpochMs))
-                val result = CodmMatchEvidenceCorrelator.correlate(window, snapshots)
-                append(date).append(" • ").append(window.networkLabel).append("\n")
+                val date = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date(window.startedAtEpochMs))
+                val gameName = GameCatalog.profiles.firstOrNull { it.id == window.gameId }?.displayName ?: "Jeu inconnu (${window.gameId})"
+                val result = GameSessionEvidenceCorrelator.correlate(window, snapshots)
+                append(gameName).append(" • ").append(date).append("\n")
+                append(window.networkLabel).append("\n")
                 append(when (result.status) {
-                    CodmMatchCorrelationStatus.CORRELATED_REFERENCE_EVIDENCE_ONLY -> "RÉFÉRENCES COMPARABLES"
-                    CodmMatchCorrelationStatus.MISSING_BEFORE_SNAPSHOT -> "MESURE AVANT MATCH MANQUANTE"
-                    CodmMatchCorrelationStatus.MISSING_AFTER_SNAPSHOT -> "MESURE APRÈS MATCH MANQUANTE"
-                    CodmMatchCorrelationStatus.NETWORK_IDENTITY_MISMATCH -> "IDENTITÉ RÉSEAU DIFFÉRENTE"
-                    CodmMatchCorrelationStatus.INCOMPATIBLE_REFERENCE_MEASUREMENTS -> "MESURES INCOMPATIBLES"
+                    GameSessionCorrelationStatus.CORRELATED_REFERENCE_EVIDENCE_ONLY -> "RÉFÉRENCES COMPARABLES"
+                    GameSessionCorrelationStatus.MISSING_BEFORE_SNAPSHOT -> "MESURE AVANT SESSION MANQUANTE"
+                    GameSessionCorrelationStatus.MISSING_AFTER_SNAPSHOT -> "MESURE APRÈS SESSION MANQUANTE"
+                    GameSessionCorrelationStatus.NETWORK_IDENTITY_MISMATCH -> "IDENTITÉ RÉSEAU DIFFÉRENTE"
+                    GameSessionCorrelationStatus.INCOMPATIBLE_REFERENCE_MEASUREMENTS -> "MESURES INCOMPATIBLES"
                 }).append("\n")
                 result.comparison?.let { comparison ->
-                    append("Médiane ICMP : ").append(comparison.icmpMedianDeltaMs?.let {
-                        String.format(Locale.US, "%+.2f ms", it)
-                    } ?: "indisponible").append("\n")
-                    append("P95 ICMP : ").append(comparison.icmpP95DeltaMs?.let {
-                        String.format(Locale.US, "%+.2f ms", it)
-                    } ?: "indisponible").append("\n")
+                    append("Médiane ICMP : ").append(comparison.icmpMedianDeltaMs?.let { String.format(Locale.US, "%+.2f ms", it) } ?: "indisponible").append("\n")
+                    append("P95 ICMP : ").append(comparison.icmpP95DeltaMs?.let { String.format(Locale.US, "%+.2f ms", it) } ?: "indisponible").append("\n")
                 }
                 append(result.explanation).append("\n\n")
             }
-            append("IMPORTANT : ces mesures décrivent des destinations publiques de référence. Elles ne représentent pas le ping du serveur CODM et ne prouvent pas que le réseau a causé un problème en match.")
+            append("IMPORTANT : ces mesures décrivent des destinations publiques de référence. Elles ne représentent pas le ping du serveur de jeu et ne prouvent pas que le réseau a causé un problème en partie.")
         }
-
         AlertDialog.Builder(this)
-            .setTitle("Historique des preuves CODM")
+            .setTitle("Historique des sessions de jeu")
             .setMessage(message)
             .setPositiveButton("FERMER", null)
             .show()
