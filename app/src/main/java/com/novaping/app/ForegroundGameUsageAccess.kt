@@ -15,7 +15,7 @@ internal data class GameForegroundEvent(
 
 internal object GameForegroundEventSelector {
     fun selectCurrentKnownForegroundGame(
-        events: List<GameLaunchEvent>,
+        events: List<GameForegroundEvent>,
         nowMillis: Long,
         lookbackMillis: Long = 15 * 60 * 1000L
     ): String? = events
