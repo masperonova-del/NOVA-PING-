@@ -134,6 +134,7 @@ class MainActivity : Activity() {
     private val endpointPhaseButtons = mutableListOf<Button>()
     private var installedGameApps: List<InstalledLaunchableApp> = emptyList()
     private var selectedVpnGamePackage: String? = null
+    private var syncingGameSelection = false
     private var vpnTunnelStartRequested = false
     private var vpnStateReceiverRegistered = false
     private val vpnStateReceiver = object : BroadcastReceiver() {
@@ -573,6 +574,7 @@ class MainActivity : Activity() {
             ) {
                 refreshGameEvidenceStatus(position)
                 refreshGameNetworkReference(position)
+                if (!syncingGameSelection) syncVpnAppFromGameProfile(position)
             }
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
         }
@@ -748,6 +750,7 @@ class MainActivity : Activity() {
                     position: Int, id: Long
                 ) {
                     selectedVpnGamePackage = installedGameApps.getOrNull(position)?.packageName
+                    if (!syncingGameSelection) syncGameProfileFromVpnApp(position)
                 }
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {
                     selectedVpnGamePackage = null
@@ -3747,6 +3750,39 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun syncGameProfileFromVpnApp(appIndex: Int) {
+        if (!::gameSpinner.isInitialized) return
+        val selectedApp = installedGameApps.getOrNull(appIndex) ?: return
+        val profile = GameCatalog.findByPackageName(selectedApp.packageName)
+        val profileIndex = GameCatalog.profiles.indexOfFirst { it.id == profile.id }
+        if (profileIndex < 0 || gameSpinner.selectedItemPosition == profileIndex) return
+
+        syncingGameSelection = true
+        try {
+            gameSpinner.setSelection(profileIndex)
+        } finally {
+            syncingGameSelection = false
+        }
+    }
+
+    private fun syncVpnAppFromGameProfile(profileIndex: Int) {
+        if (!::vpnGameSpinner.isInitialized) return
+        val profile = GameCatalog.profiles.getOrNull(profileIndex) ?: return
+        val appIndex = installedGameApps.indexOfFirst { it.packageName in profile.packageNames }
+        if (appIndex < 0) return
+
+        val packageName = installedGameApps[appIndex].packageName
+        selectedVpnGamePackage = packageName
+        if (vpnGameSpinner.selectedItemPosition == appIndex) return
+
+        syncingGameSelection = true
+        try {
+            vpnGameSpinner.setSelection(appIndex)
+        } finally {
+            syncingGameSelection = false
+        }
+    }
+
     private fun detectCurrentGameAndSelect() {
         if (!ForegroundGameUsageAccess.hasUsageAccess(this)) {
             recentGameDetectionStatus.text =
@@ -3782,6 +3818,7 @@ class MainActivity : Activity() {
 
         vpnGameSpinner.setSelection(index)
         selectedVpnGamePackage = detectedPackage
+        syncGameProfileFromVpnApp(index)
         val label = installedGameApps[index].label
         recentGameDetectionStatus.text =
             "Jeu au premier plan détecté : $label. Sélection mise à jour ; aucun tunnel n'a été démarré."
