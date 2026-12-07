@@ -761,15 +761,15 @@ class MainActivity : Activity() {
         ).apply { setPadding(0, dp(8), 0, dp(4)) }
         vpnConsentCard.addView(recentGameDetectionStatus)
         vpnConsentCard.addView(Button(this).apply {
-            text = "AUTODÉTECTER LE DERNIER JEU UTILISÉ"
+            text = "DÉTECTER LE JEU AU PREMIER PLAN"
             isAllCaps = false
             setTextColor(Color.WHITE)
             background = actionButtonBackground()
             isEnabled = installedGameApps.isNotEmpty()
-            setOnClickListener { detectRecentGameAndSelect() }
+            setOnClickListener { detectCurrentGameAndSelect() }
         })
         vpnConsentCard.addView(label(
-            "Cette fonction demande l'accès spécial « Accès aux données d'utilisation » d'Android. Elle consulte uniquement les lancements récents des jeux reconnus (15 minutes), sans suivi continu. Elle ne démarre jamais le tunnel automatiquement.",
+            "Cette fonction demande l'accès spécial « Accès aux données d'utilisation » d'Android. Elle vérifie les derniers événements de premier plan (15 minutes) pour identifier un jeu reconnu. Ce contrôle est ponctuel, sans suivi continu, et ne démarre jamais le tunnel automatiquement.",
             11f, mutedColor, false, Gravity.START
         ).apply { setPadding(0, dp(2), 0, dp(10)) })
         vpnConsentCard.addView(label(
@@ -3747,7 +3747,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun detectRecentGameAndSelect() {
+    private fun detectCurrentGameAndSelect() {
         if (!ForegroundGameUsageAccess.hasUsageAccess(this)) {
             recentGameDetectionStatus.text =
                 "Autorisation requise : active « Accès aux données d'utilisation » pour NOVA PING dans les paramètres Android, puis relance la détection."
@@ -3764,10 +3764,10 @@ class MainActivity : Activity() {
             return
         }
 
-        val detectedPackage = ForegroundGameUsageAccess.findMostRecentlyUsedKnownGame(this)
+        val detectedPackage = ForegroundGameUsageAccess.findCurrentKnownForegroundGame(this)
         if (detectedPackage.isNullOrBlank()) {
             recentGameDetectionStatus.text =
-                "Aucun lancement récent d'un jeu reconnu trouvé dans les 15 dernières minutes. Le choix manuel reste disponible."
+                "Aucun jeu reconnu actuellement au premier plan n'a été détecté. Le choix manuel reste disponible."
             recentGameDetectionStatus.setTextColor(mutedColor)
             return
         }
@@ -3784,7 +3784,7 @@ class MainActivity : Activity() {
         selectedVpnGamePackage = detectedPackage
         val label = installedGameApps[index].label
         recentGameDetectionStatus.text =
-            "Dernier jeu reconnu : $label. Sélection mise à jour ; aucun tunnel n'a été démarré."
+            "Jeu au premier plan détecté : $label. Sélection mise à jour ; aucun tunnel n'a été démarré."
         recentGameDetectionStatus.setTextColor(Color.rgb(100, 210, 150))
     }
 
