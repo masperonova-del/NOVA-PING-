@@ -124,6 +124,7 @@ class MainActivity : Activity() {
     private val tunnelReportExportRequestCode = 9106
     private val vpnConsentRequestCode = 9105
     private lateinit var vpnGameSpinner: Spinner
+    private lateinit var recentGameDetectionStatus: TextView
     private lateinit var vpnConsentStatus: TextView
     private lateinit var vpnConsentButton: Button
     private lateinit var endpointObservationOptInCheckBox: CheckBox
@@ -754,6 +755,23 @@ class MainActivity : Activity() {
             }
         }
         vpnConsentCard.addView(vpnGameSpinner)
+        recentGameDetectionStatus = label(
+            "Détection facultative inactive. Le choix manuel reste prioritaire.",
+            12f, mutedColor, false, Gravity.START
+        ).apply { setPadding(0, dp(8), 0, dp(4)) }
+        vpnConsentCard.addView(recentGameDetectionStatus)
+        vpnConsentCard.addView(Button(this).apply {
+            text = "AUTODÉTECTER LE DERNIER JEU UTILISÉ"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            isEnabled = installedGameApps.isNotEmpty()
+            setOnClickListener { detectRecentGameAndSelect() }
+        })
+        vpnConsentCard.addView(label(
+            "Cette fonction demande l'accès spécial « Accès aux données d'utilisation » d'Android. Elle consulte uniquement les lancements récents des jeux reconnus (15 minutes), sans suivi continu. Elle ne démarre jamais le tunnel automatiquement.",
+            11f, mutedColor, false, Gravity.START
+        ).apply { setPadding(0, dp(2), 0, dp(10)) })
         vpnConsentCard.addView(label(
             "OBSERVATION DES ENDPOINTS — OPTIONNELLE",
             11f, accentColor, true, Gravity.START
@@ -3727,6 +3745,47 @@ class MainActivity : Activity() {
         } catch (error: Exception) {
             Toast.makeText(this, "Échec de l'export : ${error.message ?: "erreur inconnue"}", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun detectRecentGameAndSelect() {
+        if (!ForegroundGameUsageAccess.hasUsageAccess(this)) {
+            recentGameDetectionStatus.text =
+                "Autorisation requise : active « Accès aux données d'utilisation » pour NOVA PING dans les paramètres Android, puis relance la détection."
+            recentGameDetectionStatus.setTextColor(Color.rgb(255, 190, 110))
+            try {
+                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            } catch (_: Exception) {
+                Toast.makeText(
+                    this,
+                    "Ouvre Paramètres Android > Accès spécial des applications > Accès aux données d'utilisation.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            return
+        }
+
+        val detectedPackage = ForegroundGameUsageAccess.findMostRecentlyUsedKnownGame(this)
+        if (detectedPackage.isNullOrBlank()) {
+            recentGameDetectionStatus.text =
+                "Aucun lancement récent d'un jeu reconnu trouvé dans les 15 dernières minutes. Le choix manuel reste disponible."
+            recentGameDetectionStatus.setTextColor(mutedColor)
+            return
+        }
+
+        val index = installedGameApps.indexOfFirst { it.packageName == detectedPackage }
+        if (index < 0) {
+            recentGameDetectionStatus.text =
+                "Un jeu reconnu a été repéré, mais il n'est pas disponible dans la liste actuelle. Actualise l'application ou choisis manuellement."
+            recentGameDetectionStatus.setTextColor(Color.rgb(255, 190, 110))
+            return
+        }
+
+        vpnGameSpinner.setSelection(index)
+        selectedVpnGamePackage = detectedPackage
+        val label = installedGameApps[index].label
+        recentGameDetectionStatus.text =
+            "Dernier jeu reconnu : $label. Sélection mise à jour ; aucun tunnel n'a été démarré."
+        recentGameDetectionStatus.setTextColor(Color.rgb(100, 210, 150))
     }
 
     private fun loadInstalledLaunchableApps(): List<InstalledLaunchableApp> {
