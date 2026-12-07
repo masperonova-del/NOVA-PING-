@@ -7,22 +7,24 @@ import android.content.Context
 import android.os.Build
 import android.os.Process
 
-internal data class GameLaunchEvent(
+internal data class GameForegroundEvent(
     val packageName: String,
-    val timestampMillis: Long
+    val timestampMillis: Long,
+    val isForeground: Boolean
 )
 
-internal object GameLaunchEventSelector {
-    fun selectMostRecentKnownGame(
+internal object GameForegroundEventSelector {
+    fun selectCurrentKnownForegroundGame(
         events: List<GameLaunchEvent>,
         nowMillis: Long,
         lookbackMillis: Long = 15 * 60 * 1000L
     ): String? = events
         .asSequence()
         .filter { it.timestampMillis in (nowMillis - lookbackMillis)..nowMillis }
-        .filter { GameAdapterRegistry.findByPackageName(it.packageName) != null }
         .maxByOrNull { it.timestampMillis }
+        ?.takeIf { it.isForeground }
         ?.packageName
+        ?.takeIf { GameAdapterRegistry.findByPackageName(it) != null }
 }
 
 internal object ForegroundGameUsageAccess {
@@ -35,28 +37,38 @@ internal object ForegroundGameUsageAccess {
         ) == AppOpsManager.MODE_ALLOWED
     }
 
-    fun findMostRecentlyUsedKnownGame(
+    fun findCurrentKnownForegroundGame(
         context: Context,
         nowMillis: Long = System.currentTimeMillis()
     ): String? {
         if (!hasUsageAccess(context)) return null
         val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val events = manager.queryEvents(nowMillis - 15 * 60 * 1000L, nowMillis)
-        val launches = mutableListOf<GameLaunchEvent>()
+        val foregroundEvents = mutableListOf<GameForegroundEvent>()
         val event = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             val isForegroundEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
+                when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> true
+                    UsageEvents.Event.ACTIVITY_PAUSED -> false
+                    else -> null
+                }
             } else {
                 @Suppress("DEPRECATION")
-                event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
-            }
-            if (isForegroundEvent) {
-                val packageName = event.packageName ?: continue
-                launches += GameLaunchEvent(packageName, event.timeStamp)
-            }
+                when (event.eventType) {
+                    UsageEvents.Event.MOVE_TO_FOREGROUND -> true
+                    UsageEvents.Event.MOVE_TO_BACKGROUND -> false
+                    else -> null
+                }
+            } ?: continue
+            val packageName = event.packageName ?: continue
+            foregroundEvents += GameForegroundEvent(
+                packageName = packageName,
+                timestampMillis = event.timeStamp,
+                isForeground = isForegroundEvent
+            )
         }
-        return GameLaunchEventSelector.selectMostRecentKnownGame(launches, nowMillis)
+        return GameForegroundEventSelector.selectCurrentKnownForegroundGame(foregroundEvents, nowMillis)
     }
 }
