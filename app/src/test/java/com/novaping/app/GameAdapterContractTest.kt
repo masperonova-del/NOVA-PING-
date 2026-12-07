@@ -30,6 +30,18 @@ class GameAdapterContractTest {
         assertNull(GameAdapterRegistry.findByPackageName(""))
     }
 
+    @Test fun pickerIncludesKnownGamesEvenWhenAndroidCategoryIsMissing() {
+        assertTrue(GameAdapterRegistry.isEligibleForGamePicker(
+            "com.activision.callofduty.shooter", false
+        ))
+        assertTrue(GameAdapterRegistry.isEligibleForGamePicker(
+            "com.example.othergame", true
+        ))
+        assertFalse(GameAdapterRegistry.isEligibleForGamePicker(
+            "com.example.utility", false
+        ))
+    }
+
     @Test fun sessionIdentityRequiresKnownPackageAndNonBlankSessionId() {
         val identity = GameAdapterRegistry.createSessionIdentity(
             "com.tencent.ig", "session-123"
