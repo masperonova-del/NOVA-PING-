@@ -4,26 +4,49 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-class GameLaunchEventSelectorTest {
-    @Test fun selectsMostRecentRecognizedGameWithinLookbackWindow() {
+class GameForegroundEventSelectorTest {
+    @Test fun selectsRecognizedGameWhenItsLatestEventIsForeground() {
         val now = 1_000_000L
-        val result = GameLaunchEventSelector.selectMostRecentKnownGame(
+        val result = GameForegroundEventSelector.selectCurrentKnownForegroundGame(
             listOf(
-                GameLaunchEvent("com.activision.callofduty.shooter", now - 60_000L),
-                GameLaunchEvent("com.tencent.ig", now - 10_000L)
+                GameForegroundEvent("com.activision.callofduty.shooter", now - 60_000L, true),
+                GameForegroundEvent("com.tencent.ig", now - 10_000L, true)
             ),
             now
         )
         assertEquals("com.tencent.ig", result)
     }
 
-    @Test fun ignoresUnknownPackagesAndStaleOrFutureEvents() {
+    @Test fun doesNotMistakeRecentlyUsedGameForCurrentForegroundAfterOtherAppResumes() {
         val now = 1_000_000L
-        val result = GameLaunchEventSelector.selectMostRecentKnownGame(
+        val result = GameForegroundEventSelector.selectCurrentKnownForegroundGame(
             listOf(
-                GameLaunchEvent("com.example.unknown", now - 1_000L),
-                GameLaunchEvent("com.activision.callofduty.shooter", now - 16 * 60 * 1000L),
-                GameLaunchEvent("com.tencent.ig", now + 1_000L)
+                GameForegroundEvent("com.tencent.ig", now - 20_000L, true),
+                GameForegroundEvent("com.example.browser", now - 1_000L, true)
+            ),
+            now
+        )
+        assertNull(result)
+    }
+
+    @Test fun pausedGameIsNotReportedAsForeground() {
+        val now = 1_000_000L
+        val result = GameForegroundEventSelector.selectCurrentKnownForegroundGame(
+            listOf(
+                GameForegroundEvent("com.activision.callofduty.shooter", now - 2_000L, true),
+                GameForegroundEvent("com.activision.callofduty.shooter", now - 1_000L, false)
+            ),
+            now
+        )
+        assertNull(result)
+    }
+
+    @Test fun ignoresStaleAndFutureEvents() {
+        val now = 1_000_000L
+        val result = GameForegroundEventSelector.selectCurrentKnownForegroundGame(
+            listOf(
+                GameForegroundEvent("com.activision.callofduty.shooter", now - 16 * 60 * 1000L, true),
+                GameForegroundEvent("com.tencent.ig", now + 1_000L, true)
             ),
             now
         )
