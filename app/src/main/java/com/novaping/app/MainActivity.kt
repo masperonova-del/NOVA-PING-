@@ -3739,7 +3739,12 @@ class MainActivity : Activity() {
                 if ((appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) {
                     return@mapNotNull null
                 }
-                if (appInfo.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) {
+                val isPlatformGameCategory =
+                    appInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
+                if (!GameAdapterRegistry.isEligibleForGamePicker(
+                    activityInfo.packageName,
+                    isPlatformGameCategory
+                )) {
                     return@mapNotNull null
                 }
                 InstalledLaunchableApp(
