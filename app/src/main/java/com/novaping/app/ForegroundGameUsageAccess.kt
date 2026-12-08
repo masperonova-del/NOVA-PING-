@@ -14,17 +14,25 @@ internal data class GameForegroundEvent(
 )
 
 internal object GameForegroundEventSelector {
-    fun selectCurrentKnownForegroundGame(
+    /**
+     * Returns the most recently resumed known game in the lookback window.
+     *
+     * The caller is NOVA PING itself, so its own foreground event will usually
+     * be newer than the game's event. Filter to known game resume events before
+     * selecting the newest one. This identifies recent game use, not proof that
+     * the game is still foreground while NOVA PING is open.
+     */
+    fun selectMostRecentlyUsedKnownGame(
         events: List<GameForegroundEvent>,
         nowMillis: Long,
         lookbackMillis: Long = 15 * 60 * 1000L
     ): String? = events
         .asSequence()
         .filter { it.timestampMillis in (nowMillis - lookbackMillis)..nowMillis }
+        .filter { it.isForeground }
+        .filter { GameAdapterRegistry.findByPackageName(it.packageName) != null }
         .maxByOrNull { it.timestampMillis }
-        ?.takeIf { it.isForeground }
         ?.packageName
-        ?.takeIf { GameAdapterRegistry.findByPackageName(it) != null }
 }
 
 internal object ForegroundGameUsageAccess {
@@ -37,7 +45,7 @@ internal object ForegroundGameUsageAccess {
         ) == AppOpsManager.MODE_ALLOWED
     }
 
-    fun findCurrentKnownForegroundGame(
+    fun findMostRecentlyUsedKnownGame(
         context: Context,
         nowMillis: Long = System.currentTimeMillis()
     ): String? {
@@ -69,6 +77,9 @@ internal object ForegroundGameUsageAccess {
                 isForeground = isForegroundEvent
             )
         }
-        return GameForegroundEventSelector.selectCurrentKnownForegroundGame(foregroundEvents, nowMillis)
+        return GameForegroundEventSelector.selectMostRecentlyUsedKnownGame(
+            foregroundEvents,
+            nowMillis
+        )
     }
 }

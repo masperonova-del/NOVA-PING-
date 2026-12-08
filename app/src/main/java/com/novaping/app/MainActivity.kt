@@ -772,7 +772,7 @@ class MainActivity : Activity() {
             setOnClickListener { detectCurrentGameAndSelect() }
         })
         vpnConsentCard.addView(label(
-            "Cette fonction demande l'accès spécial « Accès aux données d'utilisation » d'Android. Elle vérifie les derniers événements de premier plan (15 minutes) pour identifier un jeu reconnu. Ce contrôle est ponctuel, sans suivi continu, et ne démarre jamais le tunnel automatiquement.",
+            "Cette fonction demande l'accès spécial « Accès aux données d'utilisation » d'Android. Elle recherche le dernier jeu reconnu utilisé dans les 15 dernières minutes. Comme NOVA PING est ouvert pendant le contrôle, ce résultat indique une utilisation récente et ne prouve pas que le jeu est encore au premier plan. Contrôle ponctuel, sans suivi continu et sans démarrage automatique du tunnel.",
             11f, mutedColor, false, Gravity.START
         ).apply { setPadding(0, dp(2), 0, dp(10)) })
         vpnConsentCard.addView(label(
@@ -3800,10 +3800,10 @@ class MainActivity : Activity() {
             return
         }
 
-        val detectedPackage = ForegroundGameUsageAccess.findCurrentKnownForegroundGame(this)
+        val detectedPackage = ForegroundGameUsageAccess.findMostRecentlyUsedKnownGame(this)
         if (detectedPackage.isNullOrBlank()) {
             recentGameDetectionStatus.text =
-                "Aucun jeu reconnu actuellement au premier plan n'a été détecté. Le choix manuel reste disponible."
+                "Aucun événement récent d'un jeu reconnu n'a été trouvé dans les 15 dernières minutes. Le choix manuel reste disponible."
             recentGameDetectionStatus.setTextColor(mutedColor)
             return
         }
@@ -3821,7 +3821,7 @@ class MainActivity : Activity() {
         syncGameProfileFromVpnApp(index)
         val label = installedGameApps[index].label
         recentGameDetectionStatus.text =
-            "Jeu au premier plan détecté : $label. Sélection mise à jour ; aucun tunnel n'a été démarré."
+            "Dernier jeu reconnu utilisé : $label. Sélection mise à jour ; cela ne confirme pas qu'il est encore au premier plan. Aucun tunnel n'a été démarré."
         recentGameDetectionStatus.setTextColor(Color.rgb(100, 210, 150))
     }
 
