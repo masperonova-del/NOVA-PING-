@@ -219,9 +219,11 @@ internal class NovaVpnService : VpnService() {
                 terminalState = null
                 terminalError = null
                 try {
+                    VpnDiagnostics.tracker.setStartupStage("FOREGROUND_NOTIFICATION")
                     startForeground(NOTIFICATION_ID, buildNotification())
                     startTunnel()
                 } catch (error: Exception) {
+                    VpnDiagnostics.tracker.recordStartupFailure(error)
                     terminalError = error.message ?: "Démarrage VPN impossible"
                     if (mobileTransportPreferenceEnabled) {
                         val transportStatus = getSharedPreferences(
@@ -267,11 +269,13 @@ internal class NovaVpnService : VpnService() {
     }
 
     private fun startTunnel() {
+        VpnDiagnostics.tracker.setStartupStage("VPN_AUTHORIZATION")
         val vpnAuthorizationPresent = VpnService.prepare(this) == null
         VpnDiagnostics.tracker.recordVpnAuthorizationAtStart(vpnAuthorizationPresent)
         check(vpnAuthorizationPresent) {
             "Le consentement VPN Android est requis avant le démarrage"
         }
+        VpnDiagnostics.tracker.setStartupStage("GAME_SELECTION")
         val gamePackage = readSelectedGamePackage(this)
             ?: throw IllegalStateException("Aucun jeu installé n'est sélectionné")
         // Android VPN consent authorizes the tunnel only. Endpoint observation
@@ -300,6 +304,7 @@ internal class NovaVpnService : VpnService() {
         val upstreamSocketsRequireProtection =
             VpnRoutingPolicy.requiresSocketProtection(packageName, allowedVpnPackages)
 
+        VpnDiagnostics.tracker.setStartupStage("NETWORK_SELECTION")
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val mobileLockRequested = getSharedPreferences(
             "nova_mobile_data_lock", Context.MODE_PRIVATE
@@ -359,6 +364,7 @@ internal class NovaVpnService : VpnService() {
         // Consume the persisted handle once so a later service restart cannot reuse stale identity.
         if (pathSelectionRequested) NovaPathIntelligence.clearSelectedNetwork(this)
 
+        VpnDiagnostics.tracker.setStartupStage("NETWORK_CONFIGURATION")
         val underlying = selectedNetwork ?: connectivity.activeNetwork
             ?: throw IllegalStateException("Aucun réseau Internet actif")
         val underlyingCapabilities = connectivity.getNetworkCapabilities(underlying)
@@ -368,11 +374,13 @@ internal class NovaVpnService : VpnService() {
             else -> "Autre"
         }
         endpointObservationSession?.setNetworkIdentity(underlyingLabel, underlying.networkHandle)
+        VpnDiagnostics.tracker.setStartupStage("DNS_CONFIGURATION")
         val linkProperties: LinkProperties = connectivity.getLinkProperties(underlying)
             ?: throw IllegalStateException("Configuration du réseau indisponible")
         val dnsServer = linkProperties.dnsServers.firstOrNull()
             ?: throw IllegalStateException("Aucun serveur DNS numérique fourni par le réseau")
 
+        VpnDiagnostics.tracker.setStartupStage("SOCKS5_BRIDGE_START")
         val resolver = ProtectedDnsResolver(
             resolverAddress = dnsServer,
             protectDatagramSocket = { protectSocket(it, "DNS_UDP", upstreamSocketsRequireProtection) },
@@ -392,6 +400,7 @@ internal class NovaVpnService : VpnService() {
         val socksPort = localBridge.start()
         VpnDiagnostics.tracker.setBridgeState("Prêt")
 
+        VpnDiagnostics.tracker.setStartupStage("TUN_CONFIGURATION")
         val builder = Builder()
             .setSession("NOVA PING — diagnostic réseau")
             .setMtu(1500)
@@ -416,6 +425,7 @@ internal class NovaVpnService : VpnService() {
             }
         }
 
+        VpnDiagnostics.tracker.setStartupStage("TUN_ESTABLISHMENT")
         val pfd = builder.establish()
             ?: throw IllegalStateException("Android n'a pas pu établir l'interface VPN")
         VpnDiagnostics.tracker.setTunState("Établi")
@@ -427,7 +437,9 @@ internal class NovaVpnService : VpnService() {
         }
         tunDescriptor = fd
 
+        VpnDiagnostics.tracker.setStartupStage("HEV_CONFIGURATION")
         val config = HevTunnelConfig.create(socksPort, localBridge.credentials)
+        VpnDiagnostics.tracker.setStartupStage("HEV_LIBRARY_CHECK")
         check(HevTunnelNative.isAvailable()) {
             "Bibliothèque HEV indisponible pour cette architecture"
         }
@@ -468,15 +480,18 @@ internal class NovaVpnService : VpnService() {
             }
         }, "NovaHevEngine").apply { isDaemon = true }
         engineThread = thread
+        VpnDiagnostics.tracker.setStartupStage("HEV_START_RESERVATION")
         check(HevTunnelNative.prepareStart()) {
             "Impossible de réserver le démarrage natif HEV"
         }
+        VpnDiagnostics.tracker.setStartupStage("HEV_THREAD_START")
         try {
             thread.start()
         } catch (error: Throwable) {
             HevTunnelNative.cancelPreparedStart()
             throw error
         }
+        VpnDiagnostics.tracker.setStartupStage("HEV_READINESS")
         startHevReadinessMonitor(thread)
     }
 
@@ -497,6 +512,7 @@ internal class NovaVpnService : VpnService() {
                         // with native initialization.
                         startHevMetadataPolling()
                         VpnDiagnostics.tracker.setEngineState("Initialisé — boucle native active")
+                        VpnDiagnostics.tracker.setStartupStage("READY")
                         VpnDiagnostics.tracker.setTunnelState("HEV actif")
                         publishState("ready", null)
                     }
