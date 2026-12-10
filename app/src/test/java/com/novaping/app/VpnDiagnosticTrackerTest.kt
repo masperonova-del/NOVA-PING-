@@ -201,4 +201,33 @@ class VpnDiagnosticTrackerTest {
         assertTrue(report.contains("Session : terminée"))
         assertTrue(report.contains("Moteur HEV : Arrêt normal (code 0)"))
     }
+    @Test
+    fun startupFailureReportIncludesStageAndExceptionTypesWithoutRawMessage() {
+        val tracker = VpnDiagnosticTracker()
+        tracker.beginSession()
+        tracker.setStartupStage("TUN_ESTABLISHMENT")
+        tracker.recordStartupFailure(IllegalStateException("sensitive raw detail"))
+
+        val report = tracker.report()
+
+        assertTrue(report.contains("Étape de démarrage atteinte : TUN_ESTABLISHMENT"))
+        assertTrue(report.contains("Étape de l'échec : TUN_ESTABLISHMENT"))
+        assertTrue(report.contains("Type d'erreur : IllegalStateException"))
+        assertFalse(report.contains("sensitive raw detail"))
+    }
+
+    @Test
+    fun startupFailureReportIncludesRootCauseType() {
+        val tracker = VpnDiagnosticTracker()
+        tracker.beginSession()
+        tracker.setStartupStage("SOCKS5_BRIDGE_START")
+        tracker.recordStartupFailure(
+            IllegalStateException("bridge failed", java.net.BindException("address unavailable"))
+        )
+
+        val report = tracker.report()
+
+        assertTrue(report.contains("Type de cause racine : BindException"))
+    }
+
 }
