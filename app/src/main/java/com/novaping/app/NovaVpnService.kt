@@ -530,6 +530,9 @@ internal class NovaVpnService : VpnService() {
                         if (!stopping.get() && engine.isAlive && tunnelEstablished) {
                             val message =
                                 "HEV n'a pas confirmé le démarrage dans le délai prévu. Le tunnel est arrêté par sécurité."
+                            // This timeout happens asynchronously, outside ACTION_START's catch block.
+                            // Record it explicitly so the diagnostic report identifies HEV_READINESS.
+                            VpnDiagnostics.tracker.recordStartupFailure(IllegalStateException(message))
                             terminalError = message
                             publishState("error", message)
                             stopTunnel()
