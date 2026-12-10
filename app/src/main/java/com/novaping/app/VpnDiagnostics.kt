@@ -15,6 +15,10 @@ internal class VpnDiagnosticTracker {
     private var tunState = "Non établi"
     private var engineState = "Non démarré"
     private var engineExitCode: Int? = null
+    private var startupStage = "Non démarré"
+    private var startupFailureStage: String? = null
+    private var startupFailureType: String? = null
+    private var startupCauseType: String? = null
 
     private var dnsAttempts = 0
     private var dnsSuccesses = 0
@@ -73,6 +77,10 @@ internal class VpnDiagnosticTracker {
         tunState = "Non établi"
         engineState = "En attente"
         engineExitCode = null
+        startupStage = "SESSION_INITIALIZATION"
+        startupFailureStage = null
+        startupFailureType = null
+        startupCauseType = null
 
         dnsAttempts = 0
         dnsSuccesses = 0
@@ -125,6 +133,20 @@ internal class VpnDiagnosticTracker {
     @Synchronized fun setBridgeState(value: String) { bridgeState = safeState(value) }
     @Synchronized fun setTunState(value: String) { tunState = safeState(value) }
     @Synchronized fun setEngineState(value: String) { engineState = safeState(value) }
+    @Synchronized fun setStartupStage(value: String) { startupStage = safeCategory(value) }
+
+    @Synchronized
+    fun recordStartupFailure(error: Throwable) {
+        startupFailureStage = startupStage
+        startupFailureType = safeTypeName(error)
+        var root: Throwable? = error.cause
+        var depth = 0
+        while (root?.cause != null && root !== root.cause && depth < 8) {
+            root = root.cause
+            depth++
+        }
+        startupCauseType = root?.let(::safeTypeName)
+    }
 
     @Synchronized
     fun recordEngineExit(code: Int) {
@@ -362,6 +384,10 @@ internal class VpnDiagnosticTracker {
         append("Moteur HEV : $engineState")
         engineExitCode?.let { append(" (code $it)") }
         appendLine()
+        appendLine("Étape de démarrage atteinte : $startupStage")
+        appendLine("Étape de l'échec : ${startupFailureStage ?: "aucune enregistrée"}")
+        appendLine("Type d'erreur : ${startupFailureType ?: "aucun"}")
+        appendLine("Type de cause racine : ${startupCauseType ?: "aucune"}")
         appendLine("Autorisation VPN au démarrage : $vpnAuthorizationAtStart")
         appendLine("Événements de révocation Android : $vpnRevocationEvents")
         appendLine("Refus protect() avec autorisation présente : ${formatCategories(socketProtectionRejectedWithAuthorizationPresent)}")
@@ -448,6 +474,10 @@ internal class VpnDiagnosticTracker {
     }
 
     private fun yesNo(value: Boolean): String = if (value) "oui" else "non"
+
+    private fun safeTypeName(error: Throwable): String =
+        error.javaClass.simpleName.filter { it.isLetterOrDigit() || it == '_' }.take(64)
+            .ifBlank { "UnknownException" }
 
     private fun formatCategories(values: Map<String, Int>): String =
         if (values.isEmpty()) "aucune" else values.entries.joinToString { "${it.key}=${it.value}" }
