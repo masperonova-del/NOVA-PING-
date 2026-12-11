@@ -2043,8 +2043,14 @@ class MainActivity : Activity() {
                         completedAtEpochMs = sessionEndedAtEpochMs
                     )
                     if (RouteComparisonEngine.isBatchEligible(batch)) {
-                        routeComparisonRepository.save(comparisonPath, batch)
-                        comparisonCaptureMessage = "Lot ${comparisonPath.name} enregistré : ${routeComparisonRepository.batches(comparisonPath).size}/${MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS}."
+                        when (routeComparisonRepository.save(comparisonPath, batch)) {
+                            RouteComparisonSaveResult.SAVED -> {
+                                comparisonCaptureMessage = "Lot ${comparisonPath.name} enregistré : ${routeComparisonRepository.batches(comparisonPath).size}/${MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS}."
+                            }
+                            RouteComparisonSaveResult.NETWORK_CONTEXT_CHANGED -> {
+                                comparisonCaptureMessage = "Capture refusée : le réseau ou le profil de mesure a changé. Les lots incomplets ont été réinitialisés ; recommence une expérience sur un réseau physique stable."
+                            }
+                        }
                     } else {
                         comparisonCaptureMessage = "Capture refusée : une ou plusieurs destinations n'ont pas assez de mesures complètes pour une comparaison fiable."
                     }
@@ -2258,6 +2264,14 @@ class MainActivity : Activity() {
                 "Relais NOVA indisponible",
                 "Le tunnel NOVA PING actuellement intégré n'est pas encore un relais distant configuré. Il ne peut donc pas être évalué comme une route candidate."
             )
+            return
+        }
+        if (!routeComparisonRepository.prepareNetworkContext(snapshot.transport, snapshot.fingerprint)) {
+            showMeasurementDialog(
+                "Réseau modifié — expérience réinitialisée",
+                "Le réseau physique ne correspond plus aux lots déjà enregistrés. Les lots incomplets DIRECT/CANDIDATE ont été effacés pour éviter une comparaison faussée. L'historique des expériences terminées est conservé. Recommence une série DIRECT puis CANDIDATE sur le même réseau physique."
+            )
+            refreshRouteComparisonStatus()
             return
         }
         runRouteAnalysis(path, snapshot, candidateLabel)
