@@ -7,6 +7,8 @@ import java.util.UUID
 
 enum class RouteComparisonPath { DIRECT, CANDIDATE }
 
+enum class RouteComparisonSaveResult { SAVED, NETWORK_CONTEXT_CHANGED }
+
 /**
  * Local-only storage for the three DIRECT and three CANDIDATE batches of one
  * comparison experiment. Raw packet data, endpoint payloads, SSIDs and MAC
@@ -37,10 +39,39 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         return created
     }
 
+    /**
+     * Refuses to mix physical networks inside one experiment. A network change
+     * invalidates only the unfinished DIRECT/CANDIDATE batches; archived evidence
+     * remains available for later independent experiments.
+     */
     @Synchronized
-    fun save(path: RouteComparisonPath, batch: RouteComparisonBatch) {
+    fun prepareNetworkContext(transport: NetworkTransport, fingerprint: String): Boolean {
+        require(fingerprint.isNotBlank()) { "L'identité du réseau physique est absente." }
+        val existing = batches(RouteComparisonPath.DIRECT) + batches(RouteComparisonPath.CANDIDATE)
+        val reference = existing.firstOrNull() ?: return true
+        if (existing.all { it.transport == transport && it.networkFingerprint == fingerprint }) {
+            return true
+        }
+        reset()
+        return false
+    }
+
+    @Synchronized
+    fun save(path: RouteComparisonPath, batch: RouteComparisonBatch): RouteComparisonSaveResult {
         require(batch.experimentId == experimentId()) {
             "Le lot appartient à une autre expérience."
+        }
+        val existing = batches(RouteComparisonPath.DIRECT) + batches(RouteComparisonPath.CANDIDATE)
+        val reference = existing.firstOrNull()
+        if (reference != null && existing.any {
+                it.transport != batch.transport ||
+                    it.networkFingerprint != batch.networkFingerprint ||
+                    it.measurementProfile != batch.measurementProfile ||
+                    it.targetFingerprint != batch.targetFingerprint
+            }
+        ) {
+            reset()
+            return RouteComparisonSaveResult.NETWORK_CONTEXT_CHANGED
         }
         val key = keyFor(path)
         val current = readArray(key)
@@ -52,6 +83,7 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         }
         next.put(encode(batch))
         preferences.edit().putString(key, next.toString()).apply()
+        return RouteComparisonSaveResult.SAVED
     }
 
     @Synchronized
