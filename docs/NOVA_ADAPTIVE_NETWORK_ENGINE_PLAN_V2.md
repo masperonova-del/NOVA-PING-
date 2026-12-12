@@ -190,3 +190,18 @@ Lecture directe de `.github/workflows/android-ci.yml` sur la base de PR #61 (`fe
 - #62 reste ouverte, en brouillon et non fusionnée. Son propre événement PR ne peut pas être déclenché par le filtre qu'elle cherche à ajouter avant intégration de cette modification dans la branche de base.
 - Étape après intégration autorisée de #62 : mettre à jour la tête de #61 pour provoquer un nouvel événement de synchronisation, puis vérifier une exécution Android CI `pull_request` sur le SHA exact de #61. Ne pas assimiler un run `push` sur la branche de base à la validation de #61.
 - Aucune modification de `main`, du code Kotlin, du routage ou du VPN.
+
+### 10.11 Mise à jour après correction du déclencheur CI — 12/12/2026
+Cette section remplace les statuts opérationnels précédents des sections 10.6, 10.8, 10.9 et 10.10 lorsque ceux-ci sont désormais dépassés ; les constats historiques restent conservés comme trace d'audit.
+
+- PR #62 a été marquée prête puis fusionnée par squash dans `feature/adaptive-optimization-engine-v1`.
+- Commit de fusion : `06ea80b6d91229775cdc5a1abf0377de52049722`.
+- La modification reste limitée à `.github/workflows/android-ci.yml` : ajout de `feature/adaptive-optimization-engine-v1` au filtre `pull_request.branches`. Aucun changement Kotlin, VPN ou routage.
+- La tête de PR #61 a été synchronisée avec un commit vide de déclenchement, sans modification du contenu fonctionnel. Nouveau SHA exact : `9cb89d05943045abf669e1d47107a00c734fab87`.
+- Android CI #1152, événement `pull_request`, sur ce SHA exact : `success`. Le job `build` est terminé avec succès ; compilation debug/release, tests natifs, tests métriques et Android Lint sont verts. Les étapes de signature persistante et d'upload APK installable ont été ignorées par le workflow.
+- PR #61 reste ouverte, en brouillon et non fusionnée ; GitHub indique `mergeable=true` au dernier contrôle.
+- PR #25 reste ouverte, en brouillon et non fusionnée. Son CI #903 (`pull_request`) sur la tête `6ba8a0fb3a58827afe4dae0143e867c644b77576` est vert.
+- PR #57 reste ouverte et non fusionnée ; son CI #1148 (`pull_request`) sur la tête `be14a62c9f5a6cd8ad0013000f8d0a10c93e3bb2` est vert.
+- Comparaison des branches : `feature/adaptive-optimization-engine-v1` est descendante de `feature/measurement-repeatability-v1` (60 commits en avance, aucun en retard au contrôle). En revanche, la comparaison avec `fix/diagnostic-network-interruption-cycle-integrity-v1` est divergente : ne pas supposer que la chaîne des PR #41–#57 est intégrée dans l'une ou l'autre branche.
+- Le CI vert valide la compilation et les tests automatisés de cette tête, pas le comportement réseau sur appareil, l'identité d'un relais ni le ping réel en match.
+- M0 reste partiel : compléter la matrice des branches/PR divergentes et les contrats existants avant M1. Aucune nouvelle architecture parallèle ne doit être créée. Aucune modification de `main` ; aucune validation physique déclarée.
