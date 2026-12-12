@@ -8,6 +8,44 @@ import org.json.JSONObject
 
 class RouteComparisonRepositoryTest {
     @Test
+    fun networkChangeResetsOnlyTheUnfinishedExperimentBeforeNewCapture() {
+        val preferences = InMemorySharedPreferences()
+        val repository = RouteComparisonRepository(preferences)
+        val originalExperiment = repository.experimentId()
+        repository.save(RouteComparisonPath.DIRECT, sampleBatch(originalExperiment))
+
+        val prepared = repository.prepareNetworkContext(
+            NetworkTransport.CELLULAR,
+            "cellular-network-2"
+        )
+
+        assertEquals(false, prepared)
+        assertEquals(originalExperiment == repository.experimentId(), false)
+        assertEquals(0, repository.batches(RouteComparisonPath.DIRECT).size)
+        assertEquals(0, repository.batches(RouteComparisonPath.CANDIDATE).size)
+    }
+
+    @Test
+    fun saveRejectsAndResetsWhenMeasurementContextChangesUnexpectedly() {
+        val preferences = InMemorySharedPreferences()
+        val repository = RouteComparisonRepository(preferences)
+        val experimentId = repository.experimentId()
+        repository.save(RouteComparisonPath.DIRECT, sampleBatch(experimentId))
+
+        val changed = sampleBatch(experimentId, "candidate-1").copy(
+            label = "CANDIDATE",
+            vpnLabel = "relay-A",
+            transport = NetworkTransport.CELLULAR,
+            networkFingerprint = "cellular-network-2"
+        )
+        val result = repository.save(RouteComparisonPath.CANDIDATE, changed)
+
+        assertEquals(RouteComparisonSaveResult.NETWORK_CONTEXT_CHANGED, result)
+        assertEquals(0, repository.batches(RouteComparisonPath.DIRECT).size)
+        assertEquals(0, repository.batches(RouteComparisonPath.CANDIDATE).size)
+    }
+
+    @Test
     fun refusesToArchiveEvidenceWithoutBothCompletePaths() {
         val preferences = InMemorySharedPreferences()
         val repository = RouteComparisonRepository(preferences)
