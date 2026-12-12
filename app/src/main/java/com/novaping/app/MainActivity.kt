@@ -2949,6 +2949,7 @@ class MainActivity : Activity() {
                                 " Réseau au départ : ${sessionStartNetwork.displayName()} ; réseau détecté à l'arrêt : ${sessionEndNetwork.displayName()}."
                             NetworkSessionIssue.INTERNET_NOT_VALIDATED ->
                                 " Réseau détecté : ${sessionEndNetwork.displayName()} ; Android ne confirme plus l'accès Internet sur ce réseau."
+                            else -> ""
                         }
                         resultsContainer.addView(label(
                             networkIssue.userMessage + networkContextDetail +
