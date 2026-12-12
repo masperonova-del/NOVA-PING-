@@ -45,6 +45,34 @@ class AdaptiveOptimizationEngineTest {
         assertEquals(3, result.recentTransitionCount)
     }
 
+    @Test fun explanationReflectsTheConfiguredObservationWindow() {
+        val events = listOf(
+            event(NetworkStabilityEventType.WIFI_DISCONNECTED, 100_000L),
+            event(NetworkStabilityEventType.WIFI_CONNECTED, 110_000L),
+            event(NetworkStabilityEventType.DEFAULT_NETWORK_CHANGED, 120_000L)
+        )
+        val result = AdaptiveOptimizationEngine.decide(
+            context(), events, nowMillis = 130_000L, windowMillis = 120_000L
+        )
+
+        assertEquals(AdaptiveAction.HOLD_DURING_INSTABILITY, result.action)
+        assertTrue(result.explanation.contains("2 minutes"))
+        assertTrue(!result.explanation.contains("cinq dernières minutes"))
+    }
+
+    @Test fun formatsNonMinuteObservationWindowsInSeconds() {
+        val events = listOf(
+            event(NetworkStabilityEventType.WIFI_DISCONNECTED, 100_000L),
+            event(NetworkStabilityEventType.WIFI_CONNECTED, 110_000L),
+            event(NetworkStabilityEventType.DEFAULT_NETWORK_CHANGED, 120_000L)
+        )
+        val result = AdaptiveOptimizationEngine.decide(
+            context(), events, nowMillis = 130_000L, windowMillis = 90_000L
+        )
+
+        assertTrue(result.explanation.contains("90 secondes"))
+    }
+
     @Test fun ignoresOldAndFutureEvents() {
         val events = listOf(
             event(NetworkStabilityEventType.WIFI_DISCONNECTED, 1L),
