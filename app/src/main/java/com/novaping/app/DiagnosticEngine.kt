@@ -17,7 +17,17 @@ object DiagnosticEngine {
     private const val MODERATE_JITTER_MS = 50L
     private const val MODERATE_CYCLE_SPREAD_MS = 80L
 
-    fun assess(metrics: PingMetrics?, cycleMedians: List<Long>): StabilityAssessment {
+    fun assess(
+        metrics: PingMetrics?,
+        cycleMedians: List<Long>,
+        sessionComplete: Boolean = true
+    ): StabilityAssessment {
+        if (!sessionComplete) {
+            return StabilityAssessment(
+                "Mesures partielles — non classées",
+                "Le diagnostic a été interrompu. Les réponses conservées restent consultables, mais elles ne permettent pas d’évaluer la régularité de la session."
+            )
+        }
         if (metrics == null) {
             return StabilityAssessment("Données insuffisantes", "Aucune mesure HTTPS exploitable n'a été obtenue.")
         }
