@@ -27,9 +27,13 @@ data class NetworkObservation(
      * same validated default network as the session start.
      */
     fun issueComparedTo(current: NetworkObservation): NetworkSessionIssue? {
-        if (!current.isReady) return NetworkSessionIssue.INTERNET_NOT_VALIDATED
-        if (!isReady || networkId != current.networkId || transport != current.transport) {
+        // Network identity takes precedence over validation: Android can expose the
+        // new Wi-Fi/cellular network before it has validated Internet on that network.
+        if (networkId != current.networkId || transport != current.transport) {
             return NetworkSessionIssue.NETWORK_CHANGED
+        }
+        if (!isReady || !current.isReady) {
+            return NetworkSessionIssue.INTERNET_NOT_VALIDATED
         }
         return null
     }
