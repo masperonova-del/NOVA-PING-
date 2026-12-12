@@ -56,4 +56,12 @@ class HttpsCycleQualityTest {
         assertTrue(summary.isComplete)
         assertNull(summary.medianMs)
     }
+
+    @Test fun fiveOutcomesWithMissingNetworkTraceAreNotComplete() {
+        val outcomes = listOf(20L, 40L, 30L, 50L, 10L).map { ProbeOutcome(elapsedMs = it) }
+        val summary = HttpsCycleQuality.summarize(outcomes, stableTraces(4))
+
+        assertFalse(summary.isComplete)
+        assertNull(summary.medianMs)
+    }
 }
