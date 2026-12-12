@@ -15,6 +15,7 @@ data class BoostAssessment(
     val summary: String,
     val evidenceSummary: String,
     val limitations: List<String>,
+    val adaptiveDecision: AdaptiveDecision,
     val routingAvailable: Boolean = false,
     val vpnConsentRequired: Boolean = false
 )
@@ -23,9 +24,12 @@ object NovaBoostEngine {
     fun assess(
         context: NetworkContext,
         aggregates: List<RouteAggregate>,
-        gameProfile: GameProfile
+        gameProfile: GameProfile,
+        recentNetworkEvents: List<NetworkStabilityEvent> = emptyList(),
+        nowMillis: Long = System.currentTimeMillis()
     ): BoostAssessment {
         val recommendations = DecisionEngine.recommend(context, aggregates)
+        val adaptiveDecision = AdaptiveOptimizationEngine.decide(context, recentNetworkEvents, nowMillis)
         val evidence = assessEvidence(aggregates)
         val contextNeedsAction = !context.internetValidated
         val mode = if (evidence.isSufficient || contextNeedsAction) {
@@ -58,7 +62,8 @@ object NovaBoostEngine {
             recommendations = recommendations,
             summary = summary,
             evidenceSummary = evidence.summary,
-            limitations = limitations
+            limitations = limitations,
+            adaptiveDecision = adaptiveDecision
         )
     }
 
