@@ -3132,6 +3132,7 @@ class MainActivity : Activity() {
             put("networkStartValidated", startNetwork.validated)
             put("networkEndValidated", endNetwork.validated)
             put("networkChanged", networkIssue != null)
+            put("diagnosticComplete", diagnosticComplete)
             put("networkIssue", networkIssue?.userMessage ?: JSONObject.NULL)
             put("targets", JSONArray().apply {
                 outcomes.forEach { outcome ->
@@ -3306,6 +3307,7 @@ class MainActivity : Activity() {
         val eligible = (0 until history.length()).mapNotNull { history.optJSONObject(it) }
             .filter { session ->
                 !session.optBoolean("networkChanged", false) &&
+                    session.optBoolean("diagnosticComplete", !session.optBoolean("networkChanged", false)) &&
                     session.optString("networkStart", session.optString("network")) ==
                         session.optString("networkEnd", session.optString("network")) &&
                     session.optString("network").isNotBlank() &&
@@ -3419,7 +3421,6 @@ class MainActivity : Activity() {
             put("networkStart", startNetwork.displayName())
             put("networkEnd", endNetwork.displayName())
             put("networkChanged", networkIssue != null)
-            put("diagnosticComplete", diagnosticComplete)
             put("networkIssue", networkIssue?.userMessage ?: JSONObject.NULL)
             put("targets", JSONArray().apply {
                 targets.forEach { target ->
