@@ -28,6 +28,13 @@ class DiagnosticEngineTest {
         assertEquals("Variable", DiagnosticEngine.assess(metrics, listOf(30, 90, 35)).label)
     }
 
+    @Test fun interruptedSessionNeverReceivesARegularityClassification() {
+        val metrics = PingMetrics.from((0 until 25).map { 30L }, 25)
+        val assessment = DiagnosticEngine.assess(metrics, listOf(30, 31, 29), sessionComplete = false)
+
+        assertEquals("Mesures partielles — non classées", assessment.label)
+    }
+
     @Test fun reportsConsistentMeasurements() {
         val metrics = PingMetrics.from((0 until 25).map { listOf(30L, 31L, 29L, 32L, 30L)[it % 5] }, 25)
         assertEquals("Régulier", DiagnosticEngine.assess(metrics, listOf(30, 31, 29)).label)

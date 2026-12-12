@@ -2911,6 +2911,8 @@ class MainActivity : Activity() {
                 networkIssue = sessionStartNetwork.issueComparedTo(sessionEndNetwork)
             }
 
+            val diagnosticComplete = failure == null && networkIssue == null
+
             val outcomes = targets.map { target ->
                 val samples = samplesByTarget.getValue(target)
                 TargetResult(
@@ -2923,7 +2925,7 @@ class MainActivity : Activity() {
                     attemptTraces = attemptTracesByTarget.getValue(target).toList()
                 )
             }
-            val ranked = if (failure == null && networkIssue == null) {
+            val ranked = if (diagnosticComplete) {
                 outcomes.filter { outcome ->
                     outcome.metrics?.let { MeasurementPlan.isHttpsRankable(it.totalRequests - it.lostRequests, it.totalRequests) } == true
                 }.sortedBy { it.metrics!!.medianMs }
@@ -2985,7 +2987,11 @@ class MainActivity : Activity() {
                     val metrics = outcome.metrics
                     val targetCard = card()
                     targetCard.addView(label(outcome.target.name, 14f, Color.WHITE, true, Gravity.START))
-                    val assessment = DiagnosticEngine.assess(metrics, outcome.roundMedians)
+                    val assessment = DiagnosticEngine.assess(
+                        metrics,
+                        outcome.roundMedians,
+                        sessionComplete = diagnosticComplete
+                    )
                     targetCard.addView(label(
                         "Régularité observée : ${assessment.label}",
                         13f,
@@ -3017,7 +3023,9 @@ class MainActivity : Activity() {
                         } else {
                             "Cycles exploitables : ${outcome.roundMedians.size}/${MeasurementPlan.HTTPS_CYCLES}"
                         }
-                        "Médiane globale : ${metrics.medianMs} ms\nP95 observé : ${metrics.p95Ms} ms\nVariation moyenne entre réponses réussies : ${metrics.jitterMs} ms\n$failureLine\n$cycleLine\n$spreadLine"
+                        val medianLabel = if (diagnosticComplete) "Médiane globale" else "Médiane partielle conservée (non classée)"
+                        val p95Label = if (diagnosticComplete) "P95 observé" else "P95 partiel observé (non classé)"
+                        "$medianLabel : ${metrics.medianMs} ms\n$p95Label : ${metrics.p95Ms} ms\nVariation moyenne entre réponses réussies : ${metrics.jitterMs} ms\n$failureLine\n$cycleLine\n$spreadLine"
                     }
                     targetCard.addView(label(
                         detail, 13f,
@@ -3076,7 +3084,8 @@ class MainActivity : Activity() {
                         sessionEndedAtEpochMs,
                         sessionStartNetwork,
                         sessionEndNetwork,
-                        networkIssue
+                        networkIssue,
+                        diagnosticComplete
                     )
                     renderHistory()
                 }
@@ -3093,7 +3102,8 @@ class MainActivity : Activity() {
         completedAtEpochMs: Long,
         startNetwork: NetworkObservation,
         endNetwork: NetworkObservation,
-        networkIssue: NetworkSessionIssue?
+        networkIssue: NetworkSessionIssue?,
+        diagnosticComplete: Boolean
     ) {
         val history = try {
             JSONArray(preferences.getString("sessions", "[]"))
@@ -3199,6 +3209,7 @@ class MainActivity : Activity() {
                 val timestamp = item.optString("timestamp", "Date inconnue")
                 val completedAt = item.optString("completedAt", "")
                 val networkChanged = item.optBoolean("networkChanged", false)
+                val diagnosticComplete = item.optBoolean("diagnosticComplete", !networkChanged)
                 val networkStart = item.optString("networkStart", network)
                 val networkEnd = item.optString("networkEnd", network)
                 val networkStartId = item.optString("networkStartId", "")
@@ -3216,8 +3227,13 @@ class MainActivity : Activity() {
                     val lost = target.optInt("lostRequests", 9)
                     val total = target.optInt("totalRequests", 9)
                     if (median != null) {
-                        targetLines.add("$name : $median ms — échecs HTTPS $lost/$total")
-                        if (!networkChanged &&
+                        val measurementLabel = if (diagnosticComplete && !networkChanged) {
+                            "$name : $median ms"
+                        } else {
+                            "$name : médiane partielle conservée $median ms — non classée"
+                        }
+                        targetLines.add("$measurementLabel — échecs HTTPS $lost/$total")
+                        if (diagnosticComplete && !networkChanged &&
                             (if (total >= MeasurementPlan.HTTPS_TOTAL_REQUESTS) MeasurementPlan.MIN_SUCCESSFUL_HTTPS_FOR_RANKING else 6) <= total - lost &&
                             (bestMedian == null || median < bestMedian)
                         ) bestMedian = median
@@ -3227,9 +3243,10 @@ class MainActivity : Activity() {
                 }
 
                 val sessionNetworkLabel = when {
-                    !networkChanged -> network
-                    networkIdentityChanged -> "⚠ réseau modifié : $networkStart → $networkEnd"
-                    else -> "⚠ validation Internet perdue sur $networkStart"
+                    networkChanged && networkIdentityChanged -> "⚠ réseau modifié : $networkStart → $networkEnd"
+                    networkChanged -> "⚠ validation Internet perdue sur $networkStart"
+                    !diagnosticComplete -> "⚠ diagnostic interrompu — mesures partielles"
+                    else -> network
                 }
                 val durationLabel = if (completedAt.isNotBlank()) " → $completedAt" else ""
                 val summary = "$timestamp$durationLabel | $sessionNetworkLabel | $game"
@@ -3237,7 +3254,7 @@ class MainActivity : Activity() {
                     "\nClassement ignoré : ${item.optString("networkIssue", "conditions réseau modifiées")}"
                 } else ""
                 sessionLines.add(summary + issueLine + if (targetLines.isEmpty()) "" else "\n" + targetLines.joinToString("\n"))
-                if (!networkChanged && bestMedian != null) {
+                if (diagnosticComplete && !networkChanged && bestMedian != null) {
                     grouped.getOrPut(network) { mutableListOf() }
                         .add("$timestamp : meilleur point HTTPS $bestMedian ms")
                 }
@@ -3402,6 +3419,7 @@ class MainActivity : Activity() {
             put("networkStart", startNetwork.displayName())
             put("networkEnd", endNetwork.displayName())
             put("networkChanged", networkIssue != null)
+            put("diagnosticComplete", diagnosticComplete)
             put("networkIssue", networkIssue?.userMessage ?: JSONObject.NULL)
             put("targets", JSONArray().apply {
                 targets.forEach { target ->
