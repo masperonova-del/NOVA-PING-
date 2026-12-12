@@ -29,14 +29,29 @@ class NetworkSessionTrackingTest {
         assertEquals(NetworkSessionIssue.NETWORK_CHANGED, wifi.issueComparedTo(mobile))
     }
 
-    @Test fun lossOfValidatedInternetIsDetected() {
+    @Test fun lossOfValidatedInternetOnSameNetworkIsDetected() {
+        val unvalidatedWifi = wifi.copy(internetAvailable = true, validated = false)
+        assertEquals(NetworkSessionIssue.INTERNET_NOT_VALIDATED, wifi.issueComparedTo(unvalidatedWifi))
+    }
+
+    @Test fun networkIdentityChangeWinsWhenNewNetworkIsNotYetValidated() {
+        val unvalidatedMobile = NetworkObservation(
+            networkId = "202",
+            transport = NetworkTransport.CELLULAR,
+            internetAvailable = true,
+            validated = false
+        )
+        assertEquals(NetworkSessionIssue.NETWORK_CHANGED, wifi.issueComparedTo(unvalidatedMobile))
+    }
+
+    @Test fun lossOfAllNetworkIsClassifiedAsNetworkChange() {
         val disconnected = NetworkObservation(
             networkId = null,
             transport = NetworkTransport.NONE,
             internetAvailable = false,
             validated = false
         )
-        assertEquals(NetworkSessionIssue.INTERNET_NOT_VALIDATED, wifi.issueComparedTo(disconnected))
+        assertEquals(NetworkSessionIssue.NETWORK_CHANGED, wifi.issueComparedTo(disconnected))
     }
 
     @Test fun unvalidatedNetworkIsNotTreatedAsReady() {
