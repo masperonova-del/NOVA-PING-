@@ -2866,13 +2866,16 @@ class MainActivity : Activity() {
                         }
 
                         if (roundOutcomes.isNotEmpty()) {
+                            // Keep every returned attempt for audit/history, including an interrupted cycle.
                             samplesByTarget.getValue(target).addAll(roundSamples)
                             cycleOutcomesByTarget.getValue(target).add(roundOutcomes.toList())
                             attemptTracesByTarget.getValue(target).add(roundTraces.toList())
-                            if (roundSamples.isNotEmpty()) {
-                                roundMediansByTarget.getValue(target).add(
-                                    PingMetrics.from(roundSamples, roundOutcomes.size).medianMs
-                                )
+
+                            // A cycle is exploitable only when all planned attempts completed
+                            // and the Android network identity/validation stayed stable throughout.
+                            val cycleSummary = HttpsCycleQuality.summarize(roundOutcomes, roundTraces)
+                            if (cycleSummary.isComplete && cycleSummary.medianMs != null) {
+                                roundMediansByTarget.getValue(target).add(cycleSummary.medianMs)
                             }
                         }
                         if (networkIssue != null) break@cycleLoop
@@ -2941,8 +2944,16 @@ class MainActivity : Activity() {
                         ))
                     }
                     if (networkIssue != null) {
+                        val networkContextDetail = when (networkIssue) {
+                            NetworkSessionIssue.NETWORK_CHANGED ->
+                                " Réseau au départ : ${sessionStartNetwork.displayName()} ; réseau détecté à l'arrêt : ${sessionEndNetwork.displayName()}."
+                            NetworkSessionIssue.INTERNET_NOT_VALIDATED ->
+                                " Réseau détecté : ${sessionEndNetwork.displayName()} ; Android ne confirme plus l'accès Internet sur ce réseau."
+                            else -> ""
+                        }
                         resultsContainer.addView(label(
-                            networkIssue.userMessage + " Les mesures partielles sont conservées, mais aucun point de contrôle ne sera classé.",
+                            networkIssue.userMessage + networkContextDetail +
+                                " Les mesures partielles sont conservées, mais aucun point de contrôle ne sera classé.",
                             13f, Color.rgb(255, 185, 90), false, Gravity.START
                         ))
                     }
@@ -2960,7 +2971,7 @@ class MainActivity : Activity() {
                 }
 
                 resultsContainer.addView(label("Profil : " + selectedGame, 13f, mutedColor, false, Gravity.START))
-                resultsContainer.addView(label("Cycles terminés : $completedCycles/${MeasurementPlan.HTTPS_CYCLES}${if (failure != null || networkIssue != null) " — interrompu" else ""}", 12f, mutedColor, false, Gravity.START))
+                resultsContainer.addView(label("Cycles complets sur toutes les destinations : $completedCycles/${MeasurementPlan.HTTPS_CYCLES}${if (failure != null || networkIssue != null) " — interrompu" else ""}", 12f, mutedColor, false, Gravity.START))
 
                 if (ranked.isNotEmpty()) {
                     val best = ranked.first()
@@ -2997,9 +3008,9 @@ class MainActivity : Activity() {
                         "Aucune réponse exploitable\n$failureLine"
                     } else {
                         val cycleLine = if (outcome.roundMedians.isEmpty()) {
-                            "Aucun cycle exploitable"
+                            "Aucun cycle complet exploitable"
                         } else {
-                            "Médianes par cycle : " + outcome.roundMedians.joinToString(" / ") { "${it} ms" }
+                            "Médianes des cycles complets : " + outcome.roundMedians.joinToString(" / ") { "${it} ms" }
                         }
                         val spreadLine = if (outcome.roundMedians.size >= 2) {
                             "Écart entre cycles : ${outcome.roundMedians.maxOrNull()!! - outcome.roundMedians.minOrNull()!!} ms"
@@ -3102,6 +3113,14 @@ class MainActivity : Activity() {
             put("network", network)
             put("networkStart", startNetwork.displayName())
             put("networkEnd", endNetwork.displayName())
+            put("networkStartId", startNetwork.networkId ?: JSONObject.NULL)
+            put("networkEndId", endNetwork.networkId ?: JSONObject.NULL)
+            put("networkStartTransport", startNetwork.transport.name)
+            put("networkEndTransport", endNetwork.transport.name)
+            put("networkStartInternetAvailable", startNetwork.internetAvailable)
+            put("networkEndInternetAvailable", endNetwork.internetAvailable)
+            put("networkStartValidated", startNetwork.validated)
+            put("networkEndValidated", endNetwork.validated)
             put("networkChanged", networkIssue != null)
             put("networkIssue", networkIssue?.userMessage ?: JSONObject.NULL)
             put("targets", JSONArray().apply {
@@ -3182,6 +3201,10 @@ class MainActivity : Activity() {
                 val networkChanged = item.optBoolean("networkChanged", false)
                 val networkStart = item.optString("networkStart", network)
                 val networkEnd = item.optString("networkEnd", network)
+                val networkStartId = item.optString("networkStartId", "")
+                val networkEndId = item.optString("networkEndId", "")
+                val networkIdentityChanged = networkStart != networkEnd ||
+                    (networkStartId.isNotBlank() && networkEndId.isNotBlank() && networkStartId != networkEndId)
                 val targetsArray = item.optJSONArray("targets") ?: JSONArray()
                 val targetLines = mutableListOf<String>()
                 var bestMedian: Long? = null
@@ -3203,10 +3226,10 @@ class MainActivity : Activity() {
                     }
                 }
 
-                val sessionNetworkLabel = if (networkChanged) {
-                    "⚠ réseau modifié : $networkStart → $networkEnd"
-                } else {
-                    network
+                val sessionNetworkLabel = when {
+                    !networkChanged -> network
+                    networkIdentityChanged -> "⚠ réseau modifié : $networkStart → $networkEnd"
+                    else -> "⚠ validation Internet perdue sur $networkStart"
                 }
                 val durationLabel = if (completedAt.isNotBlank()) " → $completedAt" else ""
                 val summary = "$timestamp$durationLabel | $sessionNetworkLabel | $game"
