@@ -178,3 +178,15 @@ Lecture directe de `.github/workflows/android-ci.yml` sur la base de PR #61 (`fe
 - Cette configuration explique pourquoi aucun run `pull_request` n'est déclenché pour #61 ; l'absence de run ne doit pas être interprétée comme un échec des tests.
 - Ne pas modifier directement la branche de base pour contourner le filtre. Préparer une correction de déclencheur isolée, puis obtenir une exécution CI sur le SHA exact de la correction #61 avant de la déclarer validée.
 - La CI de #57 reste confirmée verte : #1147 push et #1148 pull_request. PR #57 demeure ouverte et non fusionnée.
+
+
+### 10.10 Correction isolée du déclencheur CI — PR #62
+- Cause confirmée : sur la base de #61, `.github/workflows/android-ci.yml` ne listait pas `feature/adaptive-optimization-engine-v1` dans `on.pull_request.branches`, bien que la branche soit présente dans `on.push.branches`.
+- Branche de correction : `fix/enable-adaptive-base-pull-request-ci-v1`.
+- PR #62 : https://github.com/masperonova-del/NOVA-PING-/pull/62
+- Tête : `ddf42b1cb97647248c138e2cc406353ad7fdd70c`; base : `feature/adaptive-optimization-engine-v1`.
+- Diff vérifié : un seul fichier, `.github/workflows/android-ci.yml`, une ligne ajoutée et une ligne remplacée. Le filtre PR inclut maintenant la branche adaptative.
+- Comparaison Git : #62 est en avance d'un commit, sans retard sur sa base ; GitHub indique `mergeable=true` au dernier contrôle.
+- #62 reste ouverte, en brouillon et non fusionnée. Son propre événement PR ne peut pas être déclenché par le filtre qu'elle cherche à ajouter avant intégration de cette modification dans la branche de base.
+- Étape après intégration autorisée de #62 : mettre à jour la tête de #61 pour provoquer un nouvel événement de synchronisation, puis vérifier une exécution Android CI `pull_request` sur le SHA exact de #61. Ne pas assimiler un run `push` sur la branche de base à la validation de #61.
+- Aucune modification de `main`, du code Kotlin, du routage ou du VPN.
