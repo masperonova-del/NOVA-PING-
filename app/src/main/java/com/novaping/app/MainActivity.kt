@@ -3068,6 +3068,8 @@ class MainActivity : Activity() {
                         "Comparaison de points de contrôle HTTPS uniquement : la médiane et la régularité observées ne désignent pas le meilleur serveur ni la meilleure route de jeu.",
                         11f, mutedColor, false, Gravity.START
                     ).apply { setPadding(0, dp(10), 0, 0) })
+                }
+                if (DiagnosticHistoryPolicy.shouldPersist(outcomes.sumOf { it.attemptedRequests })) {
                     saveHistory(
                         selectedGame,
                         networkType,
@@ -3076,7 +3078,8 @@ class MainActivity : Activity() {
                         sessionEndedAtEpochMs,
                         sessionStartNetwork,
                         sessionEndNetwork,
-                        networkIssue
+                        networkIssue,
+                        failure
                     )
                     renderHistory()
                 }
@@ -3093,7 +3096,8 @@ class MainActivity : Activity() {
         completedAtEpochMs: Long,
         startNetwork: NetworkObservation,
         endNetwork: NetworkObservation,
-        networkIssue: NetworkSessionIssue?
+        networkIssue: NetworkSessionIssue?,
+        diagnosticFailure: String?
     ) {
         val history = try {
             JSONArray(preferences.getString("sessions", "[]"))
@@ -3123,6 +3127,7 @@ class MainActivity : Activity() {
             put("networkEndValidated", endNetwork.validated)
             put("networkChanged", networkIssue != null)
             put("networkIssue", networkIssue?.userMessage ?: JSONObject.NULL)
+            put("diagnosticFailure", diagnosticFailure ?: "")
             put("targets", JSONArray().apply {
                 outcomes.forEach { outcome ->
                     val metrics = outcome.metrics
@@ -3236,7 +3241,11 @@ class MainActivity : Activity() {
                 val issueLine = if (networkChanged) {
                     "\nClassement ignoré : ${item.optString("networkIssue", "conditions réseau modifiées")}"
                 } else ""
-                sessionLines.add(summary + issueLine + if (targetLines.isEmpty()) "" else "\n" + targetLines.joinToString("\n"))
+                val diagnosticFailure = item.optString("diagnosticFailure", "")
+                val failureLine = if (diagnosticFailure.isNotBlank()) {
+                    "\nDiagnostic interrompu par une erreur : $diagnosticFailure"
+                } else ""
+                sessionLines.add(summary + issueLine + failureLine + if (targetLines.isEmpty()) "" else "\n" + targetLines.joinToString("\n"))
                 if (!networkChanged && bestMedian != null) {
                     grouped.getOrPut(network) { mutableListOf() }
                         .add("$timestamp : meilleur point HTTPS $bestMedian ms")
