@@ -205,3 +205,48 @@ Cette section remplace les statuts opérationnels précédents des sections 10.6
 - Comparaison des branches : `feature/adaptive-optimization-engine-v1` est descendante de `feature/measurement-repeatability-v1` (60 commits en avance, aucun en retard au contrôle). En revanche, la comparaison avec `fix/diagnostic-network-interruption-cycle-integrity-v1` est divergente : ne pas supposer que la chaîne des PR #41–#57 est intégrée dans l'une ou l'autre branche.
 - Le CI vert valide la compilation et les tests automatisés de cette tête, pas le comportement réseau sur appareil, l'identité d'un relais ni le ping réel en match.
 - M0 reste partiel : compléter la matrice des branches/PR divergentes et les contrats existants avant M1. Aucune nouvelle architecture parallèle ne doit être créée. Aucune modification de `main` ; aucune validation physique déclarée.
+
+### 10.12 Matrice M0 actualisée — dépendances et contrats — 12/12/2026, 23:17
+
+#### État des PR et CI sur les têtes contrôlées
+
+| PR | Base → tête | SHA tête contrôlé | État GitHub | CI pull_request |
+|---|---|---|---|---|
+| #25 | measurement-repeatability → adaptive engine | `06ea80b6d91229775cdc5a1abf0377de52049722` | ouverte, brouillon, non fusionnée | run 49024729475 : success |
+| #41 | adaptive engine → relay contract | `b365aa055220ba452f061203fc8c353a83f1db9f` | ouverte, brouillon, mergeable=false | run 46909916606 : success |
+| #42 | relay contract → WireGuard config | `db63326e65c2ee9fae4f4d37b34489b78c7ebee8` | ouverte, brouillon, mergeable=true | run 46915587965 : success |
+| #43 | WireGuard config → exclusive lifecycle | `3c9104a62c664914cf1df2fda657ab03d8781efc` | ouverte, brouillon, mergeable=false | aucun run pull_request retrouvé |
+| #57 | diagnostic interruption → diagnostic evidence | `be14a62c9f5a6cd8ad0013000f8d0a10c93e3bb2` | ouverte, brouillon, non fusionnée | run 48987107327 : success |
+| #58 | diagnostic evidence → plan documentaire | `6923c91d107a6d8a27297e621d6c84fb101fefb3` | ouverte, brouillon, non fusionnée | aucun run pull_request retrouvé |
+| #61 | adaptive engine → fenêtre adaptative | `9cb89d05943045abf669e1d47107a00c734fab87` | ouverte, brouillon, mergeable=true | run 49024755105 : success |
+
+Les runs ci-dessus ont été retrouvés sur les SHA exacts indiqués. Une CI absente n'est ni un succès ni un échec. Les statuts GitHub mergeable sont des instantanés au moment du contrôle.
+
+#### Divergences confirmées
+
+- `feature/nova-relay-contract-v1` → `feature/wireguard-relay-config-v1` : 6 commits en avance, 0 en retard.
+- `feature/wireguard-relay-config-v1` → `feature/wireguard-exclusive-lifecycle-v1` : 21 commits en avance, 1 en retard ; statut divergent.
+- `feature/adaptive-optimization-engine-v1` → `fix/partial-diagnostic-evidence-labels-v1` : 191 commits en avance, 1 en retard ; statut divergent.
+- #41 et #43 sont signalées non fusionnables par GitHub au contrôle. Ne pas fusionner la chaîne #41–#43 sans réconciliation explicite des bases et réexécution des CI sur les têtes finales.
+
+#### Inventaire des contrats déjà repérés sur la branche adaptative
+
+| Besoin conceptuel | Élément existant repéré | Conclusion M0 |
+|---|---|---|
+| Contexte réseau | `NetworkContext` dans `NetworkContext.kt` | Réutiliser ; ce n'est pas un `NetworkContextSnapshot` horodaté complet. |
+| Décision adaptative | `AdaptiveDecision` et `AdaptiveAction` dans `AdaptiveOptimizationEngine.kt` | Éviter un second couple décision/action concurrent. |
+| Sélection de chemin | `PathExperimentEvidence`, `PathSelectionDecision`, `PathSelectionAction` dans `AdaptivePathSelectionPolicy.kt` | Réutiliser la politique existante ; clarifier son périmètre avant extension. |
+| Comparaison mesurée | `RouteComparisonBatch`, `RouteComparisonResult`, `RouteComparisonVerdict` dans `RouteComparisonEngine.kt` | Réutiliser comme contrat d'expérience DIRECT/CANDIDATE. |
+| Instantané réseau de comparaison | `ComparisonNetworkSnapshot` déclaré dans `MainActivity.kt` et consommé par `RouteExperimentGuard` | À extraire éventuellement vers un fichier de modèle pur lors d'un changement ciblé ; ne pas le redéfinir. |
+| Recommandation diagnostique | `NetworkRecommendation` et `DecisionEngine` dans `DecisionEngine.kt` ; `BoostAssessment` dans `NovaBoostEngine.kt` | Vérifier le chevauchement avant de créer un `RootCauseAssessment`. |
+| Résultat d'action | Aucun contrat générique `OptimizationOutcome` identifié dans les fichiers examinés | Absence non encore prouvée à l'échelle de tout le dépôt ; recherche ciblée nécessaire. |
+
+Les identifiants exacts `NetworkContextSnapshot`, `RootCauseAssessment`, `OptimizationAction`, `OptimizationDecision` et `OptimizationOutcome` n'ont pas été retrouvés dans les fichiers inspectés de la branche adaptative. Cela ne prouve pas leur absence dans toutes les branches ou tous les modules. `NetworkStabilityEvent` est consommé par le moteur, mais sa déclaration n'a pas encore été localisée dans cet inventaire ciblé.
+
+#### Décision M0 révisée
+
+- Les contrats de comparaison et de décision sont déjà largement présents ; ne pas créer un deuxième moteur ni des types concurrents avant l'inventaire complet.
+- Le point de dette le plus concret est le placement de `ComparisonNetworkSnapshot` dans `MainActivity.kt`, alors qu'il est consommé par une garde de mesure indépendante de l'interface.
+- La branche diagnostic #57 apporte des modules supplémentaires, mais sa relation avec la branche adaptative reste divergente. Ne pas importer sa chaîne entière par fusion aveugle.
+- M0 reste **partiel**. Prochaine tâche : localiser la déclaration de `NetworkStabilityEvent`, inventorier les modèles de la branche diagnostic sans les fusionner, puis produire une matrice de correspondance fichier par fichier. M1 ne commence qu'après cette vérification.
+- Aucun code Kotlin, routage, VPN, APK ou branche `main` n'a été modifié pendant cet audit.
