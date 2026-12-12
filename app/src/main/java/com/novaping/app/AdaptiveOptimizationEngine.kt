@@ -25,6 +25,8 @@ data class AdaptiveDecision(
 object AdaptiveOptimizationEngine {
     private const val DEFAULT_WINDOW_MS = 5 * 60 * 1000L
     private const val INSTABILITY_TRANSITION_THRESHOLD = 3
+    private const val MILLIS_PER_SECOND = 1_000L
+    private const val MILLIS_PER_MINUTE = 60 * MILLIS_PER_SECOND
 
     fun decide(
         context: NetworkContext,
@@ -73,7 +75,7 @@ object AdaptiveOptimizationEngine {
             return decision(
                 AdaptiveAction.HOLD_DURING_INSTABILITY, AdaptiveConfidence.MODERATE,
                 "Instabilité récente — éviter les basculements",
-                "$transitionCount transitions réseau ont été observées pendant les cinq dernières minutes. Conserve le réseau validé et observe sa stabilisation avant toute décision.",
+                "$transitionCount transitions réseau ont été observées dans la fenêtre des ${formatWindow(windowMillis)}. Conserve le réseau validé et observe sa stabilisation avant toute décision.",
                 transitionCount
             )
         }
@@ -85,6 +87,14 @@ object AdaptiveOptimizationEngine {
             "Le réseau actif est validé par Android. Aucune preuve suffisante ne justifie un changement. Les mesures HTTPS ne permettent pas de conclure sur le ping d'une partie CODM.",
             transitionCount
         )
+    }
+
+    private fun formatWindow(windowMillis: Long): String = when {
+        windowMillis % MILLIS_PER_MINUTE == 0L ->
+            "${windowMillis / MILLIS_PER_MINUTE} minutes"
+        windowMillis % MILLIS_PER_SECOND == 0L ->
+            "${windowMillis / MILLIS_PER_SECOND} secondes"
+        else -> "$windowMillis ms"
     }
 
     private fun decision(
