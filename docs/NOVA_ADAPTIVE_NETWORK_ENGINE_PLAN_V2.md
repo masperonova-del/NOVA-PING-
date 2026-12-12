@@ -168,3 +168,13 @@ M0 partiellement terminé : moteur adaptatif inspecté, modules réutilisables i
 - M0 progresse mais reste partiel : la validation CI de #57 est maintenant acquise ; la CI de #61, la matrice complète des dépendances, les autres têtes sans CI et la validation physique restent des points ouverts.
 - Ne pas lancer M1 tant que la correction #61 n'est pas validée et que les contrats présents sur les branches de base n'ont pas été comparés pour éviter les doublons.
 - Aucune fusion et aucune modification de `main`.
+
+
+### 10.9 Cause exacte de l'absence de CI PR #61 — 12/12/2026
+Lecture directe de `.github/workflows/android-ci.yml` sur la base de PR #61 (`feature/adaptive-optimization-engine-v1`, blob SHA `8e909a078e869e23428fcbc0fb869c0d634ecfbb`) :
+- Le filtre `push.branches` contient `feature/adaptive-optimization-engine-v1`.
+- Le filtre `pull_request.branches` ne contient pas `feature/adaptive-optimization-engine-v1`.
+- Le workflow déclare `workflow_dispatch`, mais aucun outil d'exécution manuelle de workflow n'est disponible dans la connexion GitHub utilisée pour cet audit.
+- Cette configuration explique pourquoi aucun run `pull_request` n'est déclenché pour #61 ; l'absence de run ne doit pas être interprétée comme un échec des tests.
+- Ne pas modifier directement la branche de base pour contourner le filtre. Préparer une correction de déclencheur isolée, puis obtenir une exécution CI sur le SHA exact de la correction #61 avant de la déclarer validée.
+- La CI de #57 reste confirmée verte : #1147 push et #1148 pull_request. PR #57 demeure ouverte et non fusionnée.
