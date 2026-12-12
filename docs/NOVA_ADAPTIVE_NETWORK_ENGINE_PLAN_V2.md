@@ -336,3 +336,17 @@ Fichiers examinés directement sur la branche adaptative :
 - établir une branche d'intégration propre qui conserve les modifications validées sans fusionner de PR brouillon par supposition.
 
 Aucun fichier applicatif n'a été modifié pendant cet audit. `main` reste intacte.
+
+
+### 10.6 Revue complémentaire des règles de comparaison et de l'intégration
+
+- `RouteComparisonEngine` exige trois paires DIRECT/CANDIDATE dans une expérience. La policy exige ensuite trois expériences indépendantes favorables. Le seuil effectif est donc de **9 paires comparables**, soit 18 lots de mesure (9 DIRECT + 9 CANDIDATE), avant une demande d'approbation. Ce coût de mesure doit être rendu visible dans l'interface et ne doit pas être présenté comme une action instantanée.
+- Le verdict PROMISING exige une amélioration médiane matérielle (seuil central défini dans `MeasurementPlan`), sans détérioration du P95 observé, de la variation et de la fiabilité des échantillons. Les destinations restent des points de contrôle HTTPS. Le code rappelle explicitement qu'il ne mesure pas le ping de match.
+- Le repository recalcule le verdict depuis les lots archivés avant d'accepter une preuve, limite l'historique à 30 preuves et ne cumule que la séquence la plus récente d'un même candidat et d'un même contexte de mesure. C'est une protection utile contre les preuves anciennes ou mélangées.
+- La policy et le repository forment ensemble la barrière de sélection ; la policy seule ne remplace pas la validation de provenance du repository. Tout futur appel direct à la policy devra conserver cette précondition.
+- Point de correction mineur identifié dans `AdaptiveOptimizationEngine.decide` : l'argument `windowMillis` est configurable, mais l'explication affichée annonce toujours « les cinq dernières minutes ». Le texte devra refléter la fenêtre réellement appliquée ou le paramètre devra être rendu privé/fixe. Ce point ne justifie pas une refonte du moteur.
+- Le workflow Android CI déclare un déclenchement `push` sur `feature/adaptive-optimization-engine-v1` et un déclenchement `pull_request` vers `feature/measurement-repeatability-v1`. La PR #25 est bien configurée sur cette base. Toutefois, l'identifiant SHA de tête de PR et l'exécution CI correspondante ne sont pas exposés par les résultats disponibles dans cet audit ; le statut demeure donc **non vérifié**, et non vert ou rouge.
+
+### 10.7 Décision après revue complémentaire
+
+Ne pas démarrer M1 tant que la tête exacte de PR #25 et son résultat CI ne sont pas confirmés. Une fois ce verrou levé, M1 doit être une extension ciblée des contrats et tests existants, pas une nouvelle architecture parallèle. La première correction candidate est l'alignement du texte de fenêtre de stabilité avec le paramètre effectif, accompagné d'un test dédié.
