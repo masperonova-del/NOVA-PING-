@@ -277,3 +277,62 @@ Le seuil de gain utile sera défini après collecte de la variabilité de base. 
 ## 9. Prochaine action immédiate
 
 Terminer M0 : inspecter la branche `feature/adaptive-optimization-engine-v1`, vérifier les PR et leurs CI, puis produire une matrice de dépendances. Après cette inspection seulement, décider quels contrats manquent réellement et créer M1 sans doublonner le code existant.
+
+
+## 10. M0 — audit approfondi du moteur adaptatif existant (12/12/2026)
+
+### 10.1 Découverte : ne pas reconstruire le moteur
+
+La branche `feature/adaptive-optimization-engine-v1` existe déjà et contient une implémentation substantielle, issue de la PR #25 (`feat: add adaptive network optimization decisions`). La PR #25 est ouverte en brouillon et indique comme base `feature/measurement-repeatability-v1`. La comparaison GitHub entre ces deux références indique 59 commits d'avance sur la branche adaptative, sans retard par rapport à sa base déclarée. La PR #41 (porte de préparation du relais distant) est explicitement empilée sur `feature/adaptive-optimization-engine-v1`.
+
+Fichiers examinés directement sur la branche adaptative :
+- `AdaptiveOptimizationEngine.kt`
+- `AdaptivePathSelectionPolicy.kt`
+- `RouteExperimentGuard.kt`
+- `RouteComparisonRepository.kt`
+- `RouteComparisonEngine.kt`
+- `NovaBoostEngine.kt`
+- `MainActivity.kt`
+- `VpnUnderlayConsistency.kt`
+- tests de l'engine, de la policy, du repository et du guard.
+
+### 10.2 Capacités déjà présentes et à réutiliser
+
+- Décision conservatrice fondée sur l'état Android et les transitions récentes : absence de réseau, connectivité non validée, VPN dont le réseau physique n'est pas établi, instabilité récente ou conservation du réseau.
+- Politique de sélection de chemin séparant observation, collecte de preuves, rejet d'un candidat et demande d'approbation humaine.
+- Seuil de trois expériences distinctes favorables avant une recommandation ; les identifiants d'expérience dupliqués ne comptent pas plusieurs fois.
+- Refus de cumuler des expériences qui diffèrent par candidat, fingerprint réseau, transport, profil de mesure ou fingerprint de destinations.
+- Rejet d'un candidat lorsqu'une régression est présente dans la séquence de preuves retenue.
+- Comparaison DIRECT/CANDIDATE avec lots complets, provenance, identité de réseau, profil, destinations et chronologie contrôlés.
+- Guard d'expérience qui interrompt une comparaison si le réseau physique, le transport, l'état VPN ou le réseau Android utilisé pour les sondes change.
+- Historique local borné à 30 éléments ; les lots bruts de comparaison sont distincts de l'historique agrégé. Les tests vérifient notamment la persistance, le rejet des preuves incomplètes et la reconnaissance d'expériences indépendantes.
+- L'intégration dans NOVA BOOST reste consultative : aucune route Android n'est appliquée automatiquement et les mesures HTTPS ne sont pas assimilées au ping de partie.
+
+### 10.3 Limites et points à vérifier avant toute extension
+
+1. La décision adaptative générale est principalement une classification de l'état du réseau et de ses transitions ; elle ne constitue pas, à elle seule, une analyse causale du goulot d'étranglement applicatif ou du chemin de jeu.
+2. Le moteur de comparaison mesure des points de contrôle HTTPS. Il ne démontre ni le RTT du serveur de match, ni une amélioration du ping CODM.
+3. L'identité du candidat VPN/relais est une étiquette déclarée dans le flux de comparaison ; elle ne prouve pas à elle seule l'identité cryptographique d'un serveur distant.
+4. Le mécanisme de demande d'approbation est une recommandation d'interface, pas la preuve qu'un chemin a été appliqué ou qu'un tunnel fonctionne.
+5. Les critères de reproductibilité statistique, de dispersion et de stabilité doivent être revus avec les mesures brutes et les seuils constants de `RouteComparisonEngine` avant de faire évoluer la policy.
+6. La validation sur appareil réel reste indispensable ; les tests unitaires ne démontrent pas le comportement effectif des sockets Android, du VPN ou du trafic d'un jeu.
+
+### 10.4 Dépendances et statut CI
+
+- PR #25 : ouverte, brouillon, base déclarée `feature/measurement-repeatability-v1`.
+- PR #41 : ouverte, brouillon, empilée sur `feature/adaptive-optimization-engine-v1`; elle ajoute une porte de préparation du relais distant, pas un relais opérationnel.
+- PR #48 et PR #49 appartiennent à d'autres lignes de travail et ne doivent pas être fusionnées implicitement dans la branche adaptative.
+- PR #52 à #57 forment une ligne récente de diagnostics et d'intégrité des mesures ; PR #58 est le présent document, empilé sur la branche de PR #57. Ces lignes ne doivent pas être combinées sans comparaison explicite des bases, des commits et des tests.
+- La recherche de workflows pour le commit du document PR #58 n'a retourné aucun workflow. Le statut CI de la tête actuelle de la PR #25 n'a pas pu être confirmé par les informations récupérées pendant cet audit. Aucun statut vert ne doit être présumé.
+
+### 10.5 Décision M0
+
+**M0 partiellement terminé :** le moteur adaptatif existant et ses tests ont été localisés et inspectés. Il n'est pas justifié de créer un second moteur.
+
+**M0 reste bloquant avant M1 :**
+- confirmer le SHA exact de tête et les résultats CI de la PR #25 ;
+- vérifier l'intégralité de la chaîne de branches et les PR qui en dépendent ;
+- exécuter les tests Android sur la tête exacte destinée à servir de base ;
+- établir une branche d'intégration propre qui conserve les modifications validées sans fusionner de PR brouillon par supposition.
+
+Aucun fichier applicatif n'a été modifié pendant cet audit. `main` reste intacte.
