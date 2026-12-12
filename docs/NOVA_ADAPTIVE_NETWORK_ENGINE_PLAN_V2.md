@@ -250,3 +250,28 @@ Les identifiants exacts `NetworkContextSnapshot`, `RootCauseAssessment`, `Optimi
 - La branche diagnostic #57 apporte des modules supplémentaires, mais sa relation avec la branche adaptative reste divergente. Ne pas importer sa chaîne entière par fusion aveugle.
 - M0 reste **partiel**. Prochaine tâche : localiser la déclaration de `NetworkStabilityEvent`, inventorier les modèles de la branche diagnostic sans les fusionner, puis produire une matrice de correspondance fichier par fichier. M1 ne commence qu'après cette vérification.
 - Aucun code Kotlin, routage, VPN, APK ou branche `main` n'a été modifié pendant cet audit.
+
+### 10.13 Inventaire ciblé des modèles de la branche diagnostic #57 — 12/12/2026
+
+Inspection en lecture seule de `fix/partial-diagnostic-evidence-labels-v1`, sans fusion de branche :
+
+| Fichier | Types existants repérés | Sens fonctionnel / limite |
+|---|---|---|
+| `RttProbeModels.kt` | `RttMeasurementKind`, `RttProbeAttempt`, `RttProbeStatistics`, `RttProbeBatch` | Contrats de mesure RTT/probe, tentatives, statistiques et lots. Ne prouvent pas à eux seuls le RTT d'un match. |
+| `NetworkSessionTracking.kt` | `NetworkObservation`, `NetworkSessionIssue`, `ProbeAttemptTrace` | Observation de session réseau et traçabilité des tentatives. |
+| `NetworkEvidenceEngine.kt` | `NetworkEvidenceVerdict`, `NetworkEvidenceAssessment` | Évalue la cohérence des preuves ICMP/HTTPS ; ce n'est pas une cause racine applicative. |
+| `NetworkEvidenceHistory.kt` | `NetworkEvidenceHistoryEndpoint`, `NetworkEvidenceHistoryEntry`, `NetworkEvidenceEndpointDelta`, `NetworkEvidenceHistoryComparison` | Historique et comparaison des preuves réseau. |
+| `DiagnosticEngine.kt` | `StabilityAssessment` | Diagnostic de stabilité fondé sur les mesures disponibles ; pas un contrat générique d'action exécutée. |
+| `NovaPathIntelligence.kt` | `PhysicalPathCandidate`, `PhysicalPathScore`, `PhysicalPathComparison` | Compare des chemins physiques Wi-Fi/cellulaire ; ne constitue pas un moteur de routage automatique. |
+| `GameSessionEvidenceEngine.kt` | `GameEndpointPhaseObservation`, `GameEndpointEvidence`, `GameEndpointEvidenceLevel` | Corrélation d'observations par phase ; niveau d'évidence, pas garantie de ping serveur réel. |
+| `GameSessionEvidenceCorrelator.kt` | `GameSessionWindow`, `GameSessionEvidenceCorrelation`, `GameSessionCorrelationStatus` | Corrélation temporelle des observations de session de jeu. |
+
+#### Correspondance pour M1
+
+- Un futur `RootCauseAssessment` ne doit pas être une simple copie de `NetworkEvidenceAssessment` ou `StabilityAssessment`. Il faudrait démontrer une attribution causale, avec source, confiance, fenêtre et limites explicites.
+- Un futur `OptimizationAction` doit être distingué des recommandations textuelles déjà présentes (`NetworkRecommendation`, `AdaptiveAction`, `PathSelectionAction)). Une recommandation n'est pas une action exécutée.
+- Un futur `OptimizationOutcome` devrait représenter un résultat mesuré après action, avec état avant/après, contexte comparable, provenance et verdict ; aucun type générique équivalent n'a été identifié dans les fichiers examinés.
+- `NetworkContextSnapshot` ne doit pas être ajouté comme doublon sans d'abord décider si `NetworkContext` et `ComparisonNetworkSnapshot` peuvent être consolidés ou adaptés par composition.
+- `NetworkStabilityEvent` et `NetworkStabilityEventType` sont consommés par le moteur et le service de surveillance, mais leur déclaration n'a pas été localisée dans les fichiers consultés. Cette localisation reste une tâche M0.
+
+La branche diagnostic contient donc des contrats de mesure, d'évidence, de stabilité, de chemin et de session de jeu réutilisables. Elle ne justifie pas une fusion globale dans la branche adaptative : les branches restent divergentes (191 commits en avance, 1 en retard au contrôle précédent). L'intégration éventuelle devra être sélective, fichier par fichier, avec vérification des dépendances et des tests.
