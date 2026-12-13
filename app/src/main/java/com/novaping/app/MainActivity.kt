@@ -45,14 +45,6 @@ private const val ACTION_STABILITY_HISTORY_UPDATED = "com.novaping.app.action.ST
 
 private data class ProbeTarget(val name: String, val endpoint: String)
 private data class InstalledLaunchableApp(val label: String, val packageName: String)
-data class ComparisonNetworkSnapshot(
-    val transport: NetworkTransport,
-    val fingerprint: String,
-    val vpnActive: Boolean,
-    /** Android network used for the actual probe sockets (VPN network for candidate runs). */
-    val probeNetworkHandle: Long = 0L,
-    val probeNetwork: Network? = null
-)
 private data class TargetResult(
     val target: ProbeTarget,
     val metrics: PingMetrics?,
