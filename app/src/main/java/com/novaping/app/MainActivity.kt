@@ -2489,7 +2489,26 @@ class MainActivity : Activity() {
         val direct = routeComparisonRepository.batches(RouteComparisonPath.DIRECT).size
         val candidate = routeComparisonRepository.batches(RouteComparisonPath.CANDIDATE).size
         val snapshot = currentComparisonNetworkSnapshot()
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val vpnTransportActive = activeNetworkHasVpnTransport()
+        val vpnNetworksVisible = manager.allNetworks.count { network ->
+            manager.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        val physicalNetworks = manager.allNetworks.mapNotNull { network ->
+            val capabilities = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            ) return@mapNotNull null
+            val transport = when {
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "données mobiles"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                else -> return@mapNotNull null
+            }
+            transport
+        }.distinct()
         val ownVpnState = NovaVpnService.readLastTunnelState(this).first
         val ownNovaTunnelActive = ownVpnState in setOf("starting", "ready")
         val externalCandidateAvailable = VpnCandidateEligibility.isReady(
@@ -2498,11 +2517,12 @@ class MainActivity : Activity() {
             hasUniqueValidatedPhysicalNetwork = snapshot?.vpnActive == true
         )
         val directAvailable = snapshot != null && !snapshot.vpnActive
+        val diagnostic = "Diagnostic Android : VPN actif par défaut=${if (vpnTransportActive) "oui" else "non"} ; réseaux VPN visibles=$vpnNetworksVisible ; réseaux physiques validés=${physicalNetworks.size} (${physicalNetworks.joinToString().ifBlank { "aucun" }}). État tunnel NOVA=$ownVpnState."
         val availability = when {
-            ownNovaTunnelActive -> "Tunnel NOVA PING actif : il n'est pas accepté comme VPN externe candidat."
-            externalCandidateAvailable -> "Transport VPN externe détecté. CANDIDATE disponible. Le réseau physique unique validé sert de référence estimée ; Android ne confirme ni le fournisseur ni le serveur distant. Garde exactement le même profil pour les trois paires."
-            vpnTransportActive -> "Transport VPN détecté, mais aucun réseau physique unique et validé ne peut être associé de façon suffisamment prudente. CANDIDATE reste verrouillé."
-            else -> "Aucun transport VPN actif détecté. DIRECT reste disponible ; CANDIDATE attend une connexion VPN externe réelle."
+            ownNovaTunnelActive -> "Tunnel NOVA PING actif : il n'est pas accepté comme VPN externe candidat.\n$diagnostic"
+            externalCandidateAvailable -> "Transport VPN externe détecté. CANDIDATE disponible. Le réseau physique unique validé sert de référence estimée ; Android ne confirme ni le fournisseur ni le serveur distant. Garde exactement le même profil pour les trois paires.\n$diagnostic"
+            vpnTransportActive -> "Transport VPN détecté, mais aucun réseau physique unique et validé ne peut être associé de façon suffisamment prudente. CANDIDATE reste verrouillé.\n$diagnostic"
+            else -> "Aucun transport VPN actif détecté sur le réseau par défaut de NOVA PING. DIRECT reste disponible ; CANDIDATE attend une connexion VPN externe réellement utilisée par cette application.\n$diagnostic"
         }
         comparisonStatusView.text =
             "EXPÉRIENCE ${routeComparisonRepository.experimentId().take(8)}\nDIRECT : $direct/3   •   CANDIDATE : $candidate/3\n$availability"
