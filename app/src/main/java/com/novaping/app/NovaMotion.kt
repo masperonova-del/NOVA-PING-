@@ -11,23 +11,57 @@ import android.view.ViewGroup
  * schedule probes, delay network work, or modify measured timestamps.
  */
 internal object NovaMotion {
-    fun animateEntrance(container: ViewGroup) {
+    fun animateAppEntrance(
+        brandMark: View,
+        brandTitle: View,
+        brandTagline: View,
+        firstPage: ViewGroup,
+        navigation: View
+    ) {
         if (!ValueAnimator.areAnimatorsEnabled()) return
 
-        container.post {
-            if (!container.isAttachedToWindow) return@post
-            val children = (0 until container.childCount).map { container.getChildAt(it) }
-            children.forEachIndexed { index, view ->
-                view.alpha = 0f
-                view.translationY = 12f
-                view.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setStartDelay(index * 18L)
-                    .setDuration(220L)
-                    .start()
-            }
-        }
+        brandMark.alpha = 0f
+        brandMark.scaleX = 0.82f
+        brandMark.scaleY = 0.82f
+        brandTitle.alpha = 0f
+        brandTitle.translationY = 10f
+        brandTagline.alpha = 0f
+        brandTagline.translationY = 8f
+        firstPage.alpha = 0f
+        firstPage.translationY = 14f
+        navigation.alpha = 0f
+        navigation.translationY = 8f
+
+        brandMark.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(420L)
+            .start()
+        brandTitle.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay(90L)
+            .setDuration(320L)
+            .start()
+        brandTagline.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay(150L)
+            .setDuration(300L)
+            .start()
+        firstPage.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay(210L)
+            .setDuration(360L)
+            .start()
+        navigation.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay(250L)
+            .setDuration(320L)
+            .start()
     }
 
     fun pulse(view: View) {

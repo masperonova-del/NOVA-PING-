@@ -22,12 +22,14 @@ import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -217,10 +219,10 @@ class MainActivity : Activity() {
         applyVpnUiState(state, if (state == savedState) savedError else null)
     }
 
-    private val backgroundColor = Color.rgb(10, 15, 27)
-    private val panelColor = Color.rgb(21, 29, 47)
-    private val accentColor = Color.rgb(64, 160, 255)
-    private val mutedColor = Color.rgb(160, 174, 195)
+    private val backgroundColor = Color.rgb(7, 12, 23)
+    private val panelColor = Color.rgb(16, 25, 42)
+    private val accentColor = Color.rgb(63, 190, 255)
+    private val mutedColor = Color.rgb(174, 190, 211)
     private val preferences by lazy { getSharedPreferences("nova_ping_history", Context.MODE_PRIVATE) }
     private val wifiLockPreferences by lazy { getSharedPreferences("nova_wifi_lock", Context.MODE_PRIVATE) }
     private val mobileDataLockPreferences by lazy { getSharedPreferences("nova_mobile_data_lock", Context.MODE_PRIVATE) }
@@ -253,13 +255,67 @@ class MainActivity : Activity() {
             )
         }
 
-        root.addView(NovaBrandMark(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)))
-        root.addView(label("NOVA PING", 30f, Color.WHITE, true, Gravity.CENTER))
+        val brandMark = NovaBrandMark(this)
+        val brandTitle = label("NOVA PING", 30f, Color.WHITE, true, Gravity.CENTER)
+        val brandTagline = label("COMPRENDRE. MESURER. OPTIMISER.", 11f, accentColor, true, Gravity.START).apply {
+            setPadding(0, dp(4), 0, dp(16))
+        }
+        root.addView(brandMark, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)))
+        root.addView(brandTitle)
         val installedVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "inconnue"
         root.addView(label("VERSION $installedVersion", 10f, mutedColor, true, Gravity.START))
-        root.addView(label("COMPRENDRE. MESURER. OPTIMISER.", 11f, accentColor, true, Gravity.START).apply {
-            setPadding(0, dp(4), 0, dp(22))
-        })
+        root.addView(brandTagline)
+
+        val pageNames = listOf("Accueil", "Réseau", "Jeux", "Diagnostic", "Tunnel", "Historique")
+        val pageContainers = pageNames.associateWith {
+            LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        }
+        val pageDescriptions = mapOf(
+            "Accueil" to "Vue synthétique de la connexion et accès aux fonctions principales.",
+            "Réseau" to "Préférences Wi-Fi et mobile, état de la connexion et surveillance.",
+            "Jeux" to "Sélection du jeu et consultation des références et preuves disponibles.",
+            "Diagnostic" to "Mesures réseau détaillées et comparaisons sur des destinations de référence.",
+            "Tunnel" to "Contrôle du tunnel VPN et consultation de ses états et observations.",
+            "Historique" to "Retrouve les mesures et les sessions enregistrées localement."
+        )
+        var activePage = "Accueil"
+        val quickNavigation = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setBackgroundColor(panelColor)
+            elevation = dp(8).toFloat()
+        }
+        val navigationItems = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val navigationButtons = linkedMapOf<String, TextView>()
+        pageNames.forEach { page ->
+            val chip = navigationChip(page) {
+                activePage = page
+                pageContainers.forEach { (name, container) ->
+                    container.visibility = if (name == activePage) ViewGroup.VISIBLE else ViewGroup.GONE
+                }
+                navigationButtons.forEach { (name, button) ->
+                    styleNavigationChip(button, name == activePage)
+                }
+                scroll.scrollTo(0, 0)
+                quickNavigation.post {
+                    navigationButtons[page]?.let { selectedChip ->
+                        val targetX = (selectedChip.left - (quickNavigation.width - selectedChip.width) / 2)
+                            .coerceAtLeast(0)
+                        quickNavigation.smoothScrollTo(targetX, 0)
+                    }
+                }
+            }
+            navigationButtons[page] = chip
+            navigationItems.addView(chip)
+        }
+        navigationButtons.forEach { (name, button) ->
+            styleNavigationChip(button, name == activePage)
+        }
+        quickNavigation.addView(navigationItems)
 
         root.addView(sectionTitle("TABLEAU DE BORD"))
         val networkCard = card()
@@ -1030,9 +1086,67 @@ class MainActivity : Activity() {
             11f, mutedColor, false, Gravity.CENTER
         ).apply { setPadding(dp(4), dp(18), dp(4), 0) })
 
+        // Redistribute the existing section views into real, independently visible screens.
+        // The views and their listeners are reused; network and diagnostic logic stay untouched.
+        val sectionPages = mapOf(
+            "TABLEAU DE BORD" to "Accueil",
+            "WI-FI LOCK — DEUX MODES" to "Réseau",
+            "MOBILE DATA LOCK" to "Réseau",
+            "SURVEILLANCE RÉSEAU" to "Réseau",
+            "GAME INTELLIGENCE — SERVEURS DE JEU" to "Jeux",
+            "COMPARAISON DE DESTINATIONS" to "Diagnostic",
+            "ROUTE ENGINE — ANALYSE DES PHASES" to "Diagnostic",
+            "NOVA PATH INTELLIGENCE" to "Diagnostic",
+            "TUNNEL VPN — APPLICATION DE JEU" to "Tunnel",
+            "DIAGNOSTIC INTERNE DU TUNNEL" to "Tunnel",
+            "MOTEUR DE TUNNEL" to "Tunnel",
+            "HISTORIQUE LOCAL" to "Historique",
+            "DÉTAILS DES MESURES" to "Historique",
+            "FEUILLE DE ROUTE" to "Accueil"
+        )
+        val originalViews = (0 until root.childCount).map { root.getChildAt(it) }
+        root.removeAllViews()
+        var destinationPage = "Accueil"
+        originalViews.forEach { child ->
+            if (child === quickNavigation) return@forEach
+            if (child is TextView) {
+                sectionPages[child.text.toString()]?.let { destinationPage = it }
+            }
+            pageContainers.getValue(destinationPage).addView(child)
+        }
+        pageNames.forEach { page ->
+            pageContainers.getValue(page).addView(
+                pageHeader(page, pageDescriptions.getValue(page)),
+                0
+            )
+        }
+        pageContainers.forEach { (name, container) ->
+            container.visibility = if (name == activePage) ViewGroup.VISIBLE else ViewGroup.GONE
+            root.addView(container, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+
         scroll.addView(root)
-        setContentView(scroll)
-        NovaMotion.animateEntrance(root)
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(backgroundColor)
+        }
+        screen.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        screen.addView(quickNavigation, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        setContentView(screen)
+        NovaMotion.animateAppEntrance(
+            brandMark,
+            brandTitle,
+            brandTagline,
+            pageContainers.getValue("Accueil"),
+            quickNavigation
+        )
     }
 
     private fun runIcmpCapabilityDiagnostic() {
@@ -4204,9 +4318,9 @@ class MainActivity : Activity() {
             minimumHeight = dp(58)
             setPadding(dp(10), dp(9), dp(8), dp(9))
             background = GradientDrawable().apply {
-                setColor(Color.rgb(13, 22, 38))
-                cornerRadius = dp(11).toFloat()
-                setStroke(dp(1), Color.rgb(39, 58, 82))
+                setColor(Color.rgb(10, 19, 34))
+                cornerRadius = dp(13).toFloat()
+                setStroke(dp(1), Color.rgb(43, 67, 94))
             }
         }
         tile.addView(label(title, 9f, mutedColor, true, Gravity.START))
@@ -4220,33 +4334,110 @@ class MainActivity : Activity() {
 
     private fun resultDetailBackground(): GradientDrawable =
         GradientDrawable().apply {
-            setColor(Color.rgb(12, 20, 34))
-            cornerRadius = dp(10).toFloat()
-            setStroke(dp(1), Color.rgb(31, 46, 67))
+            setColor(Color.rgb(9, 17, 30))
+            cornerRadius = dp(12).toFloat()
+            setStroke(dp(1), Color.rgb(38, 58, 82))
         }
 
     private fun actionButtonBackground(): GradientDrawable =
-        GradientDrawable().apply {
-            setColor(accentColor)
-            cornerRadius = dp(12).toFloat()
-            setStroke(dp(1), Color.rgb(94, 157, 255))
+        GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.rgb(31, 133, 218), Color.rgb(47, 180, 235))
+        ).apply {
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), Color.rgb(105, 207, 255))
         }
 
     private fun sectionTitle(value: String): TextView =
-        label(value, 11f, accentColor, true, Gravity.START).apply {
-            letterSpacing = 0.10f
-            setPadding(dp(2), dp(22), 0, dp(10))
+        label(value, 12f, accentColor, true, Gravity.START).apply {
+            letterSpacing = 0.08f
+            setPadding(dp(2), dp(25), 0, dp(12))
+        }
+
+    private fun navigationChip(title: String, onClick: () -> Unit): TextView =
+        label(title, 12f, Color.WHITE, true, Gravity.CENTER).apply {
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            minHeight = dp(48)
+            contentDescription = "Onglet $title"
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(48)
+            ).apply { marginEnd = dp(8) }
+        }
+
+    private fun styleNavigationChip(chip: TextView, selected: Boolean) {
+        chip.isSelected = selected
+        chip.setTextColor(if (selected) Color.rgb(7, 12, 23) else Color.WHITE)
+        chip.background = if (selected) {
+            GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(75, 199, 255), Color.rgb(112, 220, 255))
+            ).apply {
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(164, 235, 255))
+            }
+        } else {
+            GradientDrawable().apply {
+                setColor(Color.rgb(19, 35, 55))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(52, 91, 125))
+            }
+        }
+    }
+
+    private fun scrollToSection(scroll: ScrollView, root: LinearLayout, section: String) {
+        val target = (0 until root.childCount)
+            .map { root.getChildAt(it) }
+            .firstOrNull { it is TextView && it.text.toString() == section }
+        if (target == null) {
+            Toast.makeText(this, "Section indisponible", Toast.LENGTH_SHORT).show()
+            return
+        }
+        scroll.post { scroll.smoothScrollTo(0, target.top) }
+    }
+
+    private fun pageHeader(title: String, description: String): LinearLayout =
+        card().apply {
+            addView(label(
+                "ESPACE NOVA PING",
+                9f,
+                accentColor,
+                true,
+                Gravity.START
+            ).apply {
+                letterSpacing = 0.12f
+            })
+            addView(label(
+                title,
+                21f,
+                Color.WHITE,
+                true,
+                Gravity.START
+            ).apply {
+                setPadding(0, dp(5), 0, dp(5))
+            })
+            addView(label(
+                description,
+                12f,
+                mutedColor,
+                false,
+                Gravity.START
+            ))
         }
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(16), dp(16), dp(16))
+        setPadding(dp(18), dp(18), dp(18), dp(18))
         background = GradientDrawable().apply {
             setColor(panelColor)
-            cornerRadius = dp(16).toFloat()
-            setStroke(dp(1), Color.rgb(37, 53, 76))
+            cornerRadius = dp(20).toFloat()
+            setStroke(dp(1), Color.rgb(37, 58, 84))
         }
-        elevation = dp(2).toFloat()
+        elevation = dp(3).toFloat()
         clipToOutline = true
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -4260,6 +4451,8 @@ class MainActivity : Activity() {
             textSize = size
             setTextColor(color)
             gravity = gravityValue
+            includeFontPadding = false
+            setLineSpacing(dp(2).toFloat(), 1.04f)
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
 
