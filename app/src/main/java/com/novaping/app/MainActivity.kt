@@ -217,10 +217,10 @@ class MainActivity : Activity() {
         applyVpnUiState(state, if (state == savedState) savedError else null)
     }
 
-    private val backgroundColor = Color.rgb(10, 15, 27)
-    private val panelColor = Color.rgb(21, 29, 47)
-    private val accentColor = Color.rgb(64, 160, 255)
-    private val mutedColor = Color.rgb(160, 174, 195)
+    private val backgroundColor = Color.rgb(7, 12, 23)
+    private val panelColor = Color.rgb(16, 25, 42)
+    private val accentColor = Color.rgb(63, 190, 255)
+    private val mutedColor = Color.rgb(174, 190, 211)
     private val preferences by lazy { getSharedPreferences("nova_ping_history", Context.MODE_PRIVATE) }
     private val wifiLockPreferences by lazy { getSharedPreferences("nova_wifi_lock", Context.MODE_PRIVATE) }
     private val mobileDataLockPreferences by lazy { getSharedPreferences("nova_mobile_data_lock", Context.MODE_PRIVATE) }
@@ -4204,9 +4204,9 @@ class MainActivity : Activity() {
             minimumHeight = dp(58)
             setPadding(dp(10), dp(9), dp(8), dp(9))
             background = GradientDrawable().apply {
-                setColor(Color.rgb(13, 22, 38))
-                cornerRadius = dp(11).toFloat()
-                setStroke(dp(1), Color.rgb(39, 58, 82))
+                setColor(Color.rgb(10, 19, 34))
+                cornerRadius = dp(13).toFloat()
+                setStroke(dp(1), Color.rgb(43, 67, 94))
             }
         }
         tile.addView(label(title, 9f, mutedColor, true, Gravity.START))
@@ -4220,33 +4220,35 @@ class MainActivity : Activity() {
 
     private fun resultDetailBackground(): GradientDrawable =
         GradientDrawable().apply {
-            setColor(Color.rgb(12, 20, 34))
-            cornerRadius = dp(10).toFloat()
-            setStroke(dp(1), Color.rgb(31, 46, 67))
+            setColor(Color.rgb(9, 17, 30))
+            cornerRadius = dp(12).toFloat()
+            setStroke(dp(1), Color.rgb(38, 58, 82))
         }
 
     private fun actionButtonBackground(): GradientDrawable =
-        GradientDrawable().apply {
-            setColor(accentColor)
-            cornerRadius = dp(12).toFloat()
-            setStroke(dp(1), Color.rgb(94, 157, 255))
+        GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.rgb(31, 133, 218), Color.rgb(47, 180, 235))
+        ).apply {
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), Color.rgb(105, 207, 255))
         }
 
     private fun sectionTitle(value: String): TextView =
-        label(value, 11f, accentColor, true, Gravity.START).apply {
-            letterSpacing = 0.10f
-            setPadding(dp(2), dp(22), 0, dp(10))
+        label(value, 12f, accentColor, true, Gravity.START).apply {
+            letterSpacing = 0.08f
+            setPadding(dp(2), dp(25), 0, dp(12))
         }
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(16), dp(16), dp(16))
+        setPadding(dp(18), dp(18), dp(18), dp(18))
         background = GradientDrawable().apply {
             setColor(panelColor)
-            cornerRadius = dp(16).toFloat()
-            setStroke(dp(1), Color.rgb(37, 53, 76))
+            cornerRadius = dp(20).toFloat()
+            setStroke(dp(1), Color.rgb(37, 58, 84))
         }
-        elevation = dp(2).toFloat()
+        elevation = dp(3).toFloat()
         clipToOutline = true
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -4260,6 +4262,8 @@ class MainActivity : Activity() {
             textSize = size
             setTextColor(color)
             gravity = gravityValue
+            includeFontPadding = false
+            setLineSpacing(dp(2).toFloat(), 1.04f)
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
 
