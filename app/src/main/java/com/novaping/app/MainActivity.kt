@@ -284,7 +284,8 @@ class MainActivity : Activity() {
             })
         }
         quickNavigation.addView(navigationItems)
-        root.addView(quickNavigation)
+        quickNavigation.setBackgroundColor(panelColor)
+        quickNavigation.elevation = dp(8).toFloat()
 
         root.addView(sectionTitle("TABLEAU DE BORD"))
         val networkCard = card()
@@ -1056,7 +1057,17 @@ class MainActivity : Activity() {
         ).apply { setPadding(dp(4), dp(18), dp(4), 0) })
 
         scroll.addView(root)
-        setContentView(scroll)
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(backgroundColor)
+        }
+        screen.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        screen.addView(quickNavigation, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        setContentView(screen)
         NovaMotion.animateEntrance(root)
     }
 
