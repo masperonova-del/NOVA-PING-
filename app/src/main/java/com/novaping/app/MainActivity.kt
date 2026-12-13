@@ -129,9 +129,11 @@ class MainActivity : Activity() {
     private lateinit var stabilityResults: LinearLayout
     private var stabilityHasEvents = false
     private var pendingCsvExport: String? = null
+    private var pendingComparisonCsvExport: String? = null
     private var pendingTunnelReportExport: String? = null
     private val exportRequestCode = 9104
     private val tunnelReportExportRequestCode = 9106
+    private val comparisonExportRequestCode = 9107
     private val vpnConsentRequestCode = 9105
     private lateinit var vpnGameSpinner: Spinner
     private lateinit var recentGameDetectionStatus: TextView
@@ -1068,6 +1070,13 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             background = actionButtonBackground()
             setOnClickListener { exportLatestMeasurements() }
+        })
+        measurementDetailCard.addView(Button(this).apply {
+            text = "EXPORTER COMPARAISONS DIRECT / CANDIDATE"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener { exportArchivedRouteComparisons() }
         })
         root.addView(measurementDetailCard)
 
@@ -3832,6 +3841,30 @@ class MainActivity : Activity() {
         showMeasurementDialog("PHASES INDIVIDUELLES", output.toString())
     }
 
+    private fun exportArchivedRouteComparisons() {
+        val csv = routeComparisonRepository.archivedComparisonsCsv()
+        if (csv.lineSequence().count() <= 1) {
+            Toast.makeText(
+                this,
+                "Aucune archive comparative détaillée exportable. Les anciennes archives sans lots DIRECT/CANDIDATE ne peuvent pas être reconstituées.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        pendingComparisonCsvExport = csv
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/csv"
+            putExtra(Intent.EXTRA_TITLE, "NOVA-PING-comparaisons-direct-candidate.csv")
+        }
+        try {
+            startActivityForResult(intent, comparisonExportRequestCode)
+        } catch (_: Exception) {
+            pendingComparisonCsvExport = null
+            Toast.makeText(this, "Impossible d'ouvrir le sélecteur de fichiers.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun exportLatestMeasurements() {
         val rows = mutableListOf<MeasurementCsvRow>()
         val history = try {
@@ -3956,6 +3989,20 @@ class MainActivity : Activity() {
             } else {
                 vpnConsentStatus.text = "Autorisation refusée ou annulée. Aucun VPN actif."
                 vpnConsentStatus.setTextColor(Color.rgb(255, 190, 110))
+            }
+            return
+        }
+        if (requestCode == comparisonExportRequestCode) {
+            val csv = pendingComparisonCsvExport
+            pendingComparisonCsvExport = null
+            if (resultCode != RESULT_OK || data?.data == null || csv == null) return
+            try {
+                contentResolver.openOutputStream(data.data!!)?.use { stream ->
+                    stream.write(csv.toByteArray(Charsets.UTF_8))
+                } ?: throw java.io.IOException("Fichier de destination inaccessible")
+                Toast.makeText(this, "Comparaisons DIRECT / CANDIDATE exportées.", Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                Toast.makeText(this, "Échec de l'export comparatif : ${error.message ?: "erreur inconnue"}", Toast.LENGTH_LONG).show()
             }
             return
         }
