@@ -166,6 +166,10 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
             put("transport", reference.transport.name)
             put("measurementProfile", reference.measurementProfile)
             put("targetFingerprint", reference.targetFingerprint)
+            // Keep the six aggregated batches with the archived verdict so export
+            // remains possible after reset() starts the next experiment.
+            put("directBatches", JSONArray().apply { directBatches.forEach { put(encode(it)) } })
+            put("candidateBatches", JSONArray().apply { candidateBatches.forEach { put(encode(it)) } })
         })
         val trimmed = JSONArray()
         val start = (history.length() - MAX_EVIDENCE_HISTORY).coerceAtLeast(0)
@@ -179,6 +183,82 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
      * Records that the user acknowledged a recommendation. This is not a route
      * change and must never be interpreted as proof that Android changed paths.
      */
+    /**
+     * Exports archived comparison batches as a pair-aware CSV.
+     * Pair identity follows the same stable batch ordering used by RouteComparisonEngine.
+     * Older evidence records without batch payloads are intentionally skipped.
+     */
+    @Synchronized
+    fun archivedComparisonsCsv(): String {
+        val columns = listOf(
+            "experiment_id", "candidate_id", "completed_at_epoch_ms", "verdict",
+            "valid_pairs", "pair_id", "path", "batch_id", "transport",
+            "measurement_profile", "target_fingerprint", "host", "sample_count",
+            "complete_samples", "http_successful_samples",
+            "dns_median_ms", "dns_p95_observed_ms", "dns_variation_ms", "dns_successful", "dns_attempted",
+            "tcp_median_ms", "tcp_p95_observed_ms", "tcp_variation_ms", "tcp_successful", "tcp_attempted",
+            "tcp_attempt_total_median_ms", "tls_median_ms", "tls_p95_observed_ms",
+            "tls_variation_ms", "tls_successful", "tls_attempted",
+            "http_median_ms", "http_p95_observed_ms", "http_variation_ms",
+            "http_successful", "http_attempted"
+        )
+        fun csv(value: String?): String {
+            val safe = value.orEmpty()
+            return "\"" + safe.replace("\"", "\"\"") + "\""
+        }
+        fun nullableNumber(json: JSONObject, key: String): String =
+            if (json.isNull(key)) "" else json.optString(key, "")
+        val rows = mutableListOf(columns.joinToString(","))
+        val history = readArray(KEY_EVIDENCE_HISTORY)
+        for (historyIndex in 0 until history.length()) {
+            val record = history.optJSONObject(historyIndex) ?: continue
+            val direct = record.optJSONArray("directBatches") ?: continue
+            val candidate = record.optJSONArray("candidateBatches") ?: continue
+            if (direct.length() != MAX_BATCHES_PER_PATH || candidate.length() != MAX_BATCHES_PER_PATH) continue
+            for (pairIndex in 0 until MAX_BATCHES_PER_PATH) {
+                for ((pathName, array) in listOf("DIRECT" to direct, "CANDIDATE" to candidate)) {
+                    val batch = array.optJSONObject(pairIndex) ?: continue
+                    val aggregates = batch.optJSONArray("aggregates") ?: JSONArray()
+                    for (aggregateIndex in 0 until aggregates.length()) {
+                        val aggregate = aggregates.optJSONObject(aggregateIndex) ?: continue
+                        fun phase(name: String): JSONObject = aggregate.optJSONObject(name) ?: JSONObject()
+                        val dns = phase("dns")
+                        val tcp = phase("tcp")
+                        val tcpTotal = phase("tcpAttemptTotal")
+                        val tls = phase("tls")
+                        val http = phase("httpStatusLine")
+                        val values = listOf(
+                            record.optString("experimentId"), record.optString("candidateId"),
+                            record.optLong("completedAtEpochMs").toString(), record.optString("verdict"),
+                            record.optInt("validPairs").toString(),
+                            "${record.optString("experimentId")}-P${pairIndex + 1}",
+                            pathName, batch.optString("batchId"), batch.optString("transport"),
+                            batch.optString("measurementProfile"), batch.optString("targetFingerprint"),
+                            aggregate.optString("host"), aggregate.optInt("sampleCount").toString(),
+                            aggregate.optInt("completeSamples").toString(),
+                            aggregate.optInt("httpSuccessfulSamples").toString(),
+                            nullableNumber(dns, "medianMs"), nullableNumber(dns, "p95ObservedMs"),
+                            nullableNumber(dns, "meanAbsoluteVariationMs"),
+                            dns.optInt("successfulSamples").toString(), dns.optInt("attemptedSamples").toString(),
+                            nullableNumber(tcp, "medianMs"), nullableNumber(tcp, "p95ObservedMs"),
+                            nullableNumber(tcp, "meanAbsoluteVariationMs"),
+                            tcp.optInt("successfulSamples").toString(), tcp.optInt("attemptedSamples").toString(),
+                            nullableNumber(tcpTotal, "medianMs"),
+                            nullableNumber(tls, "medianMs"), nullableNumber(tls, "p95ObservedMs"),
+                            nullableNumber(tls, "meanAbsoluteVariationMs"),
+                            tls.optInt("successfulSamples").toString(), tls.optInt("attemptedSamples").toString(),
+                            nullableNumber(http, "medianMs"), nullableNumber(http, "p95ObservedMs"),
+                            nullableNumber(http, "meanAbsoluteVariationMs"),
+                            http.optInt("successfulSamples").toString(), http.optInt("attemptedSamples").toString()
+                        )
+                        rows += values.joinToString(",") { csv(it) }
+                    }
+                }
+            }
+        }
+        return rows.joinToString("\\n")
+    }
+
     @Synchronized
     fun recordRecommendationAcknowledgement(
         candidateId: String,
