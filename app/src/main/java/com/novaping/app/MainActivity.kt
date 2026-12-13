@@ -262,30 +262,32 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(16))
         })
 
+        val pageNames = listOf("Accueil", "Réseau", "Jeux", "Diagnostic", "Tunnel", "Historique")
+        val pageContainers = pageNames.associateWith {
+            LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        }
+        var activePage = "Accueil"
         val quickNavigation = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             clipToPadding = false
-            setPadding(0, 0, 0, dp(8))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setBackgroundColor(panelColor)
+            elevation = dp(8).toFloat()
         }
         val navigationItems = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        listOf(
-            "Accueil" to "TABLEAU DE BORD",
-            "Réseau" to "WI-FI LOCK — DEUX MODES",
-            "Jeux" to "GAME INTELLIGENCE — SERVEURS DE JEU",
-            "Diagnostic" to "COMPARAISON DE DESTINATIONS",
-            "Tunnel" to "TUNNEL VPN — APPLICATION DE JEU",
-            "Historique" to "HISTORIQUE LOCAL"
-        ).forEach { (title, target) ->
-            navigationItems.addView(navigationChip(title) {
-                scrollToSection(scroll, root, target)
+        pageNames.forEach { page ->
+            navigationItems.addView(navigationChip(page) {
+                activePage = page
+                pageContainers.forEach { (name, container) ->
+                    container.visibility = if (name == activePage) ViewGroup.VISIBLE else ViewGroup.GONE
+                }
+                scroll.scrollTo(0, 0)
             })
         }
         quickNavigation.addView(navigationItems)
-        quickNavigation.setBackgroundColor(panelColor)
-        quickNavigation.elevation = dp(8).toFloat()
 
         root.addView(sectionTitle("TABLEAU DE BORD"))
         val networkCard = card()
@@ -1055,6 +1057,42 @@ class MainActivity : Activity() {
             "TRANSPARENCE : les mesures HTTPS incluent le temps de réponse du service et ne sont pas le ping d'un serveur de jeu. L'historique est conservé uniquement sur cet appareil. Cette version ne modifie pas la connexion.",
             11f, mutedColor, false, Gravity.CENTER
         ).apply { setPadding(dp(4), dp(18), dp(4), 0) })
+
+        // Redistribute the existing section views into real, independently visible screens.
+        // The views and their listeners are reused; network and diagnostic logic stay untouched.
+        val sectionPages = mapOf(
+            "TABLEAU DE BORD" to "Accueil",
+            "WI-FI LOCK — DEUX MODES" to "Réseau",
+            "MOBILE DATA LOCK" to "Réseau",
+            "SURVEILLANCE RÉSEAU" to "Réseau",
+            "GAME INTELLIGENCE — SERVEURS DE JEU" to "Jeux",
+            "COMPARAISON DE DESTINATIONS" to "Diagnostic",
+            "ROUTE ENGINE — ANALYSE DES PHASES" to "Diagnostic",
+            "NOVA PATH INTELLIGENCE" to "Diagnostic",
+            "TUNNEL VPN — APPLICATION DE JEU" to "Tunnel",
+            "DIAGNOSTIC INTERNE DU TUNNEL" to "Tunnel",
+            "MOTEUR DE TUNNEL" to "Tunnel",
+            "HISTORIQUE LOCAL" to "Historique",
+            "DÉTAILS DES MESURES" to "Historique",
+            "FEUILLE DE ROUTE" to "Accueil"
+        )
+        val originalViews = (0 until root.childCount).map { root.getChildAt(it) }
+        root.removeAllViews()
+        var destinationPage = "Accueil"
+        originalViews.forEach { child ->
+            if (child === quickNavigation) return@forEach
+            if (child is TextView) {
+                sectionPages[child.text.toString()]?.let { destinationPage = it }
+            }
+            pageContainers.getValue(destinationPage).addView(child)
+        }
+        pageContainers.forEach { (name, container) ->
+            container.visibility = if (name == activePage) ViewGroup.VISIBLE else ViewGroup.GONE
+            root.addView(container, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
 
         scroll.addView(root)
         val screen = LinearLayout(this).apply {
