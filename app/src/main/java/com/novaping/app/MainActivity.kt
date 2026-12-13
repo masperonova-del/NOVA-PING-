@@ -2519,7 +2519,7 @@ class MainActivity : Activity() {
             transport
         }.distinct()
         val ownVpnState = NovaVpnService.readLastTunnelState(this).first
-        val ownNovaTunnelActive = ownVpnState in setOf("starting", "ready")
+        val ownNovaTunnelActive = vpnTransportActive && ownVpnState in setOf("starting", "ready")
         val externalCandidateAvailable = VpnCandidateEligibility.isReady(
             vpnTransportActive = vpnTransportActive,
             ownNovaTunnelActive = ownNovaTunnelActive,
