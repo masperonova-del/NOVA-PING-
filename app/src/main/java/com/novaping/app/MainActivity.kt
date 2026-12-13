@@ -278,14 +278,30 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val navigationButtons = linkedMapOf<String, TextView>()
         pageNames.forEach { page ->
-            navigationItems.addView(navigationChip(page) {
+            val chip = navigationChip(page) {
                 activePage = page
                 pageContainers.forEach { (name, container) ->
                     container.visibility = if (name == activePage) ViewGroup.VISIBLE else ViewGroup.GONE
                 }
+                navigationButtons.forEach { (name, button) ->
+                    styleNavigationChip(button, name == activePage)
+                }
                 scroll.scrollTo(0, 0)
-            })
+                quickNavigation.post {
+                    navigationButtons[page]?.let { selectedChip ->
+                        val targetX = (selectedChip.left - (quickNavigation.width - selectedChip.width) / 2)
+                            .coerceAtLeast(0)
+                        quickNavigation.smoothScrollTo(targetX, 0)
+                    }
+                }
+            }
+            navigationButtons[page] = chip
+            navigationItems.addView(chip)
+        }
+        navigationButtons.forEach { (name, button) ->
+            styleNavigationChip(button, name == activePage)
         }
         quickNavigation.addView(navigationItems)
 
@@ -4316,20 +4332,38 @@ class MainActivity : Activity() {
 
     private fun navigationChip(title: String, onClick: () -> Unit): TextView =
         label(title, 12f, Color.WHITE, true, Gravity.CENTER).apply {
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(19, 35, 55))
-                cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), Color.rgb(52, 91, 125))
-            }
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            minHeight = dp(48)
+            contentDescription = "Onglet $title"
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+                dp(48)
             ).apply { marginEnd = dp(8) }
         }
+
+    private fun styleNavigationChip(chip: TextView, selected: Boolean) {
+        chip.isSelected = selected
+        chip.setTextColor(if (selected) Color.rgb(7, 12, 23) else Color.WHITE)
+        chip.background = if (selected) {
+            GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(75, 199, 255), Color.rgb(112, 220, 255))
+            ).apply {
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(164, 235, 255))
+            }
+        } else {
+            GradientDrawable().apply {
+                setColor(Color.rgb(19, 35, 55))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(52, 91, 125))
+            }
+        }
+    }
 
     private fun scrollToSection(scroll: ScrollView, root: LinearLayout, section: String) {
         val target = (0 until root.childCount)
