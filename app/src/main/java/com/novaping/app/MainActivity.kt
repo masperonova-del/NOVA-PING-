@@ -28,6 +28,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -258,8 +259,32 @@ class MainActivity : Activity() {
         val installedVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "inconnue"
         root.addView(label("VERSION $installedVersion", 10f, mutedColor, true, Gravity.START))
         root.addView(label("COMPRENDRE. MESURER. OPTIMISER.", 11f, accentColor, true, Gravity.START).apply {
-            setPadding(0, dp(4), 0, dp(22))
+            setPadding(0, dp(4), 0, dp(16))
         })
+
+        val quickNavigation = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(8))
+        }
+        val navigationItems = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        listOf(
+            "Accueil" to "TABLEAU DE BORD",
+            "Réseau" to "WI-FI LOCK — DEUX MODES",
+            "Jeux" to "GAME INTELLIGENCE — SERVEURS DE JEU",
+            "Diagnostic" to "COMPARAISON DE DESTINATIONS",
+            "Tunnel" to "TUNNEL VPN — APPLICATION DE JEU",
+            "Historique" to "HISTORIQUE LOCAL"
+        ).forEach { (title, target) ->
+            navigationItems.addView(navigationChip(title) {
+                scrollToSection(scroll, root, target)
+            })
+        }
+        quickNavigation.addView(navigationItems)
+        root.addView(quickNavigation)
 
         root.addView(sectionTitle("TABLEAU DE BORD"))
         val networkCard = card()
@@ -4239,6 +4264,34 @@ class MainActivity : Activity() {
             letterSpacing = 0.08f
             setPadding(dp(2), dp(25), 0, dp(12))
         }
+
+    private fun navigationChip(title: String, onClick: () -> Unit): TextView =
+        label(title, 12f, Color.WHITE, true, Gravity.CENTER).apply {
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(19, 35, 55))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(52, 91, 125))
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8) }
+        }
+
+    private fun scrollToSection(scroll: ScrollView, root: LinearLayout, section: String) {
+        val target = (0 until root.childCount)
+            .map { root.getChildAt(it) }
+            .firstOrNull { it is TextView && it.text.toString() == section }
+        if (target == null) {
+            Toast.makeText(this, "Section indisponible", Toast.LENGTH_SHORT).show()
+            return
+        }
+        scroll.post { scroll.smoothScrollTo(0, target.top) }
+    }
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
