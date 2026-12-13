@@ -267,6 +267,14 @@ class MainActivity : Activity() {
         val pageContainers = pageNames.associateWith {
             LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         }
+        val pageDescriptions = mapOf(
+            "Accueil" to "Vue synthétique de la connexion et accès aux fonctions principales.",
+            "Réseau" to "Préférences Wi-Fi et mobile, état de la connexion et surveillance.",
+            "Jeux" to "Sélection du jeu et consultation des références et preuves disponibles.",
+            "Diagnostic" to "Mesures réseau détaillées et comparaisons sur des destinations de référence.",
+            "Tunnel" to "Contrôle du tunnel VPN et consultation de ses états et observations.",
+            "Historique" to "Retrouve les mesures et les sessions enregistrées localement."
+        )
         var activePage = "Accueil"
         val quickNavigation = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -1102,6 +1110,12 @@ class MainActivity : Activity() {
                 sectionPages[child.text.toString()]?.let { destinationPage = it }
             }
             pageContainers.getValue(destinationPage).addView(child)
+        }
+        pageNames.forEach { page ->
+            pageContainers.getValue(page).addView(
+                pageHeader(page, pageDescriptions.getValue(page)),
+                0
+            )
         }
         pageContainers.forEach { (name, container) ->
             container.visibility = if (name == activePage) ViewGroup.VISIBLE else ViewGroup.GONE
@@ -4376,6 +4390,35 @@ class MainActivity : Activity() {
         }
         scroll.post { scroll.smoothScrollTo(0, target.top) }
     }
+
+    private fun pageHeader(title: String, description: String): LinearLayout =
+        card().apply {
+            addView(label(
+                "ESPACE NOVA PING",
+                9f,
+                accentColor,
+                true,
+                Gravity.START
+            ).apply {
+                letterSpacing = 0.12f
+            })
+            addView(label(
+                title,
+                21f,
+                Color.WHITE,
+                true,
+                Gravity.START
+            ).apply {
+                setPadding(0, dp(5), 0, dp(5))
+            })
+            addView(label(
+                description,
+                12f,
+                mutedColor,
+                false,
+                Gravity.START
+            ))
+        }
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
