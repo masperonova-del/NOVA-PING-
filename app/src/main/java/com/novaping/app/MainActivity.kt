@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Network
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiInfo
@@ -70,6 +71,13 @@ class MainActivity : Activity() {
     private var stabilityReceiverRegistered = false
     private var wifiScanReceiverRegistered = false
     private var defaultNetworkCallbackRegistered = false
+    private var comparisonNetworkCallbackRegistered = false
+    private val comparisonNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = refreshComparisonNetworkFromCallback()
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
+            refreshComparisonNetworkFromCallback()
+        override fun onLost(network: Network) = refreshComparisonNetworkFromCallback()
+    }
     private val wifiLockDefaultNetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = refreshWifiLockFromNetworkCallback()
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = refreshWifiLockFromNetworkCallback()
@@ -1719,7 +1727,41 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         registerWifiLockNetworkCallback()
+        registerComparisonNetworkCallback()
         refreshStabilityMonitorUi()
+    }
+
+    private fun registerComparisonNetworkCallback() {
+        if (comparisonNetworkCallbackRegistered) return
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        try {
+            // Observe VPN and physical-network availability/capability changes, not just
+            // default-network switches. This keeps the candidate state live on screen.
+            manager.registerNetworkCallback(
+                NetworkRequest.Builder()
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+                    .build(),
+                comparisonNetworkCallback
+            )
+            comparisonNetworkCallbackRegistered = true
+        } catch (_: Exception) {
+            // Capture-time and per-sample checks remain authoritative if registration fails.
+        }
+    }
+
+    private fun unregisterComparisonNetworkCallback() {
+        if (!comparisonNetworkCallbackRegistered) return
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        runCatching { manager.unregisterNetworkCallback(comparisonNetworkCallback) }
+        comparisonNetworkCallbackRegistered = false
+    }
+
+    private fun refreshComparisonNetworkFromCallback() {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            if (::comparisonStatusView.isInitialized) refreshRouteComparisonStatus()
+        }
     }
 
     private fun registerWifiLockNetworkCallback() {
@@ -1752,6 +1794,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         unregisterWifiLockNetworkCallback()
+        unregisterComparisonNetworkCallback()
         super.onStop()
     }
 
@@ -2070,6 +2113,12 @@ class MainActivity : Activity() {
                         }
                         networkIssue = sessionStartNetwork.issueComparedTo(currentNetworkObservation())
                         if (networkIssue != null) break@routeLoop
+                        if (comparisonPath == RouteComparisonPath.CANDIDATE &&
+                            !externalVpnCandidateStillActive()
+                        ) {
+                            interrupted = "Le VPN externe s'est déconnecté ou a été remplacé pendant la mesure."
+                            break@routeLoop
+                        }
                         if (comparisonGuard != null &&
                             !comparisonGuard.validate(currentComparisonNetworkSnapshot())
                         ) {
@@ -2086,6 +2135,12 @@ class MainActivity : Activity() {
 
                         networkIssue = sessionStartNetwork.issueComparedTo(currentNetworkObservation())
                         if (networkIssue != null) break@routeLoop
+                        if (comparisonPath == RouteComparisonPath.CANDIDATE &&
+                            !externalVpnCandidateStillActive()
+                        ) {
+                            interrupted = "Le VPN externe s'est déconnecté ou a été remplacé pendant la mesure."
+                            break@routeLoop
+                        }
                         if (comparisonGuard != null &&
                             !comparisonGuard.validate(currentComparisonNetworkSnapshot())
                         ) {
@@ -2434,7 +2489,26 @@ class MainActivity : Activity() {
         val direct = routeComparisonRepository.batches(RouteComparisonPath.DIRECT).size
         val candidate = routeComparisonRepository.batches(RouteComparisonPath.CANDIDATE).size
         val snapshot = currentComparisonNetworkSnapshot()
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val vpnTransportActive = activeNetworkHasVpnTransport()
+        val vpnNetworksVisible = manager.allNetworks.count { network ->
+            manager.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        val physicalNetworks = manager.allNetworks.mapNotNull { network ->
+            val capabilities = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            ) return@mapNotNull null
+            val transport = when {
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "données mobiles"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                else -> return@mapNotNull null
+            }
+            transport
+        }.distinct()
         val ownVpnState = NovaVpnService.readLastTunnelState(this).first
         val ownNovaTunnelActive = ownVpnState in setOf("starting", "ready")
         val externalCandidateAvailable = VpnCandidateEligibility.isReady(
@@ -2443,11 +2517,12 @@ class MainActivity : Activity() {
             hasUniqueValidatedPhysicalNetwork = snapshot?.vpnActive == true
         )
         val directAvailable = snapshot != null && !snapshot.vpnActive
+        val diagnostic = "Diagnostic Android : VPN actif par défaut=${if (vpnTransportActive) "oui" else "non"} ; réseaux VPN visibles=$vpnNetworksVisible ; réseaux physiques validés=${physicalNetworks.size} (${physicalNetworks.joinToString().ifBlank { "aucun" }}). État tunnel NOVA=$ownVpnState."
         val availability = when {
-            ownNovaTunnelActive -> "Tunnel NOVA PING actif : il n'est pas accepté comme VPN externe candidat."
-            externalCandidateAvailable -> "Transport VPN externe détecté. CANDIDATE disponible. Le réseau physique unique validé sert de référence estimée ; Android ne confirme ni le fournisseur ni le serveur distant. Garde exactement le même profil pour les trois paires."
-            vpnTransportActive -> "Transport VPN détecté, mais aucun réseau physique unique et validé ne peut être associé de façon suffisamment prudente. CANDIDATE reste verrouillé."
-            else -> "Aucun transport VPN actif détecté. DIRECT reste disponible ; CANDIDATE attend une connexion VPN externe réelle."
+            ownNovaTunnelActive -> "Tunnel NOVA PING actif : il n'est pas accepté comme VPN externe candidat.\n$diagnostic"
+            externalCandidateAvailable -> "Transport VPN externe détecté. CANDIDATE disponible. Le réseau physique unique validé sert de référence estimée ; Android ne confirme ni le fournisseur ni le serveur distant. Garde exactement le même profil pour les trois paires.\n$diagnostic"
+            vpnTransportActive -> "Transport VPN détecté, mais aucun réseau physique unique et validé ne peut être associé de façon suffisamment prudente. CANDIDATE reste verrouillé.\n$diagnostic"
+            else -> "Aucun transport VPN actif détecté sur le réseau par défaut de NOVA PING. DIRECT reste disponible ; CANDIDATE attend une connexion VPN externe réellement utilisée par cette application.\n$diagnostic"
         }
         comparisonStatusView.text =
             "EXPÉRIENCE ${routeComparisonRepository.experimentId().take(8)}\nDIRECT : $direct/3   •   CANDIDATE : $candidate/3\n$availability"
@@ -2456,6 +2531,11 @@ class MainActivity : Activity() {
         // The profile name is metadata entered by the user, not VPN detection.
         comparisonCandidateLabelInput.isEnabled = true
         comparisonCandidateLabelInput.alpha = 1f
+    }
+
+    private fun externalVpnCandidateStillActive(): Boolean {
+        val ownVpnState = NovaVpnService.readLastTunnelState(this).first
+        return activeNetworkHasVpnTransport() && ownVpnState !in setOf("starting", "ready")
     }
 
     private fun activeNetworkHasVpnTransport(): Boolean {
