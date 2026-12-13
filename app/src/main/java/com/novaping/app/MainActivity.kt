@@ -255,13 +255,16 @@ class MainActivity : Activity() {
             )
         }
 
-        root.addView(NovaBrandMark(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)))
-        root.addView(label("NOVA PING", 30f, Color.WHITE, true, Gravity.CENTER))
+        val brandMark = NovaBrandMark(this)
+        val brandTitle = label("NOVA PING", 30f, Color.WHITE, true, Gravity.CENTER)
+        val brandTagline = label("COMPRENDRE. MESURER. OPTIMISER.", 11f, accentColor, true, Gravity.START).apply {
+            setPadding(0, dp(4), 0, dp(16))
+        }
+        root.addView(brandMark, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)))
+        root.addView(brandTitle)
         val installedVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "inconnue"
         root.addView(label("VERSION $installedVersion", 10f, mutedColor, true, Gravity.START))
-        root.addView(label("COMPRENDRE. MESURER. OPTIMISER.", 11f, accentColor, true, Gravity.START).apply {
-            setPadding(0, dp(4), 0, dp(16))
-        })
+        root.addView(brandTagline)
 
         val pageNames = listOf("Accueil", "Réseau", "Jeux", "Diagnostic", "Tunnel", "Historique")
         val pageContainers = pageNames.associateWith {
@@ -1137,7 +1140,13 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
         setContentView(screen)
-        NovaMotion.animateEntrance(root)
+        NovaMotion.animateAppEntrance(
+            brandMark,
+            brandTitle,
+            brandTagline,
+            pageContainers.getValue("Accueil"),
+            quickNavigation
+        )
     }
 
     private fun runIcmpCapabilityDiagnostic() {
