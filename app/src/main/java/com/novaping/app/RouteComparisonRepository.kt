@@ -256,7 +256,7 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
                 }
             }
         }
-        return rows.joinToString("\\n")
+        return rows.joinToString("\n")
     }
 
     @Synchronized
