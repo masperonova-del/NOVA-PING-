@@ -180,10 +180,6 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
     }
 
     /**
-     * Records that the user acknowledged a recommendation. This is not a route
-     * change and must never be interpreted as proof that Android changed paths.
-     */
-    /**
      * Exports archived comparison batches as a pair-aware CSV.
      * Pair identity follows the same stable batch ordering used by RouteComparisonEngine.
      * Older evidence records without batch payloads are intentionally skipped.
@@ -259,6 +255,10 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         return rows.joinToString("\n")
     }
 
+    /**
+     * Records that the user acknowledged a recommendation. This is not a route
+     * change and must never be interpreted as proof that Android changed paths.
+     */
     @Synchronized
     fun recordRecommendationAcknowledgement(
         candidateId: String,
