@@ -1738,7 +1738,10 @@ class MainActivity : Activity() {
             // Observe VPN and physical-network availability/capability changes, not just
             // default-network switches. This keeps the candidate state live on screen.
             manager.registerNetworkCallback(
-                NetworkRequest.Builder().clearCapabilities().build(),
+                NetworkRequest.Builder()
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+                    .build(),
                 comparisonNetworkCallback
             )
             comparisonNetworkCallbackRegistered = true
