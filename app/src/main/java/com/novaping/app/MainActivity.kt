@@ -2395,23 +2395,10 @@ class MainActivity : Activity() {
             else -> null
         }
 
-        // Android's public SDK does not expose NetworkCapabilities.getUnderlyingNetworks()
-        // (it is hidden/SystemApi). The legacy TYPE_VPN lookup can report one VPN
-        // underlay; require it to agree with the sole validated physical network.
-        val reportedVpnUnderlayTransport = if (vpnActive) {
-            @Suppress("DEPRECATION")
-            val vpnNetworkInfo = manager.getNetworkInfo(ConnectivityManager.TYPE_VPN) ?: return null
-            @Suppress("DEPRECATION")
-            when (vpnNetworkInfo.type) {
-                ConnectivityManager.TYPE_WIFI -> NetworkTransport.WIFI
-                ConnectivityManager.TYPE_MOBILE -> NetworkTransport.CELLULAR
-                ConnectivityManager.TYPE_ETHERNET -> NetworkTransport.ETHERNET
-                else -> return null
-            }
-        } else {
-            null
-        }
-
+        // Android's public SDK does not expose the VPN's underlying Network list.
+        // Accept only one validated physical network as an inferred underlay reference.
+        // The VPN itself remains the probe network; the inferred underlay is not
+        // presented as a provider-verified routing identity.
         val selected = if (!vpnActive) {
             val transport = physicalTransport(activeCapabilities) ?: return null
             if (!activeCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
@@ -2433,9 +2420,6 @@ class MainActivity : Activity() {
         }
 
         val (physicalNetwork, transport) = selected
-        if (vpnActive &&
-            !VpnUnderlayConsistency.matches(transport, reportedVpnUnderlayTransport)
-        ) return null
         return ComparisonNetworkSnapshot(
             transport = transport,
             fingerprint = "${transport.name}:${physicalNetwork.networkHandle}",
@@ -2450,22 +2434,35 @@ class MainActivity : Activity() {
         val direct = routeComparisonRepository.batches(RouteComparisonPath.DIRECT).size
         val candidate = routeComparisonRepository.batches(RouteComparisonPath.CANDIDATE).size
         val snapshot = currentComparisonNetworkSnapshot()
+        val vpnTransportActive = activeNetworkHasVpnTransport()
         val ownVpnState = NovaVpnService.readLastTunnelState(this).first
         val ownNovaTunnelActive = ownVpnState in setOf("starting", "ready")
-        val externalCandidateAvailable = snapshot?.vpnActive == true && !ownNovaTunnelActive
+        val externalCandidateAvailable = VpnCandidateEligibility.isReady(
+            vpnTransportActive = vpnTransportActive,
+            ownNovaTunnelActive = ownNovaTunnelActive,
+            hasUniqueValidatedPhysicalNetwork = snapshot?.vpnActive == true
+        )
         val directAvailable = snapshot != null && !snapshot.vpnActive
         val availability = when {
-            externalCandidateAvailable -> "VPN externe détecté. CANDIDATE disponible. Le nom saisi identifie une configuration déclarée par l'utilisateur ; Android ne vérifie pas le serveur VPN distant. Garde exactement le même profil et serveur pour les trois paires."
-            ownNovaTunnelActive -> "Tunnel NOVA PING actif : il ne peut pas servir de candidat tant qu'il n'utilise pas un relais distant vérifié."
-            snapshot?.vpnActive == true -> "VPN actif, mais réseau physique sous-jacent non identifiable de façon unique : candidat non accepté."
-            else -> "Aucun VPN candidat externe détecté. DIRECT reste disponible ; CANDIDATE est verrouillé jusqu'à l'activation d'un VPN externe."
+            ownNovaTunnelActive -> "Tunnel NOVA PING actif : il n'est pas accepté comme VPN externe candidat."
+            externalCandidateAvailable -> "Transport VPN externe détecté. CANDIDATE disponible. Le réseau physique unique validé sert de référence estimée ; Android ne confirme ni le fournisseur ni le serveur distant. Garde exactement le même profil pour les trois paires."
+            vpnTransportActive -> "Transport VPN détecté, mais aucun réseau physique unique et validé ne peut être associé de façon suffisamment prudente. CANDIDATE reste verrouillé."
+            else -> "Aucun transport VPN actif détecté. DIRECT reste disponible ; CANDIDATE attend une connexion VPN externe réelle."
         }
         comparisonStatusView.text =
             "EXPÉRIENCE ${routeComparisonRepository.experimentId().take(8)}\nDIRECT : $direct/3   •   CANDIDATE : $candidate/3\n$availability"
         comparisonDirectButton.isEnabled = direct < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS && directAvailable
         comparisonCandidateButton.isEnabled = candidate < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS && externalCandidateAvailable
-        comparisonCandidateLabelInput.isEnabled = externalCandidateAvailable
-        comparisonCandidateLabelInput.alpha = if (externalCandidateAvailable) 1f else 0.55f
+        // The profile name is metadata entered by the user, not VPN detection.
+        comparisonCandidateLabelInput.isEnabled = true
+        comparisonCandidateLabelInput.alpha = 1f
+    }
+
+    private fun activeNetworkHasVpnTransport(): Boolean {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val active = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(active) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
     }
 
     private fun compareRouteComparison() {
