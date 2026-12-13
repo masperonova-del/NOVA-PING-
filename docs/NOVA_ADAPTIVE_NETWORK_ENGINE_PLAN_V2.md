@@ -275,3 +275,56 @@ Inspection en lecture seule de `fix/partial-diagnostic-evidence-labels-v1`, sans
 - `NetworkStabilityEvent` et `NetworkStabilityEventType` sont consommés par le moteur et le service de surveillance, mais leur déclaration n'a pas été localisée dans les fichiers consultés. Cette localisation reste une tâche M0.
 
 La branche diagnostic contient donc des contrats de mesure, d'évidence, de stabilité, de chemin et de session de jeu réutilisables. Elle ne justifie pas une fusion globale dans la branche adaptative : les branches restent divergentes (191 commits en avance, 1 en retard au contrôle précédent). L'intégration éventuelle devra être sélective, fichier par fichier, avec vérification des dépendances et des tests.
+
+### 10.14 Localisation du tracker et matrice de dépendances finale M0 — 13/12/2026
+
+#### Déclaration de NetworkStabilityEvent retrouvée
+
+- Fichier exact : `app/src/main/java/com/novaping/app/NetworkStabilityTracker.kt`.
+- Déclarations : `NetworkStabilityEventType`, `NetworkStabilityEvent`, `NetworkStabilityTracker`.
+- SHA du fichier sur `feature/adaptive-optimization-engine-v1` : `24b4624c390e10be35d1ae12517a50d9688d1467`.
+- SHA identique sur `fix/partial-diagnostic-evidence-labels-v1` : `24b4624c390e10be35d1ae12517a50d9688d1467`.
+- Conclusion : ce contrat est déjà commun aux deux branches ; aucune copie, extraction ou fusion de ce fichier n'est requise.
+
+#### Matrice des dépendances par PR
+
+| PR | Base | Fichiers fonctionnels principaux | Dépendance / risque |
+|---|---|---|---|
+| #25 | `feature/measurement-repeatability-v1` | `AdaptiveOptimizationEngine`, `AdaptivePathSelectionPolicy`, `RouteComparisonRepository`, `RouteExperimentGuard`, `NovaBoostEngine`, tests | Socle adaptatif ; PR encore ouverte et non fusionnée. |
+| #41 | `feature/adaptive-optimization-engine-v1` | `RelayActivationGate.kt`, test associé | Contrat d'activation ; GitHub indique non fusionnable au dernier contrôle. |
+| #42 | `feature/nova-relay-contract-v1` | `WireGuardConfigFactory.kt`, test associé | Dépend du contrat #41 ; comparaison de branches en avance de 6 commits, sans retard. |
+| #43 | `feature/wireguard-relay-config-v1` | `NovaVpnService.kt`, `WireGuardEngine.kt`, manifeste, politique de démarrage et tests | Branche divergente : 21 commits en avance, 1 en retard ; GitHub indique non fusionnable ; aucun run PR retrouvé sur la tête contrôlée. |
+| #57 | `fix/diagnostic-network-interruption-cycle-integrity-v1` | `DiagnosticEngine.kt`, `MainActivity.kt`, tests | Couche de diagnostic, distincte du socle adaptatif ; PR CI précédemment vérifiée verte. |
+| #61 | `feature/adaptive-optimization-engine-v1` | `AdaptiveOptimizationEngine.kt` et tests de fenêtre | Correction ciblée ; CI #1152 verte sur sa tête exacte, PR toujours ouverte et en brouillon. |
+| #63 | `feature/adaptive-optimization-engine-v1` | Nouveau `ComparisonNetworkSnapshot.kt`, retrait de sa déclaration de `MainActivity.kt` | Extraction structurelle M1 ; aucune modification de comportement. |
+
+#### Cartographie des branches
+
+- #41 est en divergence par rapport à sa base : 4 commits en avance, 1 en retard au contrôle de comparaison.
+- #42 est une suite linéaire de #41 : 6 commits en avance, 0 en retard.
+- #43 diverge de #42 : 21 commits en avance, 1 en retard.
+- #57 est une branche de diagnostic distincte ; sa tête est 5 commits en avance sur sa base.
+- `fix/partial-diagnostic-evidence-labels-v1` et `feature/adaptive-optimization-engine-v1` restent divergentes : 191 commits en avance, 1 en retard au contrôle.
+- Aucune de ces relations ne signifie que les PR sont fusionnées à `main`. Pas de fusion en chaîne.
+
+#### Démarrage M1 — extraction du contrat de snapshot
+
+PR #63 : https://github.com/masperonova-del/NOVA-PING-/pull/63
+
+- Branche : `feature/adaptive-m1-comparison-snapshot-contract-v1`.
+- Base : `feature/adaptive-optimization-engine-v1`, SHA `06ea80b6d91229775cdc5a1abf0377de52049722`.
+- Tête : `2946a96b914a2fd8d4cf28d22293fbc60b61a5e4`.
+- Diff vérifié : exactement deux fichiers ; nouveau `ComparisonNetworkSnapshot.kt` (17 lignes) et retrait de 8 lignes de déclaration de `MainActivity.kt`.
+- Les champs, types et valeurs par défaut du contrat sont conservés. Le type reste un contexte de mesure ; il n'applique ni ne sélectionne de réseau.
+- Android CI pull_request #49061014584 a été déclenchée et était en cours au contrôle initial ; ne pas la déclarer verte avant conclusion finale.
+- PR #63 ouverte, brouillon, non fusionnée. Aucun changement de `main`.
+
+#### Décision de jalon
+
+L'inventaire M0 des modèles et des dépendances ciblés est désormais effectué. Le contrat de transition réseau est localisé et partagé ; le premier point de couplage UI/modèle est extrait dans une PR M1 dédiée.
+
+Les contrats génériques `OptimizationAction`, `OptimizationDecision` et `RootCauseAssessment` ne sont pas créés : les types existants couvrent déjà des responsabilités proches, avec des périmètres distincts. Ne pas ajouter de façades génériques sans consommateur concret.
+
+Aucun `OptimizationOutcome` générique n'a été identifié dans les fichiers examinés. Sa création est reportée jusqu'à ce qu'un exécuteur d'action réel existe et qu'on puisse définir précisément les états d'exécution, d'échec et de rollback sans prétendre qu'une simple recommandation a été appliquée.
+
+M0 est clôturé pour l'inventaire ciblé et la cartographie des dépendances. Les blocages d'intégration #41/#43 restent des risques d'intégration séparés ; ils ne justifient pas une fusion aveugle. M1 continue par petites PR vérifiables, sans deuxième moteur adaptatif.
