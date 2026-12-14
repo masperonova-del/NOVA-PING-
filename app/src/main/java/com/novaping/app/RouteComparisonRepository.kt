@@ -374,8 +374,12 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
             val candidate = batches(RouteComparisonPath.CANDIDATE)
             if (direct.isNotEmpty() || candidate.isNotEmpty()) {
                 val id = experimentId()
+                val completedHistory = readArray(KEY_EVIDENCE_HISTORY)
+                val alreadyCompleted = (0 until completedHistory.length()).any {
+                    completedHistory.optJSONObject(it)?.optString("experimentId") == id
+                }
                 val history = readArray(KEY_PARTIAL_HISTORY)
-                if ((0 until history.length()).none {
+                if (!alreadyCompleted && (0 until history.length()).none {
                         history.optJSONObject(it)?.optString("experimentId") == id
                     }) {
                     val all = direct + candidate
