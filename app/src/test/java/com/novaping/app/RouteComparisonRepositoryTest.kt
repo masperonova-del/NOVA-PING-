@@ -22,7 +22,7 @@ class RouteComparisonRepositoryTest {
         val csv = RouteComparisonRepository(preferences).archivedComparisonsCsv()
         assertEquals(true, csv.contains("INTERRUPTED"))
         assertEquals(true, csv.contains("direct-preserved"))
-        assertEquals(true, csv.contains("networkFingerprint"))
+        assertEquals(true, csv.contains("wifi-fingerprint-1"))
     }
 
     @Test
