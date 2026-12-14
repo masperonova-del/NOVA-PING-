@@ -2519,7 +2519,9 @@ class MainActivity : Activity() {
             transport
         }.distinct()
         val ownVpnState = NovaVpnService.readLastTunnelState(this).first
-        val ownNovaTunnelActive = vpnTransportActive && ownVpnState in setOf("starting", "ready")
+        // A persisted "ready" value may survive service shutdown or external VPN takeover.
+        // Only the live service-process marker can identify NOVA as the current owner.
+        val ownNovaTunnelActive = vpnTransportActive && NovaVpnService.isTunnelLiveInProcess()
         val externalCandidateAvailable = VpnCandidateEligibility.isReady(
             vpnTransportActive = vpnTransportActive,
             ownNovaTunnelActive = ownNovaTunnelActive,
@@ -2543,8 +2545,7 @@ class MainActivity : Activity() {
     }
 
     private fun externalVpnCandidateStillActive(): Boolean {
-        val ownVpnState = NovaVpnService.readLastTunnelState(this).first
-        return activeNetworkHasVpnTransport() && ownVpnState !in setOf("starting", "ready")
+        return activeNetworkHasVpnTransport() && !NovaVpnService.isTunnelLiveInProcess()
     }
 
     private fun activeNetworkHasVpnTransport(): Boolean {
