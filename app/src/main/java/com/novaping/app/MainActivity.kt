@@ -2607,8 +2607,8 @@ class MainActivity : Activity() {
             append("\n\nAucun changement de routage n'est appliqué. Les résultats concernent uniquement les points de contrôle HTTPS, pas le ping CODM.")
         }
         if (experimentArchived) {
-            // Rotate the working experiment only after its evidence was safely archived.
-            routeComparisonRepository.reset()
+            // The completed payload is already archived; do not duplicate it as interrupted.
+            routeComparisonRepository.reset(preserveIncomplete = false)
             refreshRouteComparisonStatus()
         }
         if (selection.action == PathSelectionAction.REQUEST_USER_APPROVAL &&
