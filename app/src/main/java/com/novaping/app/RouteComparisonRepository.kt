@@ -20,6 +20,7 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         private const val KEY_DIRECT = "route_comparison_direct_batches"
         private const val KEY_CANDIDATE = "route_comparison_candidate_batches"
         private const val KEY_EVIDENCE_HISTORY = "route_comparison_evidence_history"
+        private const val KEY_PARTIAL_HISTORY = "route_comparison_partial_history"
         private const val KEY_ACKNOWLEDGED_CANDIDATE = "route_comparison_acknowledged_candidate"
         private const val KEY_ACKNOWLEDGEMENT_AT = "route_comparison_acknowledgement_at"
         private const val KEY_ACK_NETWORK = "route_comparison_ack_network"
@@ -187,8 +188,9 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
     @Synchronized
     fun archivedComparisonsCsv(): String {
         val columns = listOf(
-            "experiment_id", "candidate_id", "completed_at_epoch_ms", "verdict",
-            "valid_pairs", "pair_id", "path", "batch_id", "transport",
+            "archive_status", "experiment_id", "candidate_id", "completed_at_epoch_ms", "verdict",
+            "valid_pairs", "pair_id", "path", "batch_id", "batch_started_at_epoch_ms",
+            "batch_completed_at_epoch_ms", "network_fingerprint", "transport",
             "measurement_profile", "target_fingerprint", "host", "sample_count",
             "complete_samples", "http_successful_samples",
             "dns_median_ms", "dns_p95_observed_ms", "dns_variation_ms", "dns_successful", "dns_attempted",
@@ -205,13 +207,16 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         fun nullableNumber(json: JSONObject, key: String): String =
             if (json.isNull(key)) "" else json.optString(key, "")
         val rows = mutableListOf(columns.joinToString(","))
-        val history = readArray(KEY_EVIDENCE_HISTORY)
-        for (historyIndex in 0 until history.length()) {
+        val records = listOf(
+            "COMPLETED" to readArray(KEY_EVIDENCE_HISTORY),
+            "INTERRUPTED" to readArray(KEY_PARTIAL_HISTORY)
+        )
+        for ((archiveStatus, history) in records) {
+          for (historyIndex in 0 until history.length()) {
             val record = history.optJSONObject(historyIndex) ?: continue
-            val direct = record.optJSONArray("directBatches") ?: continue
-            val candidate = record.optJSONArray("candidateBatches") ?: continue
-            if (direct.length() != MAX_BATCHES_PER_PATH || candidate.length() != MAX_BATCHES_PER_PATH) continue
-            for (pairIndex in 0 until MAX_BATCHES_PER_PATH) {
+            val direct = record.optJSONArray("directBatches") ?: JSONArray()
+            val candidate = record.optJSONArray("candidateBatches") ?: JSONArray()
+            for (pairIndex in 0 until maxOf(direct.length(), candidate.length())) {
                 for ((pathName, array) in listOf("DIRECT" to direct, "CANDIDATE" to candidate)) {
                     val batch = array.optJSONObject(pairIndex) ?: continue
                     val aggregates = batch.optJSONArray("aggregates") ?: JSONArray()
@@ -224,12 +229,14 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
                         val tls = phase("tls")
                         val http = phase("httpStatusLine")
                         val values = listOf(
-                            record.optString("experimentId"), record.optString("candidateId"),
-                            record.optLong("completedAtEpochMs").toString(), record.optString("verdict"),
-                            record.optInt("validPairs").toString(),
+                            archiveStatus, record.optString("experimentId"), record.optString("candidateId"),
+                            record.optLong("completedAtEpochMs").takeIf { it > 0L }?.toString().orEmpty(),
+                            record.optString("verdict", "INCOMPLETE"), record.optInt("validPairs").toString(),
                             "${record.optString("experimentId")}-P${pairIndex + 1}",
-                            pathName, batch.optString("batchId"), batch.optString("transport"),
-                            batch.optString("measurementProfile"), batch.optString("targetFingerprint"),
+                            pathName, batch.optString("batchId"), batch.optLong("startedAtEpochMs").toString(),
+                            batch.optLong("completedAtEpochMs").toString(), batch.optString("networkFingerprint"),
+                            batch.optString("transport"), batch.optString("measurementProfile"),
+                            batch.optString("targetFingerprint"),
                             aggregate.optString("host"), aggregate.optInt("sampleCount").toString(),
                             aggregate.optInt("completeSamples").toString(),
                             aggregate.optInt("httpSuccessfulSamples").toString(),
@@ -251,6 +258,7 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
                     }
                 }
             }
+          }
         }
         return rows.joinToString("\n")
     }
@@ -355,8 +363,45 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
             targetFingerprint = item.getString("targetFingerprint")
         )
 
+    /**
+     * Archives saved working batches before starting a new experiment.
+     * Completed experiments call reset(false) after their full archive is committed.
+     */
     @Synchronized
-    fun reset() {
+    fun reset(preserveIncomplete: Boolean = true) {
+        if (preserveIncomplete) {
+            val direct = batches(RouteComparisonPath.DIRECT)
+            val candidate = batches(RouteComparisonPath.CANDIDATE)
+            if (direct.isNotEmpty() || candidate.isNotEmpty()) {
+                val id = experimentId()
+                val history = readArray(KEY_PARTIAL_HISTORY)
+                if ((0 until history.length()).none {
+                        history.optJSONObject(it)?.optString("experimentId") == id
+                    }) {
+                    val all = direct + candidate
+                    val reference = all.firstOrNull()
+                    history.put(JSONObject().apply {
+                        put("experimentId", id)
+                        put("candidateId", candidate.firstOrNull()?.vpnLabel.orEmpty())
+                        put("completedAtEpochMs", JSONObject.NULL)
+                        put("verdict", "INCOMPLETE")
+                        put("validPairs", 0)
+                        put("networkFingerprint", reference?.networkFingerprint.orEmpty())
+                        put("transport", reference?.transport?.name.orEmpty())
+                        put("measurementProfile", reference?.measurementProfile.orEmpty())
+                        put("targetFingerprint", reference?.targetFingerprint.orEmpty())
+                        put("directBatches", JSONArray().apply { direct.forEach { put(encode(it)) } })
+                        put("candidateBatches", JSONArray().apply { candidate.forEach { put(encode(it)) } })
+                    })
+                    val trimmed = JSONArray()
+                    val start = (history.length() - MAX_EVIDENCE_HISTORY).coerceAtLeast(0)
+                    for (index in start until history.length()) {
+                        history.optJSONObject(index)?.let { trimmed.put(it) }
+                    }
+                    preferences.edit().putString(KEY_PARTIAL_HISTORY, trimmed.toString()).apply()
+                }
+            }
+        }
         preferences.edit()
             .remove(KEY_DIRECT)
             .remove(KEY_CANDIDATE)
