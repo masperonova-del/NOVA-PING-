@@ -67,6 +67,11 @@ internal class NovaVpnService : VpnService() {
         private const val TUN_IPV6 = "fc00::1"
         private const val HEV_READINESS_TIMEOUT_MS = 15_000L
 
+        // Process-local proof only: persisted tunnel state is diagnostic history, not liveness.
+        @Volatile private var liveTunnelEstablished = false
+
+        internal fun isTunnelLiveInProcess(): Boolean = liveTunnelEstablished
+
         internal fun saveSelectedGamePackage(context: Context, packageName: String) {
             val validPackage = VpnGameSelection.validatePackageName(packageName)
             require(validPackage != context.packageName) {
@@ -249,6 +254,7 @@ internal class NovaVpnService : VpnService() {
                     }
                     tunDescriptor = null
                     tunnelEstablished = false
+                    liveTunnelEstablished = false
                     engineStarted = false
                     engineThread = null
                     finishEndpointObservationSession("start_failed")
@@ -446,6 +452,7 @@ internal class NovaVpnService : VpnService() {
 
         stopping.set(false)
         tunnelEstablished = true
+        liveTunnelEstablished = true
         if (mobileTransportPreferenceEnabled && selectedNetwork != null) {
             registerPreferredMobileNetworkMonitor(connectivity, selectedNetwork)
         }
@@ -891,6 +898,7 @@ internal class NovaVpnService : VpnService() {
     }
 
     private fun stopTunnel() {
+        liveTunnelEstablished = false
         if (!tunnelEstablished && engineThread == null && bridge == null && tunDescriptor == null) return
         if (!stopping.compareAndSet(false, true)) return
         bridge?.close()
@@ -921,6 +929,7 @@ internal class NovaVpnService : VpnService() {
         engineThread = null
         engineStarted = false
         tunnelEstablished = false
+        liveTunnelEstablished = false
         unregisterPreferredMobileNetworkMonitor()
         preferredMobileNetwork = null
         mobileTransportPreferenceEnabled = false
@@ -956,12 +965,14 @@ internal class NovaVpnService : VpnService() {
         // Publish this immediately: the engine may need time to unwind its native thread.
         terminalState = "replaced"
         terminalError = null
+        liveTunnelEstablished = false
         publishState("replaced", "Un autre VPN a pris le relais. Le tunnel NOVA PING est arrêté.")
         stopTunnel()
         super.onRevoke()
     }
 
     override fun onDestroy() {
+        liveTunnelEstablished = false
         stopTunnel()
         finishEndpointObservationSession("service_destroyed")
         unregisterPreferredMobileNetworkMonitor()

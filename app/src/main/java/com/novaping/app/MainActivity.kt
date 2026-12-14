@@ -2190,9 +2190,8 @@ class MainActivity : Activity() {
             var comparisonCaptureMessage: String? = null
             if (comparisonPath != null && comparisonSnapshot != null) {
                 val endSnapshot = currentComparisonNetworkSnapshot()
-                val ownVpnState = NovaVpnService.readLastTunnelState(this).first
                 val isCandidate = comparisonPath == RouteComparisonPath.CANDIDATE
-                val ownNovaTunnelActive = isCandidate && ownVpnState in setOf("starting", "ready")
+                val ownNovaTunnelActive = isCandidate && NovaVpnService.isTunnelLiveInProcess()
                 val stablePhysicalNetwork = endSnapshot != null &&
                     endSnapshot.fingerprint == comparisonSnapshot.fingerprint &&
                     endSnapshot.transport == comparisonSnapshot.transport &&
@@ -2427,7 +2426,7 @@ class MainActivity : Activity() {
             return
         }
         if (path == RouteComparisonPath.CANDIDATE &&
-            NovaVpnService.readLastTunnelState(this).first in setOf("starting", "ready")
+            NovaVpnService.isTunnelLiveInProcess()
         ) {
             showMeasurementDialog(
                 "Relais NOVA indisponible",
@@ -2519,7 +2518,9 @@ class MainActivity : Activity() {
             transport
         }.distinct()
         val ownVpnState = NovaVpnService.readLastTunnelState(this).first
-        val ownNovaTunnelActive = vpnTransportActive && ownVpnState in setOf("starting", "ready")
+        // A persisted "ready" value may survive service shutdown or external VPN takeover.
+        // Only the live service-process marker can identify NOVA as the current owner.
+        val ownNovaTunnelActive = vpnTransportActive && NovaVpnService.isTunnelLiveInProcess()
         val externalCandidateAvailable = VpnCandidateEligibility.isReady(
             vpnTransportActive = vpnTransportActive,
             ownNovaTunnelActive = ownNovaTunnelActive,
@@ -2543,8 +2544,7 @@ class MainActivity : Activity() {
     }
 
     private fun externalVpnCandidateStillActive(): Boolean {
-        val ownVpnState = NovaVpnService.readLastTunnelState(this).first
-        return activeNetworkHasVpnTransport() && ownVpnState !in setOf("starting", "ready")
+        return activeNetworkHasVpnTransport() && !NovaVpnService.isTunnelLiveInProcess()
     }
 
     private fun activeNetworkHasVpnTransport(): Boolean {
