@@ -95,6 +95,22 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         }
     }
 
+    /** A read-only summary of archived evidence, kept separate from the active experiment. */
+    @Synchronized
+    fun archivedEvidenceStatus(): String {
+        val completed = readArray(KEY_EVIDENCE_HISTORY)
+        val interrupted = readArray(KEY_PARTIAL_HISTORY)
+        val latestCompleted = (0 until completed.length())
+            .mapNotNull { completed.optJSONObject(it) }
+            .maxByOrNull { it.optLong("completedAtEpochMs", 0L) }
+        val latestText = latestCompleted?.let { record ->
+            "Dernière archive terminée : ${record.optString("verdict", "INCONNU")} " +
+                "(${record.optInt("validPairs")}/${MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS} paires), " +
+                "candidat ${record.optString("candidateId", "inconnu")}."
+        } ?: "Aucune expérience terminée archivée."
+        return "ARCHIVES — terminées : ${completed.length()} ; interrompues : ${interrupted.length()}.\n$latestText"
+    }
+
     /**
      * Stores one completed experiment exactly once. Evidence survives reset so
      * independent experiments can accumulate without retaining raw probe data.
