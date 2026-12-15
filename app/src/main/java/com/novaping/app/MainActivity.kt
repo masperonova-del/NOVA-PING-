@@ -2535,7 +2535,7 @@ class MainActivity : Activity() {
             else -> "Aucun transport VPN actif détecté sur le réseau par défaut de NOVA PING. DIRECT reste disponible ; CANDIDATE attend une connexion VPN externe réellement utilisée par cette application.\n$diagnostic"
         }
         comparisonStatusView.text =
-            "EXPÉRIENCE ${routeComparisonRepository.experimentId().take(8)}\nDIRECT : $direct/3   •   CANDIDATE : $candidate/3\n$availability"
+            "EXPÉRIENCE ACTIVE ${routeComparisonRepository.experimentId().take(8)}\nDIRECT : $direct/3   •   CANDIDATE : $candidate/3\n$availability\\n\\n${routeComparisonRepository.archivedEvidenceStatus()}"
         comparisonDirectButton.isEnabled = direct < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS && directAvailable
         comparisonCandidateButton.isEnabled = candidate < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS && externalCandidateAvailable
         // The profile name is metadata entered by the user, not VPN detection.
@@ -2594,6 +2594,10 @@ class MainActivity : Activity() {
         }
         val details = buildString {
             append(result.summary)
+            if (result.validPairs < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS) {
+                append("\\n\\nCe résultat concerne uniquement l'expérience active ${routeComparisonRepository.experimentId().take(8)}. Les archives précédentes sont conservées séparément et ne complètent jamais ses paires.")
+            }
+            append("\\n\\n${routeComparisonRepository.archivedEvidenceStatus()}")
             append("\n\nPaires valides : ${result.validPairs}/${MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS}")
             append("\nVerdict : ${result.verdict}")
             result.limitations.forEach { append("\n• ").append(it) }
