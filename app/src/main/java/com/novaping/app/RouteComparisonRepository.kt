@@ -211,7 +211,8 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
             "complete_samples", "http_successful_samples",
             "dns_median_ms", "dns_p95_observed_ms", "dns_variation_ms", "dns_successful", "dns_attempted",
             "tcp_median_ms", "tcp_p95_observed_ms", "tcp_variation_ms", "tcp_successful", "tcp_attempted",
-            "tcp_attempt_total_median_ms", "tls_median_ms", "tls_p95_observed_ms",
+            "tcp_attempt_total_median_ms", "tcp_attempt_total_p95_observed_ms",
+            "tcp_attempt_total_variation_ms", "tls_median_ms", "tls_p95_observed_ms",
             "tls_variation_ms", "tls_successful", "tls_attempted",
             "http_median_ms", "http_p95_observed_ms", "http_variation_ms",
             "http_successful", "http_attempted"
@@ -263,6 +264,8 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
                             nullableNumber(tcp, "meanAbsoluteVariationMs"),
                             tcp.optInt("successfulSamples").toString(), tcp.optInt("attemptedSamples").toString(),
                             nullableNumber(tcpTotal, "medianMs"),
+                            nullableNumber(tcpTotal, "p95ObservedMs"),
+                            nullableNumber(tcpTotal, "meanAbsoluteVariationMs"),
                             nullableNumber(tls, "medianMs"), nullableNumber(tls, "p95ObservedMs"),
                             nullableNumber(tls, "meanAbsoluteVariationMs"),
                             tls.optInt("successfulSamples").toString(), tls.optInt("attemptedSamples").toString(),
