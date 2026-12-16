@@ -26,6 +26,30 @@ class RouteComparisonRepositoryTest {
     }
 
     @Test
+    fun fourthBatchIsRejectedWithoutEvictingEarlierEvidence() {
+        val preferences = InMemorySharedPreferences()
+        val repository = RouteComparisonRepository(preferences)
+        val experimentId = repository.experimentId()
+        val firstThree = (1..3).map { index ->
+            sampleBatch(experimentId, "direct-$index", startedAt = index * 1_000L, completedAt = index * 1_000L + 500L)
+        }
+
+        firstThree.forEach { batch ->
+            assertEquals(RouteComparisonSaveResult.SAVED, repository.save(RouteComparisonPath.DIRECT, batch))
+        }
+        val overflow = sampleBatch(experimentId, "direct-overflow", startedAt = 4_000L, completedAt = 4_500L)
+
+        assertEquals(
+            RouteComparisonSaveResult.CAPACITY_REACHED,
+            repository.save(RouteComparisonPath.DIRECT, overflow)
+        )
+        assertEquals(
+            firstThree.map { it.batchId },
+            repository.batches(RouteComparisonPath.DIRECT).map { it.batchId }
+        )
+    }
+
+    @Test
     fun networkChangeResetsOnlyTheUnfinishedExperimentBeforeNewCapture() {
         val preferences = InMemorySharedPreferences()
         val repository = RouteComparisonRepository(preferences)
