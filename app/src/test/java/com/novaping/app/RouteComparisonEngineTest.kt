@@ -229,6 +229,20 @@ class RouteComparisonEngineTest {
         assertEquals(RouteComparisonVerdict.INCONCLUSIVE, result.verdict)
     }
 
+    @Test fun regressionSummaryExplainsHttpReliabilityLoss() {
+        val direct = (0..2).map {
+            batch("Direct", NetworkTransport.WIFI, 100, 5, pairIndex = it, candidate = false)
+        }
+        val candidate = (0..2).map {
+            batch("Candidate", NetworkTransport.WIFI, 60, 3, pairIndex = it)
+        }
+        val result = RouteComparisonEngine.compare(direct, candidate)
+        assertEquals(RouteComparisonVerdict.REGRESSION, result.verdict)
+        assertTrue(result.summary.contains("control.example"))
+        assertTrue(result.summary.contains("succès HTTP"))
+        assertTrue(result.summary.contains("3/5 contre 5/5"))
+    }
+
     @Test fun rejectsCandidateWhenVariationMateriallyWorsens() {
         fun withVariation(batches: List<RouteComparisonBatch>, variation: Long) =
             batches.map { batch ->

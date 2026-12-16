@@ -8,6 +8,24 @@ import org.json.JSONObject
 
 class RouteComparisonRepositoryTest {
     @Test
+    fun interruptedBatchesSurviveResetAndAreIncludedInComparisonCsv() {
+        val preferences = InMemorySharedPreferences()
+        val repository = RouteComparisonRepository(preferences)
+        val originalExperiment = repository.experimentId()
+        val batch = sampleBatch(originalExperiment, "direct-preserved")
+
+        repository.save(RouteComparisonPath.DIRECT, batch)
+        repository.reset()
+
+        assertEquals(0, repository.batches(RouteComparisonPath.DIRECT).size)
+        assertEquals(false, originalExperiment == repository.experimentId())
+        val csv = RouteComparisonRepository(preferences).archivedComparisonsCsv()
+        assertEquals(true, csv.contains("INTERRUPTED"))
+        assertEquals(true, csv.contains("direct-preserved"))
+        assertEquals(true, csv.contains("wifi-fingerprint-1"))
+    }
+
+    @Test
     fun networkChangeResetsOnlyTheUnfinishedExperimentBeforeNewCapture() {
         val preferences = InMemorySharedPreferences()
         val repository = RouteComparisonRepository(preferences)
