@@ -41,10 +41,10 @@ class RouteComparisonRepositoryTest {
         repository.reset()
 
         val csv = RouteComparisonRepository(preferences).archivedComparisonsCsv()
-        assertEquals(1, csv.lineSequence().count { it.contains("\\\"direct-interrupted\\\"") })
-        assertEquals(1, csv.lineSequence().count { it.contains("\\\"candidate-interrupted\\\"") })
-        assertEquals(true, csv.contains("\\\"DIRECT\\\""))
-        assertEquals(true, csv.contains("\\\"CANDIDATE\\\""))
+        assertEquals(1, csv.lineSequence().count { it.contains("\"direct-interrupted\"") })
+        assertEquals(1, csv.lineSequence().count { it.contains("\"candidate-interrupted\"") })
+        assertEquals(true, csv.contains("\"DIRECT\""))
+        assertEquals(true, csv.contains("\"CANDIDATE\""))
     }
 
     @Test
@@ -62,12 +62,12 @@ class RouteComparisonRepositoryTest {
         assertEquals(true, header.contains("http_p95_observed_ms"))
         assertEquals(true, header.contains("http_successful"))
         assertEquals(7, lines.size)
-        assertEquals(6, lines.drop(1).count { it.contains("\\\"COMPLETED\\\"") })
+        assertEquals(6, lines.drop(1).count { it.contains("\"COMPLETED\"") })
         assertEquals(true, csv.contains("${experimentId}-P1"))
         assertEquals(true, csv.contains("${experimentId}-P2"))
         assertEquals(true, csv.contains("${experimentId}-P3"))
-        assertEquals(true, csv.contains("\\\"DIRECT\\\""))
-        assertEquals(true, csv.contains("\\\"CANDIDATE\\\""))
+        assertEquals(true, csv.contains("\"DIRECT\""))
+        assertEquals(true, csv.contains("\"CANDIDATE\""))
     }
 
     @Test
