@@ -118,20 +118,22 @@ object RouteComparisonEngine {
                 val trial = candidateByHost[host] ?: return@mapNotNull null
                 val baseScore = phaseScore(baseline) ?: return@mapNotNull null
                 val trialScore = phaseScore(trial) ?: return@mapNotNull null
-                Triple(host, baseline, trial, baseScore to trialScore)
+                HostComparison(host, baseline, trial, baseScore to trialScore)
             }
             if (comparisons.isEmpty()) return@forEach
 
-            val reliabilityPreserved = comparisons.all { (_, base, trial, _) ->
-                trial.completeSamples >= base.completeSamples &&
-                    trial.httpSuccessfulSamples >= base.httpSuccessfulSamples
+            val reliabilityPreserved = comparisons.all { comparison ->
+                comparison.candidate.completeSamples >= comparison.baseline.completeSamples &&
+                    comparison.candidate.httpSuccessfulSamples >= comparison.baseline.httpSuccessfulSamples
             }
-            val better = comparisons.count { (_, _, _, scores) ->
+            val better = comparisons.count { comparison ->
+                val scores = comparison.scores
                 materiallyBetter(scores.second.medianMs, scores.first.medianMs) &&
                     scores.second.p95Ms <= scores.first.p95Ms &&
                     !materiallyWorse(scores.second.variationMs, scores.first.variationMs)
             }
-            val worse = comparisons.count { (_, _, _, scores) ->
+            val worse = comparisons.count { comparison ->
+                val scores = comparison.scores
                 materiallyWorse(scores.second.medianMs, scores.first.medianMs) ||
                     materiallyWorse(scores.second.p95Ms, scores.first.p95Ms) ||
                     materiallyWorse(scores.second.variationMs, scores.first.variationMs)
@@ -141,7 +143,11 @@ object RouteComparisonEngine {
             val pairRegressed = !reliabilityPreserved || worse > comparisons.size / 2
             if (pairRegressed) {
                 regressedPairs++
-                val details = comparisons.flatMap { (host, base, trial, scores) ->
+                val details = comparisons.flatMap { comparison ->
+                    val host = comparison.host
+                    val base = comparison.baseline
+                    val trial = comparison.candidate
+                    val scores = comparison.scores
                     buildList {
                         if (trial.completeSamples < base.completeSamples) {
                             add("$host : échantillons complets ${trial.completeSamples}/${trial.sampleCount} contre ${base.completeSamples}/${base.sampleCount}")
@@ -236,6 +242,13 @@ object RouteComparisonEngine {
         val medianMs: Long,
         val p95Ms: Long,
         val variationMs: Long
+    )
+
+    private data class HostComparison(
+        val host: String,
+        val baseline: RouteAggregate,
+        val candidate: RouteAggregate,
+        val scores: Pair<AggregateScore, AggregateScore>
     )
 
     private fun phaseScore(aggregate: RouteAggregate): AggregateScore? {
