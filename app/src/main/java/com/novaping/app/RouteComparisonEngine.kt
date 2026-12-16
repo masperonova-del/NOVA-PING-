@@ -109,6 +109,7 @@ object RouteComparisonEngine {
         var improvedPairs = 0
         var regressedPairs = 0
         var comparablePairs = 0
+        val regressionReasons = mutableListOf<String>()
         paired.forEach { (direct, candidate) ->
             val directByHost = direct.aggregates.associateBy { it.host }
             val candidateByHost = candidate.aggregates.associateBy { it.host }
@@ -117,27 +118,50 @@ object RouteComparisonEngine {
                 val trial = candidateByHost[host] ?: return@mapNotNull null
                 val baseScore = phaseScore(baseline) ?: return@mapNotNull null
                 val trialScore = phaseScore(trial) ?: return@mapNotNull null
-                Triple(baseline, trial, baseScore to trialScore)
+                Triple(host, baseline, trial, baseScore to trialScore)
             }
             if (comparisons.isEmpty()) return@forEach
 
-            val reliabilityPreserved = comparisons.all { (base, trial, _) ->
+            val reliabilityPreserved = comparisons.all { (_, base, trial, _) ->
                 trial.completeSamples >= base.completeSamples &&
                     trial.httpSuccessfulSamples >= base.httpSuccessfulSamples
             }
-            val better = comparisons.count { (_, _, scores) ->
+            val better = comparisons.count { (_, _, _, scores) ->
                 materiallyBetter(scores.second.medianMs, scores.first.medianMs) &&
                     scores.second.p95Ms <= scores.first.p95Ms &&
                     !materiallyWorse(scores.second.variationMs, scores.first.variationMs)
             }
-            val worse = comparisons.count { (_, _, scores) ->
+            val worse = comparisons.count { (_, _, _, scores) ->
                 materiallyWorse(scores.second.medianMs, scores.first.medianMs) ||
                     materiallyWorse(scores.second.p95Ms, scores.first.p95Ms) ||
                     materiallyWorse(scores.second.variationMs, scores.first.variationMs)
             }
             comparablePairs++
             if (reliabilityPreserved && better > comparisons.size / 2) improvedPairs++
-            if (!reliabilityPreserved || worse > comparisons.size / 2) regressedPairs++
+            val pairRegressed = !reliabilityPreserved || worse > comparisons.size / 2
+            if (pairRegressed) {
+                regressedPairs++
+                val details = comparisons.flatMap { (host, base, trial, scores) ->
+                    buildList {
+                        if (trial.completeSamples < base.completeSamples) {
+                            add("$host : échantillons complets ${trial.completeSamples}/${trial.sampleCount} contre ${base.completeSamples}/${base.sampleCount}")
+                        }
+                        if (trial.httpSuccessfulSamples < base.httpSuccessfulSamples) {
+                            add("$host : succès HTTP ${trial.httpSuccessfulSamples}/${trial.sampleCount} contre ${base.httpSuccessfulSamples}/${base.sampleCount}")
+                        }
+                        if (materiallyWorse(scores.second.medianMs, scores.first.medianMs)) {
+                            add("$host : médiane des phases +${scores.second.medianMs - scores.first.medianMs} ms")
+                        }
+                        if (materiallyWorse(scores.second.p95Ms, scores.first.p95Ms)) {
+                            add("$host : P95 observé +${scores.second.p95Ms - scores.first.p95Ms} ms")
+                        }
+                        if (materiallyWorse(scores.second.variationMs, scores.first.variationMs)) {
+                            add("$host : variation +${scores.second.variationMs - scores.first.variationMs} ms")
+                        }
+                    }
+                }
+                regressionReasons += "P$comparablePairs — " + details.distinct().joinToString("; ")
+            }
         }
 
         val verdict = when {
@@ -150,7 +174,8 @@ object RouteComparisonEngine {
             RouteComparisonVerdict.PROMISING ->
                 "Amélioration répétée et d'au moins 5 % sur la médiane des phases HTTPS ($improvedPairs/$comparablePairs séries), sans dégradation du P95 observé, de la variation ni du taux de réussite."
             RouteComparisonVerdict.REGRESSION ->
-                "Le candidat dégrade sensiblement les mesures ou ne préserve pas leur fiabilité ($regressedPairs/$comparablePairs séries)."
+                "Le candidat dégrade sensiblement les mesures ou ne préserve pas leur fiabilité ($regressedPairs/$comparablePairs séries). " +
+                    "Motifs observés : ${regressionReasons.joinToString(" | ")}."
             RouteComparisonVerdict.INCONCLUSIVE ->
                 "Les résultats ne montrent pas d'avantage suffisamment constant ou matériel ($improvedPairs/$comparablePairs séries favorables)."
             RouteComparisonVerdict.INSUFFICIENT ->
