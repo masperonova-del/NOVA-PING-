@@ -2218,6 +2218,9 @@ class MainActivity : Activity() {
                             RouteComparisonSaveResult.NETWORK_CONTEXT_CHANGED -> {
                                 comparisonCaptureMessage = "Capture refusée : le réseau ou le profil de mesure a changé. Les lots incomplets ont été réinitialisés ; recommence une expérience sur un réseau physique stable."
                             }
+                            RouteComparisonSaveResult.CAPACITY_REACHED -> {
+                                comparisonCaptureMessage = "Capture refusée : les trois lots ${comparisonPath.name} sont déjà enregistrés. Réinitialise l'expérience avant de recommencer ; aucune mesure précédente n'a été remplacée."
+                            }
                         }
                     } else {
                         comparisonCaptureMessage = "Capture refusée : une ou plusieurs destinations n'ont pas assez de mesures complètes pour une comparaison fiable."
