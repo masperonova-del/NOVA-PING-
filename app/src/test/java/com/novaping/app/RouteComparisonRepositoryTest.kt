@@ -26,6 +26,75 @@ class RouteComparisonRepositoryTest {
     }
 
     @Test
+    fun interruptedDirectAndCandidateBatchesAreArchivedOnceAcrossRepeatedReset() {
+        val preferences = InMemorySharedPreferences()
+        val repository = RouteComparisonRepository(preferences)
+        val experimentId = repository.experimentId()
+        val direct = sampleBatch(experimentId, "direct-interrupted")
+        val candidate = sampleBatch(experimentId, "candidate-interrupted")
+            .copy(label = RouteComparisonPath.CANDIDATE.name, vpnLabel = "relay-test")
+
+        assertEquals(RouteComparisonSaveResult.SAVED, repository.save(RouteComparisonPath.DIRECT, direct))
+        assertEquals(RouteComparisonSaveResult.SAVED, repository.save(RouteComparisonPath.CANDIDATE, candidate))
+
+        repository.reset()
+        repository.reset()
+
+        val csv = RouteComparisonRepository(preferences).archivedComparisonsCsv()
+        assertEquals(1, csv.lineSequence().count { it.contains("\"direct-interrupted\"") })
+        assertEquals(1, csv.lineSequence().count { it.contains("\"candidate-interrupted\"") })
+        assertEquals(true, csv.contains("\"DIRECT\""))
+        assertEquals(true, csv.contains("\"CANDIDATE\""))
+    }
+
+    @Test
+    fun completedCsvKeepsPairIdentityAndAllExpectedMeasurementColumns() {
+        val preferences = InMemorySharedPreferences()
+        val repository = RouteComparisonRepository(preferences)
+        val experimentId = repository.experimentId()
+        recordCompleteExperiment(repository, experimentId, "relay-csv", candidateScore = 5L)
+
+        val csv = repository.archivedComparisonsCsv()
+        val lines = csv.lines()
+        val header = lines.first()
+
+        assertEquals(true, header.contains("tcp_attempt_total_p95_observed_ms"))
+        assertEquals(true, header.contains("http_p95_observed_ms"))
+        assertEquals(true, header.contains("http_successful"))
+        assertEquals(7, lines.size)
+        assertEquals(6, lines.drop(1).count { it.contains("\"COMPLETED\"") })
+        assertEquals(true, csv.contains("${experimentId}-P1"))
+        assertEquals(true, csv.contains("${experimentId}-P2"))
+        assertEquals(true, csv.contains("${experimentId}-P3"))
+        assertEquals(true, csv.contains("\"DIRECT\""))
+        assertEquals(true, csv.contains("\"CANDIDATE\""))
+    }
+
+    @Test
+    fun fourthBatchIsRejectedWithoutEvictingEarlierEvidence() {
+        val preferences = InMemorySharedPreferences()
+        val repository = RouteComparisonRepository(preferences)
+        val experimentId = repository.experimentId()
+        val firstThree = (1..3).map { index ->
+            sampleBatch(experimentId, "direct-$index", startedAt = index * 1_000L, completedAt = index * 1_000L + 500L)
+        }
+
+        firstThree.forEach { batch ->
+            assertEquals(RouteComparisonSaveResult.SAVED, repository.save(RouteComparisonPath.DIRECT, batch))
+        }
+        val overflow = sampleBatch(experimentId, "direct-overflow", startedAt = 4_000L, completedAt = 4_500L)
+
+        assertEquals(
+            RouteComparisonSaveResult.CAPACITY_REACHED,
+            repository.save(RouteComparisonPath.DIRECT, overflow)
+        )
+        assertEquals(
+            firstThree.map { it.batchId },
+            repository.batches(RouteComparisonPath.DIRECT).map { it.batchId }
+        )
+    }
+
+    @Test
     fun networkChangeResetsOnlyTheUnfinishedExperimentBeforeNewCapture() {
         val preferences = InMemorySharedPreferences()
         val repository = RouteComparisonRepository(preferences)

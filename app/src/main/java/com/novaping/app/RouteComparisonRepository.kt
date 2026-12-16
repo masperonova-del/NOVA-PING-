@@ -7,7 +7,7 @@ import java.util.UUID
 
 enum class RouteComparisonPath { DIRECT, CANDIDATE }
 
-enum class RouteComparisonSaveResult { SAVED, NETWORK_CONTEXT_CHANGED }
+enum class RouteComparisonSaveResult { SAVED, NETWORK_CONTEXT_CHANGED, CAPACITY_REACHED }
 
 /**
  * Local-only storage for the three DIRECT and three CANDIDATE batches of one
@@ -76,14 +76,13 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
         }
         val key = keyFor(path)
         val current = readArray(key)
-        val next = JSONArray()
-        val start = (current.length() - (MAX_BATCHES_PER_PATH - 1)).coerceAtLeast(0)
-        for (index in start until current.length()) {
-            val item = current.optJSONObject(index) ?: continue
-            next.put(item)
+        // Never evict an earlier measurement silently: each of the three
+        // positions is part of the comparison's pair ordering and evidence.
+        if (current.length() >= MAX_BATCHES_PER_PATH) {
+            return RouteComparisonSaveResult.CAPACITY_REACHED
         }
-        next.put(encode(batch))
-        preferences.edit().putString(key, next.toString()).apply()
+        current.put(encode(batch))
+        preferences.edit().putString(key, current.toString()).apply()
         return RouteComparisonSaveResult.SAVED
     }
 
