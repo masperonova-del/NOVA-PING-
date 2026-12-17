@@ -57,7 +57,21 @@ object RouteComparisonEngine {
         if (directBatches.size != candidateBatches.size ||
             directBatches.size < REQUIRED_PAIRS
         ) {
-            return insufficient(0, limitations, "Les deux séries doivent contenir le même nombre de lots et au moins $REQUIRED_PAIRS paires.")
+            return insufficient(
+                0, limitations,
+                "Séries déséquilibrées ou incomplètes : DIRECT=${directBatches.size} lots, " +
+                    "CANDIDATE=${candidateBatches.size} lots. Il faut le même nombre de lots et au moins $REQUIRED_PAIRS paires."
+            )
+        }
+        if (directBatches.any { it.label != RouteComparisonPath.DIRECT.name || it.vpnLabel != null } ||
+            candidateBatches.any {
+                it.label != RouteComparisonPath.CANDIDATE.name || it.vpnLabel.isNullOrBlank()
+            }
+        ) {
+            return insufficient(
+                0, limitations,
+                "Les lots doivent être explicitement identifiés DIRECT sans candidat et CANDIDATE avec un identifiant de candidat."
+            )
         }
 
         val directIdentity = directBatches.map { it.label to it.experimentId }.distinct()
