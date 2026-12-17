@@ -2084,9 +2084,6 @@ class MainActivity : Activity() {
         comparisonSnapshot: ComparisonNetworkSnapshot? = null,
         comparisonCandidateLabel: String? = null
     ) {
-        routeButton.isEnabled = false
-        comparisonDirectButton.isEnabled = false
-        comparisonCandidateButton.isEnabled = false
         val sessionStartNetwork = currentNetworkObservation()
         val context = currentNetworkContext()
         if (!sessionStartNetwork.isReady || !context.internetValidated) {
@@ -2100,6 +2097,9 @@ class MainActivity : Activity() {
             return
         }
 
+        routeButton.isEnabled = false
+        comparisonDirectButton.isEnabled = false
+        comparisonCandidateButton.isEnabled = false
         routeResults.removeAllViews()
         routeResults.addView(label("5 essais indépendants par destination — analyse DNS, TCP, TLS et HTTP…", 13f, mutedColor, false, Gravity.START))
         val sessionStartedAtEpochMs = System.currentTimeMillis()
