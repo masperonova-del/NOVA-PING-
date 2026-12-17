@@ -54,10 +54,24 @@ object RouteComparisonEngine {
             "Le fingerprint doit représenter le même réseau physique sous-jacent ; Android peut ne pas exposer cette information pour certains VPN.",
             "Aucun routage n'est modifié et aucun VPN n'est activé."
         )
+        if (directBatches.any { it.label != RouteComparisonPath.DIRECT.name || it.vpnLabel != null } ||
+            candidateBatches.any {
+                it.label != RouteComparisonPath.CANDIDATE.name || it.vpnLabel.isNullOrBlank()
+            }
+        ) {
+            return insufficient(
+                0, limitations,
+                "Les lots doivent être explicitement identifiés DIRECT sans candidat et CANDIDATE avec un identifiant de candidat."
+            )
+        }
         if (directBatches.size != candidateBatches.size ||
             directBatches.size < REQUIRED_PAIRS
         ) {
-            return insufficient(0, limitations, "Les deux séries doivent contenir le même nombre de lots et au moins $REQUIRED_PAIRS paires.")
+            return insufficient(
+                0, limitations,
+                "Séries déséquilibrées ou incomplètes : DIRECT=${directBatches.size} lots, " +
+                    "CANDIDATE=${candidateBatches.size} lots. Il faut le même nombre de lots et au moins $REQUIRED_PAIRS paires."
+            )
         }
 
         val directIdentity = directBatches.map { it.label to it.experimentId }.distinct()

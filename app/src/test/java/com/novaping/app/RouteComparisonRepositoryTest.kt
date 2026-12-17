@@ -71,6 +71,93 @@ class RouteComparisonRepositoryTest {
     }
 
     @Test
+    fun legacyArchivesWithoutBatchPayloadRemainVisibleInCsvExport() {
+        val preferences = InMemorySharedPreferences()
+        val completed = JSONArray().apply {
+            put(JSONObject().apply {
+                put("experimentId", "legacy-completed-1")
+                put("candidateId", "vpn")
+                put("completedAtEpochMs", 10_000L)
+                put("verdict", "REGRESSION")
+                put("validPairs", 3)
+            })
+            put(JSONObject().apply {
+                put("experimentId", "legacy-completed-2")
+                put("candidateId", "vpn")
+                put("completedAtEpochMs", 11_000L)
+                put("verdict", "REGRESSION")
+                put("validPairs", 3)
+            })
+        }
+        val interrupted = JSONArray().put(JSONObject().apply {
+            put("experimentId", "legacy-interrupted-1")
+            put("candidateId", "vpn")
+            put("verdict", "INCOMPLETE")
+            put("validPairs", 0)
+        })
+        preferences.edit()
+            .putString("route_comparison_evidence_history", completed.toString())
+            .putString("route_comparison_partial_history", interrupted.toString())
+            .apply()
+
+        val repository = RouteComparisonRepository(preferences)
+        val csv = repository.archivedComparisonsCsv()
+        val lines = csv.lines()
+
+        assertEquals("ARCHIVES — terminées : 2 ; interrompues : 1.", repository.archivedEvidenceStatus().substringBefore("\n"))
+        assertEquals(4, lines.size)
+        assertEquals(3, lines.drop(1).count { it.contains("ARCHIVE_METADATA_ONLY_NO_BATCH_PAYLOAD") })
+        assertEquals(true, csv.contains("legacy-completed-1"))
+        assertEquals(true, csv.contains("legacy-completed-2"))
+        assertEquals(true, csv.contains("legacy-interrupted-1"))
+    }
+
+    @Test
+    fun unbalancedInterruptedArchiveExportsAnExplicitMissingCounterpart() {
+        val preferences = InMemorySharedPreferences()
+        val repository = RouteComparisonRepository(preferences)
+        val experimentId = repository.experimentId()
+        repository.save(RouteComparisonPath.DIRECT, sampleBatch(experimentId, "direct-only"))
+        repository.reset()
+
+        val csv = repository.archivedComparisonsCsv()
+        assertEquals(3, csv.lines().size)
+        assertEquals(true, csv.contains("\"DIRECT\""))
+        assertEquals(true, csv.contains("\"CANDIDATE\""))
+        assertEquals(1, csv.lineSequence().count { it.contains("MISSING_BATCH_PAYLOAD") })
+    }
+
+    @Test
+    fun comparisonReportsExactSeriesCountsAndRejectsMislabelledPaths() {
+        val experimentId = "comparison-counts"
+        val direct = listOf(
+            sampleBatch(experimentId, "direct-1"),
+            sampleBatch(experimentId, "direct-2", startedAt = 3_000L, completedAt = 4_000L)
+        )
+        val candidate = listOf(
+            sampleBatch(experimentId, "candidate-1", startedAt = 2_000L, completedAt = 2_500L)
+                .copy(label = "CANDIDATE", vpnLabel = "relay"),
+            sampleBatch(experimentId, "candidate-2", startedAt = 5_000L, completedAt = 5_500L)
+                .copy(label = "CANDIDATE", vpnLabel = "relay"),
+            sampleBatch(experimentId, "candidate-3", startedAt = 7_000L, completedAt = 7_500L)
+                .copy(label = "CANDIDATE", vpnLabel = "relay")
+        )
+
+        val unbalanced = RouteComparisonEngine.compare(direct, candidate)
+        assertEquals(RouteComparisonVerdict.INSUFFICIENT, unbalanced.verdict)
+        assertEquals(0, unbalanced.validPairs)
+        assertEquals(true, unbalanced.summary.contains("DIRECT=2 lots"))
+        assertEquals(true, unbalanced.summary.contains("CANDIDATE=3 lots"))
+
+        val mislabelled = RouteComparisonEngine.compare(
+            listOf(direct.first().copy(label = "CANDIDATE")),
+            listOf(candidate.first())
+        )
+        assertEquals(RouteComparisonVerdict.INSUFFICIENT, mislabelled.verdict)
+        assertEquals(true, mislabelled.summary.contains("explicitement identifiés"))
+    }
+
+    @Test
     fun fourthBatchIsRejectedWithoutEvictingEarlierEvidence() {
         val preferences = InMemorySharedPreferences()
         val repository = RouteComparisonRepository(preferences)
