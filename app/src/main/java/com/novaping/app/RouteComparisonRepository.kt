@@ -214,7 +214,7 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
             "tcp_attempt_total_variation_ms", "tls_median_ms", "tls_p95_observed_ms",
             "tls_variation_ms", "tls_successful", "tls_attempted",
             "http_median_ms", "http_p95_observed_ms", "http_variation_ms",
-            "http_successful", "http_attempted"
+            "http_successful", "http_attempted", "export_detail"
         )
         fun csv(value: String?): String {
             val safe = value.orEmpty()
@@ -232,9 +232,29 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
             val record = history.optJSONObject(historyIndex) ?: continue
             val direct = record.optJSONArray("directBatches") ?: JSONArray()
             val candidate = record.optJSONArray("candidateBatches") ?: JSONArray()
-            for (pairIndex in 0 until maxOf(direct.length(), candidate.length())) {
+            val pairCount = maxOf(direct.length(), candidate.length())
+            if (pairCount == 0) {
+                val metadataOnly = listOf(
+                    archiveStatus, record.optString("experimentId"), record.optString("candidateId"),
+                    record.optLong("completedAtEpochMs").takeIf { it > 0L }?.toString().orEmpty(),
+                    record.optString("verdict", "INCOMPLETE"), record.optInt("validPairs").toString(),
+                    "", "ARCHIVE_METADATA_ONLY"
+                ) + List(34) { "" } + "ARCHIVE_METADATA_ONLY_NO_BATCH_PAYLOAD"
+                rows += metadataOnly.joinToString(",") { csv(it) }
+            }
+            for (pairIndex in 0 until pairCount) {
                 for ((pathName, array) in listOf("DIRECT" to direct, "CANDIDATE" to candidate)) {
-                    val batch = array.optJSONObject(pairIndex) ?: continue
+                    val batch = array.optJSONObject(pairIndex)
+                    if (batch == null) {
+                        val missing = listOf(
+                            archiveStatus, record.optString("experimentId"), record.optString("candidateId"),
+                            record.optLong("completedAtEpochMs").takeIf { it > 0L }?.toString().orEmpty(),
+                            record.optString("verdict", "INCOMPLETE"), record.optInt("validPairs").toString(),
+                            "${record.optString("experimentId")}-P${pairIndex + 1}", pathName
+                        ) + List(34) { "" } + "MISSING_BATCH_PAYLOAD"
+                        rows += missing.joinToString(",") { csv(it) }
+                        continue
+                    }
                     val aggregates = batch.optJSONArray("aggregates") ?: JSONArray()
                     for (aggregateIndex in 0 until aggregates.length()) {
                         val aggregate = aggregates.optJSONObject(aggregateIndex) ?: continue
@@ -270,7 +290,8 @@ class RouteComparisonRepository(private val preferences: SharedPreferences) {
                             tls.optInt("successfulSamples").toString(), tls.optInt("attemptedSamples").toString(),
                             nullableNumber(http, "medianMs"), nullableNumber(http, "p95ObservedMs"),
                             nullableNumber(http, "meanAbsoluteVariationMs"),
-                            http.optInt("successfulSamples").toString(), http.optInt("attemptedSamples").toString()
+                            http.optInt("successfulSamples").toString(), http.optInt("attemptedSamples").toString(),
+                            "MEASURED_BATCH"
                         )
                         rows += values.joinToString(",") { csv(it) }
                     }
