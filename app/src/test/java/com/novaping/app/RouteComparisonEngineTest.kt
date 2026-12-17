@@ -35,7 +35,7 @@ class RouteComparisonEngineTest {
         ms: Long,
         successes: Int = 5,
         pairIndex: Int = 0,
-        candidate: Boolean = label != "Direct",
+        candidate: Boolean = label != "DIRECT",
         networkFingerprint: String = "wifi-underlay-1",
         measurementProfile: String = "HTTPS_CONTROL_V1"
     ): RouteComparisonBatch {
@@ -55,7 +55,7 @@ class RouteComparisonEngineTest {
     }
 
     private fun directSeries(transport: NetworkTransport = NetworkTransport.WIFI) =
-        (0..2).map { batch("Direct", transport, 100, pairIndex = it, candidate = false) }
+        (0..2).map { batch("DIRECT", transport, 100, pairIndex = it, candidate = false) }
 
     private fun candidateSeries(
         transport: NetworkTransport = NetworkTransport.WIFI,
@@ -64,7 +64,7 @@ class RouteComparisonEngineTest {
         measurementProfile: String = "HTTPS_CONTROL_V1"
     ) = (0..2).map {
         batch(
-            "Candidate", transport, ms, pairIndex = it, candidate = true,
+            "CANDIDATE", transport, ms, pairIndex = it, candidate = true,
             networkFingerprint = networkFingerprint,
             measurementProfile = measurementProfile
         )
@@ -72,8 +72,8 @@ class RouteComparisonEngineTest {
 
     @Test fun requiresThreeComparablePairs() {
         val result = RouteComparisonEngine.compare(
-            listOf(batch("Direct", NetworkTransport.WIFI, 100, candidate = false)),
-            listOf(batch("Candidate", NetworkTransport.WIFI, 80))
+            listOf(batch("DIRECT", NetworkTransport.WIFI, 100, candidate = false)),
+            listOf(batch("CANDIDATE", NetworkTransport.WIFI, 80))
         )
         assertEquals(RouteComparisonVerdict.INSUFFICIENT, result.verdict)
         assertEquals(0, result.validPairs)
@@ -97,10 +97,10 @@ class RouteComparisonEngineTest {
 
     @Test fun identifiesReliabilityRegression() {
         val direct = (0..2).map {
-            batch("Direct", NetworkTransport.WIFI, 100, 5, pairIndex = it, candidate = false)
+            batch("DIRECT", NetworkTransport.WIFI, 100, 5, pairIndex = it, candidate = false)
         }
         val candidate = (0..2).map {
-            batch("Candidate", NetworkTransport.WIFI, 60, 3, pairIndex = it)
+            batch("CANDIDATE", NetworkTransport.WIFI, 60, 3, pairIndex = it)
         }
         val result = RouteComparisonEngine.compare(direct, candidate)
         assertEquals(RouteComparisonVerdict.REGRESSION, result.verdict)
@@ -108,7 +108,7 @@ class RouteComparisonEngineTest {
 
     @Test fun rejectsUnequalSeriesCountsInsteadOfSilentlyZipping() {
         val direct = (0..3).map {
-            batch("Direct", NetworkTransport.WIFI, 100, pairIndex = it, candidate = false)
+            batch("DIRECT", NetworkTransport.WIFI, 100, pairIndex = it, candidate = false)
         }
         val candidate = candidateSeries()
         val result = RouteComparisonEngine.compare(direct, candidate)
@@ -117,8 +117,8 @@ class RouteComparisonEngineTest {
     }
 
     @Test fun rejectsDuplicateHostsInsideOneBatch() {
-        val directBase = batch("Direct", NetworkTransport.WIFI, 100, candidate = false)
-        val candidateBase = batch("Candidate", NetworkTransport.WIFI, 80)
+        val directBase = batch("DIRECT", NetworkTransport.WIFI, 100, candidate = false)
+        val candidateBase = batch("CANDIDATE", NetworkTransport.WIFI, 80)
         val direct = (0..2).map {
             directBase.copy(
                 batchId = "direct-$it",
@@ -153,7 +153,7 @@ class RouteComparisonEngineTest {
 
     @Test fun rejectsIncompletePhaseEvidenceEvenWhenFiveSamplesWereAttempted() {
         val direct = (0..2).map {
-            batch("Direct", NetworkTransport.WIFI, 100, 2, pairIndex = it, candidate = false)
+            batch("DIRECT", NetworkTransport.WIFI, 100, 2, pairIndex = it, candidate = false)
         }
         val result = RouteComparisonEngine.compare(direct, candidateSeries())
         assertEquals(RouteComparisonVerdict.INSUFFICIENT, result.verdict)
@@ -231,10 +231,10 @@ class RouteComparisonEngineTest {
 
     @Test fun regressionSummaryExplainsHttpReliabilityLoss() {
         val direct = (0..2).map {
-            batch("Direct", NetworkTransport.WIFI, 100, 5, pairIndex = it, candidate = false)
+            batch("DIRECT", NetworkTransport.WIFI, 100, 5, pairIndex = it, candidate = false)
         }
         val candidate = (0..2).map {
-            batch("Candidate", NetworkTransport.WIFI, 60, 3, pairIndex = it)
+            batch("CANDIDATE", NetworkTransport.WIFI, 60, 3, pairIndex = it)
         }
         val result = RouteComparisonEngine.compare(direct, candidate)
         assertEquals(RouteComparisonVerdict.REGRESSION, result.verdict)
