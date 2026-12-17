@@ -2703,7 +2703,7 @@ class MainActivity : Activity() {
     private fun confirmResetRouteComparison() {
         AlertDialog.Builder(this)
             .setTitle("Réinitialiser l'expérience ?")
-            .setMessage("Les lots DIRECT et CANDIDATE de cette expérience seront effacés de l'historique local.")
+            .setMessage("Les captures de cette expérience seront conservées dans les archives interrompues. Seule l’expérience active sera remise à zéro et un nouvel identifiant sera créé.")
             .setNegativeButton("ANNULER", null)
             .setPositiveButton("RÉINITIALISER") { _, _ ->
                 routeComparisonRepository.reset()
