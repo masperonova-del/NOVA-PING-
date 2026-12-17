@@ -122,8 +122,8 @@ class RouteComparisonRepositoryTest {
 
         val csv = repository.archivedComparisonsCsv()
         assertEquals(3, csv.lines().size)
-        assertEquals(true, csv.contains("\\"DIRECT\\""))
-        assertEquals(true, csv.contains("\\"CANDIDATE\\""))
+        assertEquals(true, csv.contains("\"DIRECT\""))
+        assertEquals(true, csv.contains("\"CANDIDATE\""))
         assertEquals(1, csv.lineSequence().count { it.contains("MISSING_BATCH_PAYLOAD") })
     }
 
