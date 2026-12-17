@@ -2084,9 +2084,6 @@ class MainActivity : Activity() {
         comparisonSnapshot: ComparisonNetworkSnapshot? = null,
         comparisonCandidateLabel: String? = null
     ) {
-        routeButton.isEnabled = false
-        comparisonDirectButton.isEnabled = false
-        comparisonCandidateButton.isEnabled = false
         val sessionStartNetwork = currentNetworkObservation()
         val context = currentNetworkContext()
         if (!sessionStartNetwork.isReady || !context.internetValidated) {
@@ -2100,12 +2097,17 @@ class MainActivity : Activity() {
             return
         }
 
+        routeButton.isEnabled = false
+        comparisonDirectButton.isEnabled = false
+        comparisonCandidateButton.isEnabled = false
         routeResults.removeAllViews()
         routeResults.addView(label("5 essais indépendants par destination — analyse DNS, TCP, TLS et HTTP…", 13f, mutedColor, false, Gravity.START))
         val sessionStartedAtEpochMs = System.currentTimeMillis()
         val comparisonGuard = comparisonSnapshot?.let { RouteExperimentGuard(it) }
-        executor.execute {
-            val samplesByTarget = targets.associateWith { mutableListOf<RouteProbeOutcome>() }
+        try {
+            executor.execute {
+                try {
+                    val samplesByTarget = targets.associateWith { mutableListOf<RouteProbeOutcome>() }
             var interrupted: String? = null
             var networkIssue: NetworkSessionIssue? = null
             try {
@@ -2392,6 +2394,33 @@ class MainActivity : Activity() {
                     11f, mutedColor, false, Gravity.START
                 ).apply { setPadding(0, dp(8), 0, 0) })
             }
+                } catch (error: Exception) {
+                    runOnUiThread {
+                        routeResults.removeAllViews()
+                        routeResults.addView(label(
+                            "Analyse impossible : ${error.message ?: "erreur inconnue"}. Les commandes ont été réactivées.",
+                            12f, Color.rgb(255, 150, 130), false, Gravity.START
+                        ))
+                    }
+                } finally {
+                    runOnUiThread {
+                        routeButton.isEnabled = true
+                        comparisonDirectButton.isEnabled = true
+                        comparisonCandidateButton.isEnabled = true
+                        refreshRouteComparisonStatus()
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            routeButton.isEnabled = true
+            comparisonDirectButton.isEnabled = true
+            comparisonCandidateButton.isEnabled = true
+            refreshRouteComparisonStatus()
+            routeResults.removeAllViews()
+            routeResults.addView(label(
+                "Analyse non démarrée : ${error.message ?: "exécuteur indisponible"}. Réessaie.",
+                12f, Color.rgb(255, 150, 130), false, Gravity.START
+            ))
         }
     }
 
