@@ -2560,16 +2560,33 @@ class MainActivity : Activity() {
         )
         val directAvailable = snapshot != null && !snapshot.vpnActive
         val diagnostic = "Diagnostic Android : VPN actif par défaut=${if (vpnTransportActive) "oui" else "non"} ; réseaux VPN visibles=$vpnNetworksVisible ; réseaux physiques validés=${physicalNetworks.size} (${physicalNetworks.joinToString().ifBlank { "aucun" }}). État tunnel NOVA=$ownVpnState."
-        val availability = when {
-            ownNovaTunnelActive -> "Tunnel NOVA PING actif : il n'est pas accepté comme VPN externe candidat.\n$diagnostic"
-            externalCandidateAvailable -> "Transport VPN externe détecté. CANDIDATE disponible. Le réseau physique unique validé sert de référence estimée ; Android ne confirme ni le fournisseur ni le serveur distant. Garde exactement le même profil pour les trois paires.\n$diagnostic"
-            vpnTransportActive -> "Transport VPN détecté, mais aucun réseau physique unique et validé ne peut être associé de façon suffisamment prudente. CANDIDATE reste verrouillé.\n$diagnostic"
-            else -> "Aucun transport VPN actif détecté sur le réseau par défaut de NOVA PING. DIRECT reste disponible ; CANDIDATE attend une connexion VPN externe réellement utilisée par cette application.\n$diagnostic"
-        }
+        val required = MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS
+        val directReasons = listOfNotNull(
+            if (direct >= required) "quota atteint : réinitialise l'expérience pour une nouvelle série" else null,
+            if (!directAvailable) "connexion physique DIRECT non disponible" else null
+        )
+        val candidateReasons = listOfNotNull(
+            if (candidate >= required) "quota atteint : réinitialise l'expérience pour une nouvelle série" else null,
+            if (ownNovaTunnelActive) "le tunnel NOVA n'est pas accepté comme VPN externe" else null,
+            if (!externalCandidateAvailable) "VPN externe actif et réseau physique unique validé requis" else null
+        )
+        val directState = directReasons.ifEmpty { listOf("capture disponible") }.joinToString(" ; ")
+        val candidateState = candidateReasons.ifEmpty { listOf("capture disponible") }.joinToString(" ; ")
         comparisonStatusView.text =
-            "EXPÉRIENCE ACTIVE ${routeComparisonRepository.experimentId().take(8)}\nDIRECT : $direct/3   •   CANDIDATE : $candidate/3\n$availability\n\n${routeComparisonRepository.archivedEvidenceStatus()}"
-        comparisonDirectButton.isEnabled = direct < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS && directAvailable
-        comparisonCandidateButton.isEnabled = candidate < MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS && externalCandidateAvailable
+            "EXPÉRIENCE ACTIVE ${routeComparisonRepository.experimentId().take(8)}\n" +
+                "DIRECT : $direct/$required — $directState\n" +
+                "CANDIDATE : $candidate/$required — $candidateState\n" +
+                "$diagnostic\n\n${routeComparisonRepository.archivedEvidenceStatus()}"
+        comparisonDirectButton.text =
+            if (direct >= required) "DIRECT — QUOTA ATTEINT" else "CAPTURER DIRECT"
+        comparisonCandidateButton.text = when {
+            candidate >= required && !externalCandidateAvailable -> "CANDIDATE — QUOTA ATTEINT + VPN REQUIS"
+            candidate >= required -> "CANDIDATE — QUOTA ATTEINT"
+            !externalCandidateAvailable -> "CANDIDATE — VPN EXTERNE REQUIS"
+            else -> "CAPTURER CANDIDATE"
+        }
+        comparisonDirectButton.isEnabled = direct < required && directAvailable
+        comparisonCandidateButton.isEnabled = candidate < required && externalCandidateAvailable
         // The profile name is metadata entered by the user, not VPN detection.
         comparisonCandidateLabelInput.isEnabled = true
         comparisonCandidateLabelInput.alpha = 1f
