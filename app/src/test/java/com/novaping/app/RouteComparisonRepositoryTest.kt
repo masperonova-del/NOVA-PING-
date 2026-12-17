@@ -104,7 +104,7 @@ class RouteComparisonRepositoryTest {
         val csv = repository.archivedComparisonsCsv()
         val lines = csv.lines()
 
-        assertEquals("ARCHIVES — terminées : 2 ; interrompues : 1.", repository.archivedEvidenceStatus().substringBefore("\\n"))
+        assertEquals("ARCHIVES — terminées : 2 ; interrompues : 1.", repository.archivedEvidenceStatus().substringBefore("\n"))
         assertEquals(4, lines.size)
         assertEquals(3, lines.drop(1).count { it.contains("ARCHIVE_METADATA_ONLY_NO_BATCH_PAYLOAD") })
         assertEquals(true, csv.contains("legacy-completed-1"))
