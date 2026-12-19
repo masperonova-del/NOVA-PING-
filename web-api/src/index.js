@@ -255,7 +255,7 @@ export default {
         "SELECT content_hash FROM sessions WHERE owner_id = ? AND session_id = ?"
       ).bind(identity.userId, session.sessionId).first();
 
-      if (!existing) return error("STORAGE_CONFLICT", 409, "La session n'a pas pu être confirmée.");
+      if (!existing) return error("STORAGE_CONFLICT", 409, "Session non confirmée.", cors);
       if (existing.content_hash !== contentHash) {
         return error("IDEMPOTENCY_CONFLICT", 409, "Cette session existe avec un contenu différent.", cors);
       }
@@ -304,6 +304,6 @@ export default {
       return json({ sessionId, status: "deleted" }, 200, cors);
     }
 
-    return error("METHOD_NOT_ALLOWED", 405, "Méthode non autorisée.");
+    return error("METHOD_NOT_ALLOWED", 405, "Méthode non autorisée.", cors);
   },
 };
