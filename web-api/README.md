@@ -52,7 +52,9 @@ CORS is allow-list based through `ALLOWED_ORIGINS`.
 - Every read/write/delete is scoped by the verified identity's `userId`.
 - Atomic `INSERT OR IGNORE` handles concurrent duplicate submissions.
 - Same ID + same content is idempotent; different content is a 409 conflict.
-- Request bodies are limited to 32 KiB.
+- Request bodies are streamed and limited to 32 KiB.
+- Per-user API traffic is limited to 60 requests per minute in D1.
+- CORS uses an explicit origin allow-list.
 - Strict schema and measurement interpretation checks.
 - No packet contents, match-server IPs or game account IDs are stored.
 - HTTPS checkpoint timing is never labelled as in-match game ping.
