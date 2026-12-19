@@ -4,13 +4,13 @@ on:
   pull_request:
     paths:
       - "web-api/**"
+      - "web-prototype/**"
       - ".github/workflows/web-api-ci.yml"
-  push:
-    branches:
-      - "prototype/nova-ping-web-v0.1"
-    paths:
-      - "web-api/**"
-      - ".github/workflows/web-api-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: nova-ping-web-api-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
