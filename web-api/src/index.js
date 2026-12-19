@@ -229,7 +229,7 @@ export default {
 
     if (path === "/v1/sessions" && request.method === "GET") {
       const rawLimit = url.searchParams.get("limit") || "10";
-      if (!/^\\d{1,2}$/.test(rawLimit)) return error("INVALID_LIMIT", 400, "Limite invalide.");
+      if (!/^\d{1,2}$/.test(rawLimit)) return error("INVALID_LIMIT", 400, "Limite invalide.");
       const limit = Math.min(10, Math.max(1, Number.parseInt(rawLimit, 10)));
       const cursorValue = url.searchParams.get("cursor");
       let query = "SELECT session_id, captured_at, created_at, payload_json FROM sessions WHERE owner_id = ?";
