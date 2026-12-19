@@ -2515,9 +2515,37 @@ class MainActivity : Activity() {
         }
 
         val (physicalNetwork, transport) = selected
+        // A Network handle is a connection-instance identifier. Android can issue
+        // a new one after Wi-Fi reconnects, even when the saved Wi-Fi is unchanged.
+        // Use a local, privacy-preserving Wi-Fi identity for experiment continuity;
+        // keep the active probe handle separately for strict in-run interruption checks.
+        val fingerprint = when (transport) {
+            NetworkTransport.WIFI -> {
+                val physicalCapabilities =
+                    manager.getNetworkCapabilities(physicalNetwork) ?: return null
+                val transportWifiInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    physicalCapabilities.transportInfo as? WifiInfo
+                } else {
+                    null
+                }
+                @Suppress("DEPRECATION")
+                val wifiInfo = transportWifiInfo ?: runCatching {
+                    (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo
+                }.getOrNull()
+                PhysicalNetworkFingerprint.wifi(
+                    ssid = wifiInfo?.ssid,
+                    networkId = wifiInfo?.networkId ?: -1,
+                    bssid = wifiInfo?.bssid
+                )
+            }
+            NetworkTransport.CELLULAR, NetworkTransport.ETHERNET ->
+                "${transport.name}:${physicalNetwork.networkHandle}"
+            else -> null
+        } ?: return null
+
         return ComparisonNetworkSnapshot(
             transport = transport,
-            fingerprint = "${transport.name}:${physicalNetwork.networkHandle}",
+            fingerprint = fingerprint,
             vpnActive = vpnActive,
             probeNetworkHandle = active.networkHandle,
             probeNetwork = active
