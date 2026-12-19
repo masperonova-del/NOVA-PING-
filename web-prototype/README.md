@@ -26,7 +26,7 @@ Ouvrir `index.html` dans un navigateur moderne. Aucun build, paquet ou serveur b
 ## Suite proposée
 
 1. Auditer les interfaces et formats réellement disponibles dans l'application Android.
-2. Définir un contrat API versionné et minimal en lecture seule pour les sessions, séries, checkpoints et verdicts.
+2. Consulter `docs/WEB-API-CONTRACT.md`, contrat proposé à partir des données réellement persistées dans Android. La v1 ne couvre que les comparaisons HTTPS locales.
 3. Ajouter un adaptateur frontend typé avec états loading / empty / error / stale.
 4. Tester les données réelles sans modifier le moteur réseau Android.
 5. Ajouter authentification et contrôle d'accès avant toute exposition publique.
