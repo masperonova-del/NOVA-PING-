@@ -1,57 +1,80 @@
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
 };
 
-function json(data, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
+const jwksCache = new Map();
+const ALLOWED_TRANSPORTS = new Set(["WIFI", "CELLULAR", "VPN", "ETHERNET", "OTHER", "NONE", "UNKNOWN"]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { ...JSON_HEADERS, ...extraHeaders },
+  });
 }
 
 function error(code, status, message) {
   return json({ error: { code, message } }, status);
 }
 
-/**
- * SECURITY GATE — intentionally closed.
- *
- * Replace this adapter only after selecting and implementing a real identity
- * provider. It must validate signature, issuer, audience, expiry and revocation,
- * then return a stable provider subject as userId.
- *
- * Never trust a user ID supplied by the request body or headers.
- * Never put a Cloudflare API token, service token or shared secret in the APK.
- */
-async function getAuthenticatedUser(_request, _env) {
-  return null;
+function corsHeaders(request, env) {
+  const origin = request.headers.get("Origin");
+  const allowed = (env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  if (!origin || !allowed.includes(origin)) return {};
+  return {
+    "access-control-allow-origin": origin,
+    "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
+    "access-control-allow-headers": "Authorization, Content-Type, Idempotency-Key",
+    "access-control-max-age": "600",
+    "vary": "Origin",
+  };
 }
 
 function isUuid(value) {
-  return typeof value === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+  return typeof value === "string" && UUID_RE.test(value);
+}
+
+function boundedString(value, max) {
+  return typeof value === "string" && value.length > 0 && value.length <= max;
 }
 
 function validSession(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   if (value.schemaVersion !== 1 || !isUuid(value.sessionId)) return false;
   if (typeof value.capturedAt !== "string" || !Number.isFinite(Date.parse(value.capturedAt))) return false;
-  if (!value.game || typeof value.game.id !== "string" ||
-      typeof value.game.displayName !== "string" ||
+
+  if (!value.game || !boundedString(value.game.id, 80) ||
+      !boundedString(value.game.displayName, 120) ||
       value.game.serverEvidence !== "NOT_VERIFIED") return false;
-  if (!value.network || !["WIFI", "CELLULAR", "VPN", "ETHERNET", "OTHER", "NONE", "UNKNOWN"].includes(value.network.transport)) return false;
+
+  if (!value.network || !ALLOWED_TRANSPORTS.has(value.network.transport)) return false;
   if (!value.measurement ||
       value.measurement.method !== "HTTPS_CONTROL_ENDPOINT" ||
       value.measurement.interpretation !== "CONTROL_ENDPOINT_RESPONSE_TIME_NOT_GAME_PING") return false;
   if (!Array.isArray(value.targets) || value.targets.length < 1 || value.targets.length > 8) return false;
 
   return value.targets.every((target) => {
-    if (!target || typeof target.id !== "string" || target.id.length > 80) return false;
+    if (!target || !boundedString(target.id, 80)) return false;
     const numeric = ["medianMs", "p95ObservedMs", "meanAbsoluteVariationMs", "failedRequests", "attemptedRequests"];
     if (!numeric.every((key) => Number.isFinite(target[key]) && target[key] >= 0)) return false;
     if (target.failedRequests > target.attemptedRequests) return false;
     if (!Array.isArray(target.cycleMediansMs) || target.cycleMediansMs.length > 20 ||
         !target.cycleMediansMs.every((n) => Number.isFinite(n) && n >= 0)) return false;
-    return target.failureCategories && typeof target.failureCategories === "object" &&
-      !Array.isArray(target.failureCategories);
+    if (!target.failureCategories || typeof target.failureCategories !== "object" ||
+        Array.isArray(target.failureCategories) ||
+        Object.keys(target.failureCategories).length > 20) return false;
+    return Object.entries(target.failureCategories).every(([key, count]) =>
+      boundedString(key, 60) && Number.isInteger(count) && count >= 0 && count <= 1000
+    );
   });
 }
 
@@ -62,7 +85,7 @@ async function sha256Hex(value) {
 }
 
 function encodeCursor(value) {
-  return btoa(value).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  return btoa(value).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
 }
 
 function decodeCursor(value) {
@@ -72,31 +95,97 @@ function decodeCursor(value) {
     const decoded = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
     const split = decoded.indexOf("|");
     if (split < 1) return null;
-    return [decoded.slice(0, split), decoded.slice(split + 1)];
+    const createdAt = decoded.slice(0, split);
+    const sessionId = decoded.slice(split + 1);
+    if (!Number.isFinite(Date.parse(createdAt)) || !isUuid(sessionId)) return null;
+    return [createdAt, sessionId];
   } catch {
     return null;
   }
+}
+
+function getJwks(url) {
+  let jwks = jwksCache.get(url);
+  if (!jwks) {
+    jwks = createRemoteJWKSet(new URL(url));
+    jwksCache.set(url, jwks);
+  }
+  return jwks;
+}
+
+async function getAuthenticatedUser(request, env) {
+  if (!env.SUPABASE_URL) return { configurationError: true };
+
+  let supabaseUrl;
+  try {
+    supabaseUrl = new URL(env.SUPABASE_URL);
+  } catch {
+    return { configurationError: true };
+  }
+
+  if (supabaseUrl.protocol !== "https:" || !supabaseUrl.hostname.endsWith(".supabase.co")) {
+    return { configurationError: true };
+  }
+
+  const authorization = request.headers.get("Authorization") || "";
+  const match = authorization.match(/^Bearer ([A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)$/);
+  if (!match) return null;
+
+  const issuer = new URL("/auth/v1", supabaseUrl).toString().replace(/\\/$/, "");
+  const jwksUrl = new URL("/auth/v1/.well-known/jwks.json", supabaseUrl).toString();
+
+  try {
+    const { payload } = await jwtVerify(match[1], getJwks(jwksUrl), {
+      issuer,
+      audience: "authenticated",
+      algorithms: ["ES256", "RS256"],
+      clockTolerance: 5,
+    });
+
+    if (payload.role !== "authenticated" || !boundedString(payload.sub, 128)) return null;
+    return { userId: payload.sub };
+  } catch {
+    return null;
+  }
+}
+
+function routeMethodAllowed(path, method) {
+  if (path === "/v1/sessions") return ["GET", "POST"].includes(method);
+  if (/^\\/v1\\/sessions\\/[0-9a-f-]{36}$/i.test(path)) return method === "DELETE";
+  return false;
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
+    const cors = corsHeaders(request, env);
 
-    if (request.method === "GET" && path === "/health") {
-      return json({ service: "nova-ping-api", status: "ok", apiVersion: 1 });
+    if (request.method === "OPTIONS") {
+      if (!request.headers.get("Origin") || !Object.keys(cors).length) {
+        return error("CORS_ORIGIN_DENIED", 403, "Origine non autorisée.");
+      }
+      return new Response(null, { status: 204, headers: cors });
     }
 
-    if (path !== "/v1/sessions" && !/^\/v1\/sessions\/[0-9a-f-]{36}$/i.test(path)) {
-      return error("NOT_FOUND", 404, "Route introuvable.");
+    if (request.method === "GET" && path === "/health") {
+      return json({ service: "nova-ping-api", status: "ok", apiVersion: 1 }, 200, cors);
+    }
+
+    if (!routeMethodAllowed(path, request.method)) {
+      if (path !== "/v1/sessions" && !/^\\/v1\\/sessions\\/[0-9a-f-]{36}$/i.test(path)) {
+        return error("NOT_FOUND", 404, "Route introuvable.");
+      }
+      return error("METHOD_NOT_ALLOWED", 405, "Méthode non autorisée.");
     }
 
     if (!env.DB) return error("DATABASE_NOT_CONFIGURED", 503, "Base de données non configurée.");
 
     const identity = await getAuthenticatedUser(request, env);
-    if (!identity?.userId) {
-      return error("AUTH_NOT_CONFIGURED", 503, "Authentification non configurée : accès privé désactivé.");
+    if (identity?.configurationError) {
+      return error("AUTH_CONFIGURATION_ERROR", 503, "La configuration d'identité Supabase est invalide.");
     }
+    if (!identity?.userId) return error("UNAUTHORIZED", 401, "Authentification requise ou jeton invalide.");
 
     if (path === "/v1/sessions" && request.method === "POST") {
       const declaredLength = Number(request.headers.get("content-length") || 0);
@@ -118,27 +207,30 @@ export default {
 
       const payload = JSON.stringify(session);
       const contentHash = await sha256Hex(payload);
+      const insert = await env.DB.prepare(
+        "INSERT OR IGNORE INTO sessions (owner_id, session_id, captured_at, created_at, content_hash, payload_json) VALUES (?, ?, ?, ?, ?, ?)"
+      ).bind(identity.userId, session.sessionId, new Date(session.capturedAt).toISOString(),
+        new Date().toISOString(), contentHash, payload).run();
+
+      if (insert.meta?.changes === 1) {
+        return json({ sessionId: session.sessionId, status: "synced" }, 201, cors);
+      }
+
       const existing = await env.DB.prepare(
         "SELECT content_hash FROM sessions WHERE owner_id = ? AND session_id = ?"
       ).bind(identity.userId, session.sessionId).first();
 
-      if (existing) {
-        if (existing.content_hash !== contentHash) {
-          return error("IDEMPOTENCY_CONFLICT", 409, "Cette session existe avec un contenu différent.");
-        }
-        return json({ sessionId: session.sessionId, status: "already_synced" }, 200);
+      if (!existing) return error("STORAGE_CONFLICT", 409, "La session n'a pas pu être confirmée.");
+      if (existing.content_hash !== contentHash) {
+        return error("IDEMPOTENCY_CONFLICT", 409, "Cette session existe avec un contenu différent.");
       }
-
-      await env.DB.prepare(
-        "INSERT INTO sessions (owner_id, session_id, captured_at, created_at, content_hash, payload_json) VALUES (?, ?, ?, ?, ?, ?)"
-      ).bind(identity.userId, session.sessionId, new Date(session.capturedAt).toISOString(),
-        new Date().toISOString(), contentHash, payload).run();
-
-      return json({ sessionId: session.sessionId, status: "synced" }, 201);
+      return json({ sessionId: session.sessionId, status: "already_synced" }, 200, cors);
     }
 
     if (path === "/v1/sessions" && request.method === "GET") {
-      const limit = Math.min(10, Math.max(1, Number.parseInt(url.searchParams.get("limit") || "10", 10) || 10));
+      const rawLimit = url.searchParams.get("limit") || "10";
+      if (!/^\\d{1,2}$/.test(rawLimit)) return error("INVALID_LIMIT", 400, "Limite invalide.");
+      const limit = Math.min(10, Math.max(1, Number.parseInt(rawLimit, 10)));
       const cursorValue = url.searchParams.get("cursor");
       let query = "SELECT session_id, captured_at, created_at, payload_json FROM sessions WHERE owner_id = ?";
       const bindings = [identity.userId];
@@ -162,17 +254,19 @@ export default {
       return json({
         sessions: page.map((row) => JSON.parse(row.payload_json)),
         nextCursor,
-      });
+      }, 200, cors);
     }
 
-    const match = path.match(/^\/v1\/sessions\/([0-9a-f-]{36})$/i);
+    const match = path.match(/^\\/v1\\/sessions\\/([0-9a-f-]{36})$/i);
     if (match && request.method === "DELETE") {
+      const sessionId = match[1];
+      if (!isUuid(sessionId)) return error("INVALID_SESSION_ID", 400, "Identifiant invalide.");
       const result = await env.DB.prepare(
         "DELETE FROM sessions WHERE owner_id = ? AND session_id = ?"
-      ).bind(identity.userId, match[1]).run();
+      ).bind(identity.userId, sessionId).run();
 
       if (!result.meta?.changes) return error("NOT_FOUND", 404, "Session introuvable.");
-      return json({ sessionId: match[1], status: "deleted" });
+      return json({ sessionId, status: "deleted" }, 200, cors);
     }
 
     return error("METHOD_NOT_ALLOWED", 405, "Méthode non autorisée.");
