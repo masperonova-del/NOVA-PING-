@@ -18,8 +18,8 @@ function json(data, status = 200, extraHeaders = {}) {
   });
 }
 
-function error(code, status, message) {
-  return json({ error: { code, message } }, status);
+function error(code, status, message, extraHeaders = {}) {
+  return json({ error: { code, message } }, status, extraHeaders);
 }
 
 function corsHeaders(request, env) {
@@ -76,6 +76,34 @@ function validSession(value) {
       boundedString(key, 60) && Number.isInteger(count) && count >= 0 && count <= 1000
     );
   });
+}
+
+async function readLimitedBody(request, maxBytes) {
+  if (!request.body) return { raw: "", tooLarge: false, invalidEncoding: false };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return { raw: "", tooLarge: true, invalidEncoding: false };
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return { raw: new TextDecoder("utf-8", { fatal: true }).decode(bytes), tooLarge: false, invalidEncoding: false };
+  } catch {
+    return { raw: "", tooLarge: false, invalidEncoding: true };
+  }
 }
 
 async function sha256Hex(value) {
@@ -174,35 +202,42 @@ export default {
 
     if (!routeMethodAllowed(path, request.method)) {
       if (path !== "/v1/sessions" && !/^\/v1\/sessions\/[0-9a-f-]{36}$/i.test(path)) {
-        return error("NOT_FOUND", 404, "Route introuvable.");
+        return error("NOT_FOUND", 404, "Route introuvable.", cors);
       }
-      return error("METHOD_NOT_ALLOWED", 405, "Méthode non autorisée.");
+      return error("METHOD_NOT_ALLOWED", 405, "Méthode non autorisée.", cors);
     }
 
-    if (!env.DB) return error("DATABASE_NOT_CONFIGURED", 503, "Base de données non configurée.");
+    if (!env.DB) return error("DATABASE_NOT_CONFIGURED", 503, "Base de données non configurée.", cors);
 
     const identity = await getAuthenticatedUser(request, env);
     if (identity?.configurationError) {
-      return error("AUTH_CONFIGURATION_ERROR", 503, "La configuration d'identité Supabase est invalide.");
+      return error("AUTH_CONFIGURATION_ERROR", 503, "La configuration d'identité Supabase est invalide.", cors);
     }
-    if (!identity?.userId) return error("UNAUTHORIZED", 401, "Authentification requise ou jeton invalide.");
+    if (!identity?.userId) return error("UNAUTHORIZED", 401, "Authentification requise ou jeton invalide.", cors);
+
+    const rateWindow = Math.floor(Date.now() / 60000);
+    const rate = await env.DB.prepare(
+      "INSERT INTO api_rate_limits (owner_id, window_start, request_count) VALUES (?, ?, 1) ON CONFLICT(owner_id) DO UPDATE SET request_count = CASE WHEN api_rate_limits.window_start = excluded.window_start THEN api_rate_limits.request_count + 1 ELSE 1 END, window_start = excluded.window_start RETURNING request_count"
+    ).bind(identity.userId, rateWindow).first();
+    if (rate?.request_count > 60) {
+      return error("RATE_LIMITED", 429, "Limite de 60 requêtes par minute atteinte.", cors);
+    }
 
     if (path === "/v1/sessions" && request.method === "POST") {
       const declaredLength = Number(request.headers.get("content-length") || 0);
-      if (declaredLength > 32768) return error("PAYLOAD_TOO_LARGE", 413, "Corps limité à 32 Ko.");
+      if (declaredLength > 32768) return error("PAYLOAD_TOO_LARGE", 413, "Corps limité à 32 Ko.", cors);
 
-      const raw = await request.text();
-      if (new TextEncoder().encode(raw).byteLength > 32768) {
-        return error("PAYLOAD_TOO_LARGE", 413, "Corps limité à 32 Ko.");
-      }
+      const body = await readLimitedBody(request, 32768);
+      if (body.tooLarge) return error("PAYLOAD_TOO_LARGE", 413, "Corps limité à 32 Ko.", cors);
+      if (body.invalidEncoding) return error("INVALID_ENCODING", 400, "Encodage UTF-8 invalide.", cors);
 
       let session;
-      try { session = JSON.parse(raw); } catch { return error("INVALID_JSON", 400, "JSON invalide."); }
-      if (!validSession(session)) return error("INVALID_SESSION", 422, "Format de session invalide.");
+      try { session = JSON.parse(body.raw); } catch { return error("INVALID_JSON", 400, "JSON invalide.", cors); }
+      if (!validSession(session)) return error("INVALID_SESSION", 422, "Format de session invalide.", cors);
 
       const idempotencyKey = request.headers.get("idempotency-key");
       if (idempotencyKey !== session.sessionId) {
-        return error("IDEMPOTENCY_KEY_MISMATCH", 400, "La clé idempotente doit correspondre au sessionId.");
+        return error("IDEMPOTENCY_KEY_MISMATCH", 400, "La clé idempotente doit correspondre au sessionId.", cors);
       }
 
       const payload = JSON.stringify(session);
@@ -222,14 +257,14 @@ export default {
 
       if (!existing) return error("STORAGE_CONFLICT", 409, "La session n'a pas pu être confirmée.");
       if (existing.content_hash !== contentHash) {
-        return error("IDEMPOTENCY_CONFLICT", 409, "Cette session existe avec un contenu différent.");
+        return error("IDEMPOTENCY_CONFLICT", 409, "Cette session existe avec un contenu différent.", cors);
       }
       return json({ sessionId: session.sessionId, status: "already_synced" }, 200, cors);
     }
 
     if (path === "/v1/sessions" && request.method === "GET") {
       const rawLimit = url.searchParams.get("limit") || "10";
-      if (!/^\d{1,2}$/.test(rawLimit)) return error("INVALID_LIMIT", 400, "Limite invalide.");
+      if (!/^\d{1,2}$/.test(rawLimit)) return error("INVALID_LIMIT", 400, "Limite invalide.", cors);
       const limit = Math.min(10, Math.max(1, Number.parseInt(rawLimit, 10)));
       const cursorValue = url.searchParams.get("cursor");
       let query = "SELECT session_id, captured_at, created_at, payload_json FROM sessions WHERE owner_id = ?";
@@ -237,7 +272,7 @@ export default {
 
       if (cursorValue) {
         const cursor = decodeCursor(cursorValue);
-        if (!cursor) return error("INVALID_CURSOR", 400, "Curseur invalide.");
+        if (!cursor) return error("INVALID_CURSOR", 400, "Curseur invalide.", cors);
         query += " AND (created_at < ? OR (created_at = ? AND session_id < ?))";
         bindings.push(cursor[0], cursor[0], cursor[1]);
       }
@@ -260,12 +295,12 @@ export default {
     const match = path.match(/^\/v1\/sessions\/([0-9a-f-]{36})$/i);
     if (match && request.method === "DELETE") {
       const sessionId = match[1];
-      if (!isUuid(sessionId)) return error("INVALID_SESSION_ID", 400, "Identifiant invalide.");
+      if (!isUuid(sessionId)) return error("INVALID_SESSION_ID", 400, "Identifiant invalide.", cors);
       const result = await env.DB.prepare(
         "DELETE FROM sessions WHERE owner_id = ? AND session_id = ?"
       ).bind(identity.userId, sessionId).run();
 
-      if (!result.meta?.changes) return error("NOT_FOUND", 404, "Session introuvable.");
+      if (!result.meta?.changes) return error("NOT_FOUND", 404, "Session introuvable.", cors);
       return json({ sessionId, status: "deleted" }, 200, cors);
     }
 
