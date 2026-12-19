@@ -159,6 +159,24 @@ function renderSessions(sessions) {
     drawCycleChart(target.cycleMediansMs || []);
   }
 
+  const networkCards = document.querySelectorAll("#network .grid .card");
+  const networkTargets = latest.targets || [];
+  networkTargets.forEach((item, index) => {
+    const card = networkCards[index];
+    if (!card) return;
+    const metric = card.querySelector(".metric");
+    if (metric) metric.textContent = Number(item.medianMs).toFixed(1) + " ms";
+    const tag = card.querySelector(".tag");
+    if (tag) tag.textContent = "HTTPS observé";
+  });
+  const transportCard = networkCards[3];
+  if (transportCard) {
+    const metric = transportCard.querySelector(".metric");
+    if (metric) metric.textContent = latest.network?.transport || "UNKNOWN";
+    const tag = transportCard.querySelector(".tag");
+    if (tag) tag.textContent = "Session synchronisée";
+  }
+
   const quality = document.querySelector(".quality");
   quality.replaceChildren();
   const info = document.createElement("div");
@@ -284,6 +302,14 @@ if (!configured) {
       setStatus(error.message, true);
       button.disabled = false;
     }
+  });
+
+  window.addEventListener("nova-refresh", () => {
+    if (!activeSession) {
+      setStatus("Connecte-toi pour charger les sessions.", true);
+      return;
+    }
+    loadSessions().catch((error) => setStatus(error.message, true));
   });
 
   supabase.auth.onAuthStateChange((_event, session) => {
