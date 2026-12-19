@@ -14,6 +14,7 @@ const passwordInput = $("auth-password");
 const signInButton = $("sign-in");
 const signUpButton = $("sign-up");
 const signOutButton = $("sign-out");
+const resetPasswordButton = $("reset-password");
 const status = $("sync-status");
 const authMessage = $("auth-message");
 const globalNotice = $("global-notice");
@@ -30,6 +31,7 @@ function setBusy(busy) {
   signInButton.disabled = busy;
   signUpButton.disabled = busy;
   signOutButton.disabled = busy;
+  resetPasswordButton.disabled = busy;
 }
 
 function clearOverview() {
@@ -247,6 +249,7 @@ if (!configured) {
   form.addEventListener("submit", (event) => event.preventDefault());
   signUpButton.disabled = true;
   signInButton.disabled = true;
+  resetPasswordButton.disabled = true;
   emailInput.disabled = true;
   passwordInput.disabled = true;
   authMessage.textContent = "Configuration requise : renseigne les valeurs publiques Supabase et l’URL de l’API dans config.js. Aucun secret privé ne doit être placé dans ce fichier.";
@@ -276,6 +279,21 @@ if (!configured) {
     if (error) setStatus(error.message, true);
     else if (!data.session) setStatus("Compte créé. Vérifie ton e-mail pour confirmer l’adresse avant de te connecter.");
     else setStatus("Compte créé et connecté.");
+    setBusy(false);
+  });
+
+  resetPasswordButton.addEventListener("click", async () => {
+    const email = emailInput.value.trim();
+    if (!email) {
+      setStatus("Saisis ton adresse e-mail pour recevoir le lien de réinitialisation.", true);
+      return;
+    }
+    setBusy(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: window.location.origin,
+    });
+    if (error) setStatus(error.message, true);
+    else setStatus("Si cette adresse est autorisée, un e-mail de réinitialisation va être envoyé.");
     setBusy(false);
   });
 
