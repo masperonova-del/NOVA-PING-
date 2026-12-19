@@ -13,3 +13,9 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 CREATE INDEX IF NOT EXISTS idx_sessions_owner_created
   ON sessions (owner_id, created_at DESC, session_id DESC);
+
+CREATE TABLE IF NOT EXISTS api_rate_limits (
+  owner_id TEXT PRIMARY KEY NOT NULL,
+  window_start INTEGER NOT NULL,
+  request_count INTEGER NOT NULL CHECK (request_count >= 0)
+);
