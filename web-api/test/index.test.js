@@ -32,6 +32,7 @@ async function token(subject = "user-a", role = "authenticated", audience = "aut
 
 function makeDb() {
   const rows = new Map();
+  const rates = new Map();
   return {
     rows,
     prepare(sql) {
@@ -53,6 +54,13 @@ function makeDb() {
           throw new Error("Unexpected SQL run");
         },
         async first() {
+          if (sql.startsWith("INSERT INTO api_rate_limits")) {
+            const [owner, window] = values;
+            const previous = rates.get(owner);
+            const count = previous && previous.window === window ? previous.count + 1 : 1;
+            rates.set(owner, { window, count });
+            return { request_count: count };
+          }
           const row = rows.get(values[0] + ":" + values[1]);
           return row ? { content_hash: row.content_hash } : null;
         },
