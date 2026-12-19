@@ -1,38 +1,48 @@
-# NOVA PING Web Prototype v0.1
+# NOVA PING Web Console
 
-Prototype web statique destiné à explorer une console de supervision complémentaire à l'application Android NOVA PING.
+Console web responsive complémentaire à l'application Android NOVA PING.
 
-## Contenu
+## Fonctionnalités livrées dans cette branche
 
-- Vue générale avec indicateurs de démonstration.
-- Mesures réseau avec distinction explicite entre checkpoints HTTPS et ping des serveurs de match.
-- Historique Direct / Candidate fictif.
-- Espace Game Intelligence sans attribution non vérifiée.
-- Présentation des conditions de preuve du Decision Engine.
-- Navigation interactive et mise en page responsive mobile / ordinateur.
+- Authentification e-mail/mot de passe via Supabase Auth.
+- Création de compte, connexion et déconnexion.
+- Session navigateur persistante gérée par le SDK Supabase.
+- Chargement de l'historique privé depuis l'API Cloudflare Worker.
+- Affichage des sessions réellement synchronisées, des checkpoints HTTPS, des médianes de cycle et du transport.
+- Suppression d'une session cloud avec confirmation ; l'historique local Android n'est pas touché.
+- États non connecté, configuration absente, chargement, vide et erreur.
+- Les valeurs de démonstration ont été retirées des indicateurs principaux.
 
-## Lancer localement
+## Configuration
 
-Ouvrir `index.html` dans un navigateur moderne. Aucun build, paquet ou serveur backend n'est requis pour cette maquette.
+1. Ouvrir `config.js`.
+2. Renseigner `SUPABASE_URL` avec l'URL publique du projet Supabase.
+3. Renseigner `SUPABASE_PUBLISHABLE_KEY` avec la clé publique `sb_publishable_...`.
+4. Renseigner `API_BASE_URL` avec l'URL HTTPS du Worker NOVA PING déployé.
+5. Dans Supabase Auth, ajouter l'origine du site à la liste des URL autorisées et configurer l'URL de redirection.
+6. Dans Wrangler, ajouter exactement l'origine du site à `ALLOWED_ORIGINS`.
 
-## Limites explicites
+Seules les valeurs publiques sont placées dans `config.js`. Ne jamais y mettre une clé Supabase `secret`, `service_role`, un token Cloudflare ou un secret partagé.
 
-- Toutes les valeurs affichées sont fictives et servent uniquement à tester l'interface.
-- Aucun test réseau n'est lancé par le navigateur.
-- Aucun compte, stockage persistant, API, appareil Android ou serveur de match n'est connecté.
-- Le score de confiance illustratif ne provient pas du moteur NOVA PING.
-- Les données réelles ne devront être intégrées qu'après audit des contrats API, authentification, modèle de données et règles de confidentialité.
+## Développement local
 
-## Suite proposée
+Servir le dossier avec un serveur HTTP local, par exemple :
 
-1. Auditer les interfaces et formats réellement disponibles dans l'application Android.
-2. Consulter `docs/WEB-API-CONTRACT.md`, contrat proposé à partir des données réellement persistées dans Android. La v1 ne couvre que les comparaisons HTTPS locales.
-3. Ajouter un adaptateur frontend typé avec états loading / empty / error / stale.
-4. Tester les données réelles sans modifier le moteur réseau Android.
-5. Ajouter authentification et contrôle d'accès avant toute exposition publique.
+```bash
+python -m http.server 5173
+```
 
-## Branche
+Le fichier ouvert directement en `file://` ne fournit pas une origine fiable pour les redirections d'authentification. Le Worker local doit autoriser `http://localhost:5173`.
 
-`prototype/nova-ping-web-v0.1`
+## Limites restantes
 
-Cette branche ne modifie pas `main`.
+- Aucun projet Supabase n'a été créé pour ce dépôt : les valeurs de configuration sont des placeholders.
+- Aucun Worker ni base D1 n'a été créé ou déployé sur Cloudflare.
+- L'application Android n'a pas encore de bouton de synchronisation, d'identifiant UUID stable par session ni de flux de connexion Supabase.
+- Le navigateur ne crée pas de mesures réseau et ne synchronise pas automatiquement les données.
+- Le Decision Engine et Game Intelligence restent en lecture seule et ne fabriquent aucune preuve.
+- Les temps affichés sont des réponses HTTPS de checkpoints, jamais le ping d'une partie.
+
+## Règle de confidentialité
+
+La synchronisation devra rester désactivée par défaut et être déclenchée explicitement depuis Android. La suppression cloud n'efface pas les données locales. Les sessions cloud sont isolées par l'identifiant utilisateur vérifié par le Worker.
