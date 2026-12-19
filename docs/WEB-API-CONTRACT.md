@@ -1,126 +1,136 @@
-# NOVA PING Web API — contrat proposé v1
+# NOVA PING Web API — contrat v1 implémenté
 
 ## Statut
 
-Contrat de conception uniquement. Aucun serveur API n'est actuellement déclaré ou déployé dans le dépôt. Le navigateur ne doit pas appeler une URL supposée. L'intégration reste désactivée tant que l'API, l'authentification et l'envoi volontaire Android ne sont pas implémentés et testés.
+Le Worker API, le schéma D1, l'authentification Supabase JWT, les contrôles de validation,
+le contrôle de débit et les tests sont présents dans la branche
+`prototype/nova-ping-web-v0.1`.
 
-## Constat d'audit de la base Android
+Aucune ressource Cloudflare n'a été créée et aucun service n'a été déployé. Les paramètres
+Supabase et l'identifiant D1 sont encore des placeholders. La synchronisation Android
+n'est pas encore intégrée.
 
-- L'application utilise actuellement les permissions Android INTERNET et ACCESS_NETWORK_STATE.
-- Les comparaisons HTTPS terminées sont enregistrées dans SharedPreferences, clé nova_ping_history/sessions.
+## Source de vérité Android
+
+Audit de la base Android présente sur la branche :
+- Les comparaisons HTTPS sont stockées localement dans SharedPreferences.
 - Le stockage local conserve au maximum dix comparaisons.
-- Chaque session stockée contient timestamp, game, network et targets.
-- Chaque cible stocke name, medianMs, p95Ms, variationMs, lostRequests, totalRequests, cycleMedians et failureCategories.
-- Les résultats du Route Engine sont affichés à l'écran mais ne sont pas inclus dans l'historique persisté inspecté.
-- Les événements du moniteur Wi-Fi sont temporaires et limités à la session d'activité.
-- Le catalogue de jeux indique NOT_VERIFIED pour les destinations de match.
-- Aucun flux d'authentification, de compte ou de synchronisation web n'a été trouvé dans le manifeste ou les fichiers audités.
+- Une session contient timestamp, game, network et targets.
+- Une cible contient name, medianMs, p95Ms, variationMs, lostRequests, totalRequests,
+  cycleMedians et failureCategories.
+- Les résultats Route Engine détaillés ne sont pas persistés dans l'historique inspecté.
+- Les événements Wi-Fi restent temporaires.
+- Les destinations de match sont marquées NOT_VERIFIED.
+- Aucun flux de compte ni de synchronisation cloud n'est présent dans ce modèle.
 
-## Principes obligatoires
+Le client Android devra générer un UUID stable pour chaque session avant son envoi et
+convertir uniquement les champs réellement disponibles. Les champs absents ne doivent
+jamais être remplacés par zéro ou par des valeurs inventées.
 
-1. Synchronisation désactivée par défaut ; l'utilisateur l'active explicitement.
-2. Envoi déclenché par une action visible de l'utilisateur, jamais en arrière-plan silencieux.
-3. TLS obligatoire ; jetons d'accès courts ; aucun secret intégré dans le frontend.
-4. Isolation stricte des données par compte côté serveur.
-5. Identifiant de session idempotent généré côté Android avant l'envoi.
-6. Limites de taille, validation stricte des champs et limitation de débit.
-7. Possibilité de révoquer la connexion et de supprimer les données cloud.
-8. Ne pas collecter les contenus de paquets, identifiants de compte de jeu, adresses IP de serveurs de match ou données personnelles non nécessaires.
-9. Les valeurs restent étiquetées comme temps de réponse HTTPS vers des points de contrôle, jamais comme ping de partie.
-10. Ne pas envoyer les événements temporaires du moniteur Wi-Fi ni les phases Route Engine avant que leur stockage, leur format et leur consentement soient conçus séparément.
+## Authentification
 
-## Endpoints proposés
+- Fournisseur : Supabase Auth.
+- JWT acceptés : signatures asymétriques ES256 ou RS256.
+- Vérification côté Worker via le JWKS public du projet.
+- Claims contrôlés : signature, issuer, audience `authenticated`, expiration, algorithme,
+  rôle `authenticated` et sujet `sub`.
+- `sub` devient l'identifiant propriétaire côté D1.
+- Aucun identifiant de propriétaire fourni par le client n'est accepté.
+- Les clés partagées HS256 héritées ne sont pas acceptées.
+- Les clés de service et secrets Supabase ne sont jamais exposés au navigateur ou à Android.
+
+La rotation/révocation d'une clé de signature suit le délai de rafraîchissement du JWKS ;
+les tokens doivent avoir une durée de vie courte.
+
+## Endpoints
+
+### GET /health
+
+Retourne l'état public du service et sa version API. N'expose aucune donnée utilisateur.
 
 ### POST /v1/sessions
 
-Importe une session de comparaison locale explicitement sélectionnée par l'utilisateur.
+Importe une session choisie explicitement par l'utilisateur.
 
-Headers:
-- Authorization: Bearer <access_token>
-- Content-Type: application/json
-- Idempotency-Key: <session_id>
+Headers :
+- `Authorization: Bearer <Supabase access token>`
+- `Content-Type: application/json`
+- `Idempotency-Key: <sessionId>`
 
-Corps proposé:
-
-```json
-{
-  "schemaVersion": 1,
-  "sessionId": "uuid",
-  "capturedAt": "2026-12-19T14:00:00Z",
-  "game": {
-    "id": "codm",
-    "displayName": "Call of Duty: Mobile",
-    "serverEvidence": "NOT_VERIFIED"
-  },
-  "network": {
-    "transport": "WIFI"
-  },
-  "measurement": {
-    "method": "HTTPS_CONTROL_ENDPOINT",
-    "interpretation": "CONTROL_ENDPOINT_RESPONSE_TIME_NOT_GAME_PING"
-  },
-  "targets": [
-    {
-      "id": "google_connectivity",
-      "medianMs": 42,
-      "p95ObservedMs": 61,
-      "meanAbsoluteVariationMs": 5,
-      "failedRequests": 0,
-      "attemptedRequests": 9,
-      "cycleMediansMs": [40, 43, 42],
-      "failureCategories": {}
-    }
-  ]
-}
-```
-
-Les valeurs de cet exemple sont illustratives. Le client Android doit convertir les valeurs réellement présentes dans son historique ; il ne doit pas fabriquer les champs absents. Les noms de cibles sont convertis vers des identifiants stables côté client, sans URL complète ni paramètres de requête.
-
-Réponse attendue: 201 Created pour une nouvelle session, 200 OK si la même clé idempotente a déjà été acceptée. Une répétition avec le même sessionId et un contenu différent doit être rejetée.
+Comportement :
+- 201 : nouvelle session créée.
+- 200 : même session et même contenu déjà importés.
+- 400 : JSON ou clé idempotente invalide.
+- 401 : jeton absent ou invalide.
+- 409 : conflit si un même identifiant arrive avec un contenu différent.
+- 413 : corps supérieur à 32 Ko.
+- 422 : structure ou interprétation de mesure invalide.
+- 429 : limite de 60 requêtes/minute/compte dépassée.
+- 503 : configuration de stockage ou d'identité absente.
 
 ### GET /v1/sessions?limit=10&cursor=<opaque>
 
-Retourne uniquement les sessions du compte authentifié. Maximum recommandé: 10 par page au départ.
+Retourne uniquement les sessions du compte authentifié. Pagination limitée à dix
+sessions par page. Le curseur est validé côté serveur.
 
 ### DELETE /v1/sessions/{sessionId}
 
-Supprime une session cloud appartenant au compte authentifié. Retourne 404 pour une ressource inexistante ou non accessible, sans révéler son propriétaire.
+Supprime uniquement une session appartenant au compte authentifié. Une ressource
+absente ou appartenant à un autre compte retourne 404.
 
-## Modèle de données
+## Modèle et interprétation
 
-- Les dates sont normalisées en UTC ISO 8601.
-- transport est l'une des valeurs WIFI, CELLULAR, VPN, ETHERNET, OTHER, NONE ou UNKNOWN.
-- failedRequests est un compte d'échecs de requêtes HTTPS, pas une perte de paquets IP.
-- p95ObservedMs est un percentile observé selon l'algorithme Android existant ; avec neuf échantillons, il peut être le maximum observé.
-- meanAbsoluteVariationMs conserve la définition actuelle de variation moyenne des différences absolues successives.
-- Les phases DNS/TCP/TLS/HTTP ne sont pas incluses dans v1 tant qu'elles ne sont pas persistées dans Android.
-- Les verdicts de comparaison Direct/Candidate ne sont pas inclus : le stockage audité ne contient pas ce modèle de session.
+- `capturedAt` : date ISO 8601.
+- `network.transport` : WIFI, CELLULAR, VPN, ETHERNET, OTHER, NONE ou UNKNOWN.
+- `measurement.method` : HTTPS_CONTROL_ENDPOINT.
+- `measurement.interpretation` : CONTROL_ENDPOINT_RESPONSE_TIME_NOT_GAME_PING.
+- `failedRequests` compte les échecs de requêtes HTTPS ; ce n'est pas une perte de paquets IP.
+- `p95ObservedMs` conserve la définition du P95 observé par Android.
+- Les phases DNS/TCP/TLS/HTTP, verdicts Direct/Candidate et données de serveurs de match
+  ne sont pas ajoutés tant qu'ils ne sont pas réellement persistés et vérifiés côté Android.
 
-## États UI requis
+## Sécurité
 
-- Non connecté : aucun appel réseau.
-- Connexion en cours : chargement explicite.
-- Connecté, aucune session : état vide.
-- Synchronisation en cours : progression et possibilité d'annuler avant envoi.
-- Synchronisé : date et nombre de sessions envoyées.
-- Erreur : message exploitable, aucune perte de l'historique local.
-- Accès révoqué : arrêt de toute synchronisation.
+- Requêtes D1 préparées.
+- Isolation par `owner_id` dérivé du JWT vérifié.
+- Idempotence atomique sur (owner_id, session_id).
+- Limite du corps en lecture streaming : 32 Ko.
+- Limitation de débit : 60 requêtes/minute/compte.
+- CORS par liste blanche exacte.
+- En-têtes no-store et nosniff.
+- Aucun contenu de paquets, IP de serveur de match ou identifiant de compte de jeu.
+- Suppression cloud indépendante de l'historique local.
 
-## Critères d'acceptation
+## États du site
 
-- Sans jeton valide, aucune session privée n'est lisible.
-- Un compte ne peut jamais lire, modifier ou supprimer les sessions d'un autre compte.
-- Le rejeu d'une même session ne crée pas de doublon.
-- Les valeurs absentes restent nulles ou absentes ; elles ne sont pas remplacées par zéro.
-- L'échec d'une synchronisation ne modifie pas l'historique local.
-- La suppression cloud n'efface pas l'historique local sans action distincte de l'utilisateur.
-- Les tests couvrent authentification, autorisation, validation, idempotence, limites, pagination et révocation.
+- Configuration absente : aucun accès cloud et aucun chiffre fictif présenté comme réel.
+- Non connecté : aucune donnée privée affichée.
+- Connecté : chargement des sessions du compte.
+- Vide : aucun historique cloud.
+- Erreur API : message exploitable.
+- Suppression : confirmation explicite avant l'action.
 
-## Étapes avant activation
+## Tests CI
 
-1. Choisir et déployer le backend (par exemple Cloudflare Workers avec une base persistante).
-2. Implémenter l'authentification et l'isolation des comptes.
-3. Ajouter dans Android un écran de consentement et un export/sync explicite.
-4. Ajouter un identifiant UUID stable à chaque session locale.
-5. Tester les migrations et les anciens historiques sans casser les versions déjà installées.
-6. Remplacer les données de démonstration du dashboard par les états réels de l'API, sans valeur de repli fictive.
+Le workflow `.github/workflows/web-api-ci.yml` exécute :
+- contrôle syntaxique du Worker, des tests et du client web ;
+- tests JWT et rejet des tokens invalides ;
+- vérification du rôle et de l'audience ;
+- isolation entre deux comptes ;
+- idempotence et conflits ;
+- validation de l'interprétation HTTPS ;
+- CORS et suppression cloisonnée ;
+- pagination invalide.
+
+## Avant mise en production
+
+1. Créer/configurer le projet Supabase et ses clés asymétriques.
+2. Créer une base D1 dédiée NOVA PING et remplacer le placeholder Wrangler.
+3. Configurer les variables d'environnement et les origines autorisées.
+4. Appliquer la migration distante après vérification du compte et de la base cible.
+5. Déployer Worker et site après tests et validation.
+6. Intégrer la connexion et la synchronisation explicite dans la version Android active.
+7. Tester la migration d'anciens historiques et vérifier que l'échec cloud ne modifie jamais
+   l'historique local.
+
+Aucun déploiement ni changement de `main` n'est autorisé par cette branche.
