@@ -1812,6 +1812,8 @@ class MainActivity : Activity() {
         if (::status.isInitialized) refreshNetworkInfo()
         if (::wifiLockStatus.isInitialized) refreshWifiLockUi()
         if (::mobileDataLockStatus.isInitialized) refreshMobileDataLockUi()
+        // Reconcile comparison eligibility after returning from system VPN/network settings.
+        if (::comparisonStatusView.isInitialized) refreshRouteComparisonStatus()
         if (!stabilityReceiverRegistered) {
             val filter = IntentFilter(ACTION_STABILITY_HISTORY_UPDATED)
             if (Build.VERSION.SDK_INT >= 33) {
