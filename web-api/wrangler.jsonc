@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nova-ping-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-19",
+  "workers_dev": true,
+  "vars": {
+    "SUPABASE_URL": "https://REPLACE_WITH_PROJECT_REF.supabase.co",
+    "ALLOWED_ORIGINS": "http://localhost:5173"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "nova-ping-db",
+      "database_id": "00000000-0000-4000-8000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
