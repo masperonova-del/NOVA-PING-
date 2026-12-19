@@ -1,0 +1,32 @@
+name: NOVA PING Web API CI
+
+on:
+  pull_request:
+    paths:
+      - "web-api/**"
+      - ".github/workflows/web-api-ci.yml"
+  push:
+    branches:
+      - "prototype/nova-ping-web-v0.1"
+    paths:
+      - "web-api/**"
+      - ".github/workflows/web-api-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web-api/package-lock.json
+      - run: npm install --no-audit --no-fund
+      - run: npm test
