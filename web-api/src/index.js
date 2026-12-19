@@ -85,7 +85,7 @@ async function sha256Hex(value) {
 }
 
 function encodeCursor(value) {
-  return btoa(value).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  return btoa(value).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 function decodeCursor(value) {
@@ -128,10 +128,10 @@ async function getAuthenticatedUser(request, env) {
   }
 
   const authorization = request.headers.get("Authorization") || "";
-  const match = authorization.match(/^Bearer ([A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)$/);
+  const match = authorization.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/);
   if (!match) return null;
 
-  const issuer = new URL("/auth/v1", supabaseUrl).toString().replace(/\\/$/, "");
+  const issuer = new URL("/auth/v1", supabaseUrl).toString().replace(/\/$/, "");
   const jwksUrl = new URL("/auth/v1/.well-known/jwks.json", supabaseUrl).toString();
 
   try {
@@ -151,7 +151,7 @@ async function getAuthenticatedUser(request, env) {
 
 function routeMethodAllowed(path, method) {
   if (path === "/v1/sessions") return ["GET", "POST"].includes(method);
-  if (/^\\/v1\\/sessions\\/[0-9a-f-]{36}$/i.test(path)) return method === "DELETE";
+  if (/^\/v1\/sessions\/[0-9a-f-]{36}$/i.test(path)) return method === "DELETE";
   return false;
 }
 
@@ -173,7 +173,7 @@ export default {
     }
 
     if (!routeMethodAllowed(path, request.method)) {
-      if (path !== "/v1/sessions" && !/^\\/v1\\/sessions\\/[0-9a-f-]{36}$/i.test(path)) {
+      if (path !== "/v1/sessions" && !/^\/v1\/sessions\/[0-9a-f-]{36}$/i.test(path)) {
         return error("NOT_FOUND", 404, "Route introuvable.");
       }
       return error("METHOD_NOT_ALLOWED", 405, "Méthode non autorisée.");
@@ -257,7 +257,7 @@ export default {
       }, 200, cors);
     }
 
-    const match = path.match(/^\\/v1\\/sessions\\/([0-9a-f-]{36})$/i);
+    const match = path.match(/^\/v1\/sessions\/([0-9a-f-]{36})$/i);
     if (match && request.method === "DELETE") {
       const sessionId = match[1];
       if (!isUuid(sessionId)) return error("INVALID_SESSION_ID", 400, "Identifiant invalide.");
