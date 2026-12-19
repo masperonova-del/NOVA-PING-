@@ -49,7 +49,7 @@ main{padding:28px clamp(18px,3vw,42px) 48px;max-width:1500px;width:100%;margin:a
   <form id="auth-form" class="auth-form">
     <label for="auth-email">Adresse e-mail</label><input id="auth-email" type="email" autocomplete="email" required placeholder="nom@exemple.com">
     <label for="auth-password">Mot de passe</label><input id="auth-password" type="password" autocomplete="current-password" minlength="8" required placeholder="8 caractères minimum">
-    <div class="auth-actions"><button class="btn" id="sign-in" type="submit">Se connecter</button><button class="btn secondary" id="sign-up" type="button">Créer un compte</button><button class="btn secondary" id="sign-out" type="button" hidden>Se déconnecter</button></div>
+    <div class="auth-actions"><button class="btn" id="sign-in" type="submit">Se connecter</button><button class="btn secondary" id="sign-up" type="button">Créer un compte</button><button class="btn secondary" id="reset-password" type="button">Mot de passe oublié</button><button class="btn secondary" id="sign-out" type="button" hidden>Se déconnecter</button></div>
   </form>
   <div id="sync-status" class="subtle" role="status" aria-live="polite">Configuration cloud requise.</div>
 </section>
@@ -59,7 +59,7 @@ main{padding:28px clamp(18px,3vw,42px) 48px;max-width:1500px;width:100%;margin:a
    <article class="card"><div class="metric-label">Latence médiane</div><div class="metric" id="latency">—</div><div class="trend">Aucune session chargée</div></article>
    <article class="card"><div class="metric-label">Variation (jitter)</div><div class="metric" id="jitter">—</div><div class="subtle">Aucune session chargée</div></article>
    <article class="card"><div class="metric-label">Échecs requêtes HTTPS</div><div class="metric" id="loss">—</div><div class="subtle">Échecs de requêtes, pas perte de paquets</div></article>
-   <article class="card"><div class="metric-label">Séries valides</div><div class="metric" id="series">—</div><div class="subtle">Aucune session chargée</div></article>
+   <article class="card"><div class="metric-label">Cycles mesurés</div><div class="metric" id="series">—</div><div class="subtle">Aucune session chargée</div></article>
   </div>
   <div class="section-head"><div><h2>Évolution des checkpoints</h2><p>Temps de réponse HTTPS — pas le ping des serveurs de match.</p></div><span class="tag neutral">Simulation</span></div>
   <div class="content-grid">
