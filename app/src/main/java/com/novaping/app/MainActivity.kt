@@ -2554,33 +2554,45 @@ class MainActivity : Activity() {
                         else "WIFI_INFO_UNAVAILABLE"
                     )
                 }
-                val result = PhysicalNetworkFingerprint.wifi(
+                val stableResult = PhysicalNetworkFingerprint.wifi(
                     ssid = wifiInfo.ssid,
                     networkId = wifiInfo.networkId,
                     bssid = wifiInfo.bssid
                 )
-                if (result == null) {
-                    val ssidAvailable = !wifiInfo.ssid.isNullOrBlank() &&
-                        !wifiInfo.ssid.equals("<unknown ssid>", ignoreCase = true)
-                    val bssid = wifiInfo.bssid
-                    val bssidAvailable = !bssid.isNullOrBlank() &&
-                        !bssid.equals("02:00:00:00:00:00", ignoreCase = true) &&
-                        !bssid.equals("00:00:00:00:00:00", ignoreCase = true)
-                    return comparisonSnapshotUnavailable(
-                        when {
-                            !ssidAvailable && !bssidAvailable -> "WIFI_IDENTITY_REDACTED"
-                            ssidAvailable && wifiInfo.networkId < 0 && !bssidAvailable ->
-                                "WIFI_NETWORK_ID_INVALID_AND_BSSID_REDACTED"
-                            else -> "WIFI_FINGERPRINT_REJECTED"
-                        }
-                    )
-                }
-                comparisonNetworkDiagnostic = if (transportWifiInfo != null) {
-                    "WIFI_IDENTITY_FROM_TRANSPORT_INFO"
+                if (stableResult != null) {
+                    comparisonNetworkDiagnostic = if (transportWifiInfo != null) {
+                        "WIFI_IDENTITY_FROM_TRANSPORT_INFO"
+                    } else {
+                        "WIFI_IDENTITY_FROM_WIFI_MANAGER_FALLBACK"
+                    }
+                    stableResult
                 } else {
-                    "WIFI_IDENTITY_FROM_WIFI_MANAGER_FALLBACK"
+                    // Some Android builds redact every WifiInfo identifier even when
+                    // location access is granted. Scope this fallback to the live
+                    // Network handle: it supports a comparison while the connection
+                    // remains unchanged, and a reconnect creates a new identity.
+                    val sessionResult = PhysicalNetworkFingerprint.wifiSession(
+                        physicalNetwork.networkHandle
+                    )
+                    if (sessionResult == null) {
+                        val ssidAvailable = !wifiInfo.ssid.isNullOrBlank() &&
+                            !wifiInfo.ssid.equals("<unknown ssid>", ignoreCase = true)
+                        val bssid = wifiInfo.bssid
+                        val bssidAvailable = !bssid.isNullOrBlank() &&
+                            !bssid.equals("02:00:00:00:00:00", ignoreCase = true) &&
+                            !bssid.equals("00:00:00:00:00:00", ignoreCase = true)
+                        return comparisonSnapshotUnavailable(
+                            when {
+                                !ssidAvailable && !bssidAvailable -> "WIFI_IDENTITY_REDACTED"
+                                ssidAvailable && wifiInfo.networkId < 0 && !bssidAvailable ->
+                                    "WIFI_NETWORK_ID_INVALID_AND_BSSID_REDACTED"
+                                else -> "WIFI_FINGERPRINT_REJECTED"
+                            }
+                        )
+                    }
+                    comparisonNetworkDiagnostic = "WIFI_SESSION_IDENTITY_ONLY"
+                    sessionResult
                 }
-                result
             }
             NetworkTransport.CELLULAR, NetworkTransport.ETHERNET ->
                 "${transport.name}:${physicalNetwork.networkHandle}"
