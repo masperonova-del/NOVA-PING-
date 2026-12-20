@@ -121,6 +121,7 @@ class MainActivity : Activity() {
     private lateinit var comparisonStatusView: TextView
     private lateinit var comparisonDirectButton: Button
     private lateinit var comparisonCandidateButton: Button
+    private var comparisonNetworkDiagnostic: String = "NOT_EVALUATED"
     private lateinit var comparisonCandidateLabelInput: EditText
     private lateinit var pathIntelligenceStatus: TextView
     private lateinit var pathIntelligenceButton: Button
@@ -2479,10 +2480,18 @@ class MainActivity : Activity() {
         runRouteAnalysis(path, snapshot, candidateLabel)
     }
 
+    private fun comparisonSnapshotUnavailable(reason: String): ComparisonNetworkSnapshot? {
+        comparisonNetworkDiagnostic = reason
+        return null
+    }
+
     private fun currentComparisonNetworkSnapshot(): ComparisonNetworkSnapshot? {
+        comparisonNetworkDiagnostic = "EVALUATING"
         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val active = manager.activeNetwork ?: return null
-        val activeCapabilities = manager.getNetworkCapabilities(active) ?: return null
+        val active = manager.activeNetwork
+            ?: return comparisonSnapshotUnavailable("ACTIVE_NETWORK_MISSING")
+        val activeCapabilities = manager.getNetworkCapabilities(active)
+            ?: return comparisonSnapshotUnavailable("ACTIVE_CAPABILITIES_MISSING")
         val vpnActive = activeCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
 
         fun physicalTransport(capabilities: NetworkCapabilities): NetworkTransport? = when {
@@ -2494,13 +2503,15 @@ class MainActivity : Activity() {
 
         // Android's public SDK does not expose the VPN's underlying Network list.
         // Accept only one validated physical network as an inferred underlay reference.
-        // The VPN itself remains the probe network; the inferred underlay is not
-        // presented as a provider-verified routing identity.
         val selected = if (!vpnActive) {
-            val transport = physicalTransport(activeCapabilities) ?: return null
-            if (!activeCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
-                !activeCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            ) return null
+            val transport = physicalTransport(activeCapabilities)
+                ?: return comparisonSnapshotUnavailable("ACTIVE_TRANSPORT_UNSUPPORTED")
+            if (!activeCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                return comparisonSnapshotUnavailable("ACTIVE_INTERNET_CAPABILITY_MISSING")
+            }
+            if (!activeCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                return comparisonSnapshotUnavailable("ACTIVE_NETWORK_NOT_VALIDATED")
+            }
             active to transport
         } else {
             val physicalNetworks = manager.allNetworks.mapNotNull { network ->
@@ -2512,38 +2523,81 @@ class MainActivity : Activity() {
                 val transport = physicalTransport(capabilities) ?: return@mapNotNull null
                 network to transport
             }.distinctBy { it.first.networkHandle }
-            if (physicalNetworks.size != 1) return null
+            if (physicalNetworks.size != 1) {
+                return comparisonSnapshotUnavailable(
+                    if (physicalNetworks.isEmpty()) "VPN_UNDERLAY_NONE_VALIDATED"
+                    else "VPN_UNDERLAY_NOT_UNIQUE"
+                )
+            }
             physicalNetworks.single()
         }
 
         val (physicalNetwork, transport) = selected
-        // A Network handle is a connection-instance identifier. Android can issue
-        // a new one after Wi-Fi reconnects, even when the saved Wi-Fi is unchanged.
-        // Use a local, privacy-preserving Wi-Fi identity for experiment continuity;
-        // keep the active probe handle separately for strict in-run interruption checks.
         val fingerprint = when (transport) {
             NetworkTransport.WIFI -> {
-                val physicalCapabilities =
-                    manager.getNetworkCapabilities(physicalNetwork) ?: return null
+                val physicalCapabilities = manager.getNetworkCapabilities(physicalNetwork)
+                    ?: return comparisonSnapshotUnavailable("WIFI_CAPABILITIES_MISSING")
                 val transportWifiInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     physicalCapabilities.transportInfo as? WifiInfo
-                } else {
-                    null
-                }
+                } else null
+                val transportInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    physicalCapabilities.transportInfo
+                } else null
                 @Suppress("DEPRECATION")
-                val wifiInfo = transportWifiInfo ?: runCatching {
+                val fallbackWifiInfo = if (transportWifiInfo == null) runCatching {
                     (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo
-                }.getOrNull()
-                PhysicalNetworkFingerprint.wifi(
-                    ssid = wifiInfo?.ssid,
-                    networkId = wifiInfo?.networkId ?: -1,
-                    bssid = wifiInfo?.bssid
+                }.getOrNull() else null
+                val wifiInfo = transportWifiInfo ?: fallbackWifiInfo
+                if (wifiInfo == null) {
+                    return comparisonSnapshotUnavailable(
+                        if (transportInfo != null && transportWifiInfo == null) "TRANSPORT_INFO_NOT_WIFI_INFO"
+                        else "WIFI_INFO_UNAVAILABLE"
+                    )
+                }
+                val stableResult = PhysicalNetworkFingerprint.wifi(
+                    ssid = wifiInfo.ssid,
+                    networkId = wifiInfo.networkId,
+                    bssid = wifiInfo.bssid
                 )
+                if (stableResult != null) {
+                    comparisonNetworkDiagnostic = if (transportWifiInfo != null) {
+                        "WIFI_IDENTITY_FROM_TRANSPORT_INFO"
+                    } else {
+                        "WIFI_IDENTITY_FROM_WIFI_MANAGER_FALLBACK"
+                    }
+                    stableResult
+                } else {
+                    // Some Android builds redact every WifiInfo identifier even when
+                    // location access is granted. Scope this fallback to the live
+                    // Network handle: it supports a comparison while the connection
+                    // remains unchanged, and a reconnect creates a new identity.
+                    val sessionResult = PhysicalNetworkFingerprint.wifiSession(
+                        physicalNetwork.networkHandle
+                    )
+                    if (sessionResult == null) {
+                        val ssidAvailable = !wifiInfo.ssid.isNullOrBlank() &&
+                            !wifiInfo.ssid.equals("<unknown ssid>", ignoreCase = true)
+                        val bssid = wifiInfo.bssid
+                        val bssidAvailable = !bssid.isNullOrBlank() &&
+                            !bssid.equals("02:00:00:00:00:00", ignoreCase = true) &&
+                            !bssid.equals("00:00:00:00:00:00", ignoreCase = true)
+                        return comparisonSnapshotUnavailable(
+                            when {
+                                !ssidAvailable && !bssidAvailable -> "WIFI_IDENTITY_REDACTED"
+                                ssidAvailable && wifiInfo.networkId < 0 && !bssidAvailable ->
+                                    "WIFI_NETWORK_ID_INVALID_AND_BSSID_REDACTED"
+                                else -> "WIFI_FINGERPRINT_REJECTED"
+                            }
+                        )
+                    }
+                    comparisonNetworkDiagnostic = "WIFI_SESSION_IDENTITY_ONLY"
+                    sessionResult
+                }
             }
             NetworkTransport.CELLULAR, NetworkTransport.ETHERNET ->
                 "${transport.name}:${physicalNetwork.networkHandle}"
-            else -> null
-        } ?: return null
+            else -> return comparisonSnapshotUnavailable("PHYSICAL_TRANSPORT_UNSUPPORTED")
+        }
 
         return ComparisonNetworkSnapshot(
             transport = transport,
@@ -2589,7 +2643,7 @@ class MainActivity : Activity() {
             hasUniqueValidatedPhysicalNetwork = snapshot?.vpnActive == true
         )
         val directAvailable = snapshot != null && !snapshot.vpnActive
-        val diagnostic = "Diagnostic Android : VPN actif par défaut=${if (vpnTransportActive) "oui" else "non"} ; réseaux VPN visibles=$vpnNetworksVisible ; réseaux physiques validés=${physicalNetworks.size} (${physicalNetworks.joinToString().ifBlank { "aucun" }}). État tunnel NOVA=$ownVpnState."
+        val diagnostic = "Diagnostic Android : VPN actif par défaut=${if (vpnTransportActive) "oui" else "non"} ; réseaux VPN visibles=$vpnNetworksVisible ; réseaux physiques validés=${physicalNetworks.size} (${physicalNetworks.joinToString().ifBlank { "aucun" }}). Identité réseau=$comparisonNetworkDiagnostic. État tunnel NOVA=$ownVpnState."
         val required = MeasurementPlan.ROUTE_COMPARISON_REQUIRED_PAIRS
         val directReasons = listOfNotNull(
             if (direct >= required) "quota atteint : réinitialise l'expérience pour une nouvelle série" else null,
