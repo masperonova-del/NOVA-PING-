@@ -12,7 +12,8 @@ import java.security.MessageDigest
  *
  * Raw SSID/BSSID values are never returned or persisted; only a SHA-256 digest
  * is used as the comparison fingerprint. If Android redacts all stable fields,
- * return null rather than falling back to a transient Network handle.
+ * wifiSession() provides a connection-scoped fallback that intentionally changes
+ * after reconnect; it is never treated as a durable Wi-Fi identity.
  */
 internal object PhysicalNetworkFingerprint {
     private val macAddressPattern = Regex("(?i)^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$")
@@ -39,6 +40,24 @@ internal object PhysicalNetworkFingerprint {
             }
         }
         return "WIFI:$hex"
+    }
+
+    /**
+     * Last-resort identity for the currently live Wi-Fi connection.
+     * A Network handle is transient by design: reconnecting yields a new
+     * fingerprint and therefore requires a fresh comparison series.
+     */
+    fun wifiSession(networkHandle: Long): String? {
+        if (networkHandle <= 0L) return null
+        val identity = "wifi-session|networkHandle=$networkHandle"
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(identity.toByteArray(Charsets.UTF_8))
+        val hex = buildString(digest.size * 2) {
+            digest.forEach { byte ->
+                append("%02x".format(byte.toInt() and 0xff))
+            }
+        }
+        return "WIFI_SESSION:$hex"
     }
 
     private fun normalizeSsid(raw: String?): String? {
