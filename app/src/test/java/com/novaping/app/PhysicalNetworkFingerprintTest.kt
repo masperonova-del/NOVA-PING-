@@ -49,6 +49,23 @@ class PhysicalNetworkFingerprintTest {
     }
 
     @Test
+    fun redactedWifiCanUseConnectionScopedIdentityForCurrentSession() {
+        val first = PhysicalNetworkFingerprint.wifiSession(123456L)
+        val sameConnection = PhysicalNetworkFingerprint.wifiSession(123456L)
+        val afterReconnect = PhysicalNetworkFingerprint.wifiSession(654321L)
+
+        assertEquals(first, sameConnection)
+        assertNotEquals(first, afterReconnect)
+        assertTrue(first!!.startsWith("WIFI_SESSION:"))
+    }
+
+    @Test
+    fun invalidNetworkHandleCannotProduceSessionIdentity() {
+        assertNull(PhysicalNetworkFingerprint.wifiSession(0L))
+        assertNull(PhysicalNetworkFingerprint.wifiSession(-1L))
+    }
+
+    @Test
     fun fingerprintDoesNotExposeRawSsidOrBssid() {
         val fingerprint = PhysicalNetworkFingerprint.wifi(
             "Private-Network-Name",
