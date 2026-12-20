@@ -103,7 +103,7 @@ class RouteComparisonEngineTest {
             batch("CANDIDATE", NetworkTransport.WIFI, 60, 3, pairIndex = it)
         }
         val result = RouteComparisonEngine.compare(direct, candidate)
-        assertEquals(RouteComparisonVerdict.REGRESSION, result.verdict)
+        assertEquals(RouteComparisonVerdict.LATENCY_IMPROVED_RELIABILITY_DEGRADED, result.verdict)
     }
 
     @Test fun rejectsUnequalSeriesCountsInsteadOfSilentlyZipping() {
@@ -237,7 +237,9 @@ class RouteComparisonEngineTest {
             batch("CANDIDATE", NetworkTransport.WIFI, 60, 3, pairIndex = it)
         }
         val result = RouteComparisonEngine.compare(direct, candidate)
-        assertEquals(RouteComparisonVerdict.REGRESSION, result.verdict)
+        assertEquals(RouteComparisonVerdict.LATENCY_IMPROVED_RELIABILITY_DEGRADED, result.verdict)
+        assertTrue(result.summary.contains("latence"))
+        assertTrue(result.summary.contains("fiabilité"))
         assertTrue(result.summary.contains("control.example"))
         assertTrue(result.summary.contains("succès HTTP"))
         assertTrue(result.summary.contains("3/5 contre 5/5"))

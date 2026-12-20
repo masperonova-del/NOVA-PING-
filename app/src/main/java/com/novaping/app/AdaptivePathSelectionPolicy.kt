@@ -83,9 +83,12 @@ object AdaptivePathSelectionPolicy {
                 "Le candidat est déjà le chemin sélectionné ; aucun changement n'est nécessaire.")
         }
 
-        if (valid.any { it.result.verdict == RouteComparisonVerdict.REGRESSION }) {
+        if (valid.any {
+                it.result.verdict == RouteComparisonVerdict.REGRESSION ||
+                    it.result.verdict == RouteComparisonVerdict.LATENCY_IMPROVED_RELIABILITY_DEGRADED
+            }) {
             return decision(PathSelectionAction.REJECT_CANDIDATE, candidateId, 0,
-                "Au moins une expérience comparable révèle une régression. Le candidat est écarté.")
+                "Au moins une expérience comparable révèle une régression ou une perte de fiabilité. Le candidat est écarté.")
         }
 
         // Count only independent experiments. Duplicate experiment IDs cannot
