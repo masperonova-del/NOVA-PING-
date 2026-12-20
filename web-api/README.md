@@ -27,11 +27,15 @@ asymétriques ES256 ou RS256 via JWKS. Le Worker n'a pas de dépendance runtime 
 Variable Worker requise :
 - `SUPABASE_URL` : URL du projet Supabase.
 
-La clé active du projet a été vérifiée dans le tableau de bord Supabase :
-ECC (P-256), correspondant à ES256. Une ancienne clé HS256 est toujours
-marquée comme précédemment utilisée pour vérifier certains jetons non expirés.
-Le Worker rejette volontairement les jetons HS256 hérités ; la présence et le
-contenu public de la clé active dans JWKS restent à confirmer par un test HTTP.
+La clé active du projet a été vérifiée dans le tableau de bord et dans le JWKS public réel :
+- Type ECC (P-256), algorithme ES256.
+- Le JWKS publie `kty=EC`, `crv=P-256`, `use=sig` et `key_ops=["verify"]`.
+- Le `kid` JWKS correspond exactement à l'identifiant de la clé active.
+- Une ancienne clé HS256 reste listée comme précédemment utilisée pour vérifier certains jetons non expirés.
+
+Le Worker rejette volontairement les jetons HS256 hérités. La publication de la clé publique
+active est vérifiée ; le fonctionnement HTTP complet du Worker et des routes privées reste
+à valider avec un client externe.
 
 Le secret JWT hérité a été affiché hors d'un coffre de secrets. Il doit être
 considéré comme compromis : planifier sa rotation/révocation avant la mise en
@@ -71,7 +75,8 @@ CORS repose sur une liste explicite d'origines autorisées.
 ## Infrastructure créée et vérifications
 
 - Supabase : projet dédié `nova-ping`, actif en région `eu-west-1`.
-- Clé JWT active : ECC (P-256) / ES256 ; ancienne clé HS256 encore listée comme précédente.
+- Clé JWT active : ECC (P-256) / ES256 ; JWKS public réel vérifié avec correspondance exacte du `kid`.
+- Ancienne clé HS256 encore listée comme précédente ; secret hérité exposé, rotation/révocation coordonnée à planifier avant production.
 - Cloudflare D1 : `nova-ping-db`, juridiction EU, région primaire EEUR.
 - Worker : `https://nova-ping-api.novamaspero28.workers.dev`.
 - Liaison Worker-D1 : binding `DB` confirmé par l'API Cloudflare.
@@ -82,10 +87,10 @@ CORS repose sur une liste explicite d'origines autorisées.
 - Suivi des migrations : `0001_initial.sql` enregistré ; lecture distante vérifiée.
 - Compteurs D1 lors du dernier contrôle : 0 session, 0 entrée de limitation de débit, 1 migration enregistrée.
 - Utilisateurs Supabase Auth lors du dernier contrôle : 0.
-- Le schéma initial avait été appliqué directement via l'API D1 ; la table de suivi a ensuite été réconciliée. La commande Wrangler `d1 migrations list` reste à confirmer depuis un environnement CLI.
-- L'endpoint `/health`, le JWKS public réel et les routes privées n'ont pas encore été validés par un client HTTP externe.
+- La commande Wrangler `d1 migrations list` reste à confirmer depuis un environnement CLI.
+- Le endpoint `/health` et les routes privées restent à valider par HTTP externe. La consultation du endpoint depuis l'outil web n'a pas fourni de réponse concluante ; aucune indisponibilité n'en est déduite.
 - Le site statique n'est pas encore déployé.
-- Web API CI réussie sur le dernier commit contrôlé ; Android CI échoue séparément sur des symboles Kotlin manquants.
+- Web API CI réussie, run #37 sur le commit contrôlé ; Android CI run #1230 échouée séparément sur des symboles Kotlin manquants.
 
 ## Développement local
 
@@ -99,8 +104,8 @@ CORS repose sur une liste explicite d'origines autorisées.
 
 ## Étapes restantes avant mise en service
 
-1. Vérifier que le JWKS public contient la clé ES256 dont le `kid` correspond à la clé active Supabase.
-2. Tester `/health`, puis les routes privées avec un client HTTP externe et un vrai jeton utilisateur.
+1. Tester `/health` depuis un client HTTP externe.
+2. Tester les routes privées avec un vrai jeton utilisateur sans jamais transmettre le jeton dans la conversation.
 3. Planifier la rotation/révocation du secret HS256 hérité exposé, après vérification des dépendances et des anciens jetons.
 4. Confirmer l'état des migrations avec `wrangler d1 migrations list`.
 5. Choisir le domaine final, puis configurer les URL de redirection Supabase et la liste CORS.
