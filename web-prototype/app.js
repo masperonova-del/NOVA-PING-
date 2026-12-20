@@ -234,10 +234,11 @@ async function applyAuthSession(session) {
   signUpButton.hidden = signedIn;
   signOutButton.hidden = !signedIn;
   $("account-avatar").textContent = signedIn ? (session.user?.email || "N").slice(0, 1).toUpperCase() : "?";
+  document.querySelector(".app")?.classList.toggle("locked", !signedIn);
   if (!signedIn) {
-    authMessage.textContent = "Connecte-toi pour consulter ton historique cloud privé.";
+    authMessage.textContent = "Connexion obligatoire pour accéder à la console NOVA PING et à ton historique cloud privé.";
     clearOverview();
-    setStatus("Non connecté. Aucune donnée privée chargée.");
+    setStatus("Non connecté. La console reste verrouillée.");
     return;
   }
   authMessage.textContent = "Compte connecté : " + (session.user?.email || "utilisateur");
@@ -271,15 +272,21 @@ if (!configured) {
   });
 
   signUpButton.addEventListener("click", async () => {
+    if (!form.reportValidity()) return;
     setBusy(true);
-    const { data, error } = await supabase.auth.signUp({
-      email: emailInput.value.trim(),
-      password: passwordInput.value,
-    });
-    if (error) setStatus(error.message, true);
-    else if (!data.session) setStatus("Compte créé. Vérifie ton e-mail pour confirmer l’adresse avant de te connecter.");
-    else setStatus("Compte créé et connecté.");
-    setBusy(false);
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: emailInput.value.trim(),
+        password: passwordInput.value,
+      });
+      if (error) setStatus(error.message, true);
+      else if (!data.session) setStatus("Compte créé. Vérifie ton e-mail pour confirmer l’adresse avant de te connecter.");
+      else setStatus("Compte créé et connecté.");
+    } catch {
+      setStatus("Inscription indisponible. Réessaie dans un instant.", true);
+    } finally {
+      setBusy(false);
+    }
   });
 
   resetPasswordButton.addEventListener("click", async () => {
