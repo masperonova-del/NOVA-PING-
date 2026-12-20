@@ -2,12 +2,14 @@
 
 ## 1. Supabase Auth
 
-Créer un projet dédié NOVA PING et configurer :
-- Auth par e-mail.
-- Confirmation d'adresse e-mail.
-- Clé de signature JWT asymétrique ES256 (ou RS256).
+Projet dédié créé : `https://vhrmmtriijhaoxixaafp.supabase.co`.
+Clé publique récupérée et configurée dans le prototype web.
+À terminer dans Supabase Auth :
+- Vérifier/activer la signature JWT asymétrique ES256 (recommandée) ou RS256.
+- Vérifier que le JWKS contient la clé publique active.
+- Auth par e-mail et confirmation d'adresse e-mail.
 - Durée de vie courte des access tokens et rotation des refresh tokens.
-- URL de redirection du site dans la liste des URL autorisées.
+- Ajouter l'URL de redirection du site dans la liste des URL autorisées.
 
 À récupérer :
 - URL publique du projet Supabase.
@@ -17,31 +19,28 @@ Ne jamais copier la clé `secret` ou `service_role` dans le site, l'APK ou ce d�
 
 ## 2. Cloudflare D1
 
-Dans le compte Cloudflare du projet :
-1. Créer une base dédiée nommée `nova-ping-db`.
-2. Copier son identifiant UUID.
-3. Remplacer `database_id` dans `web-api/wrangler.jsonc`.
-4. Vérifier le compte et la région avant toute migration.
-5. Appliquer `npm run db:migrate:remote` depuis `web-api/`.
+Base dédiée créée : `nova-ping-db`, région primaire EEUR, juridiction EU.
+Identifiant : `d09e1405-770d-4708-9c3d-5d2d20c1378a`.
+Le schéma initial (`sessions`, `api_rate_limits`) a été appliqué et vérifié via l'API D1.
+La configuration Wrangler de la branche contient déjà le bon identifiant.
+À terminer : réconcilier la table de suivi des migrations Wrangler avec le schéma appliqué directement via l'API, puis continuer avec des migrations versionnées.
 
 Ne pas réutiliser les Workers d'autres projets.
 
 ## 3. Cloudflare Worker
 
-Depuis `web-api/` :
-1. Copier `.dev.vars.example` vers `.dev.vars` pour le test local.
-2. Renseigner `SUPABASE_URL`.
-3. Régler `ALLOWED_ORIGINS` sur l'origine exacte du site.
-4. Exécuter `npm install`, `npm run check`, `npm test`.
-5. Exécuter `npm run dev` et tester les routes localement.
-6. Après validation, déployer avec `npm run deploy`.
+Worker déployé : `https://nova-ping-api.novamaspero28.workers.dev`.
+Bindings confirmés : D1 `DB`, `SUPABASE_URL`, `ALLOWED_ORIGINS`.
+Observabilité activée, sans persistance des logs/traces.
+CORS est temporairement limité à `http://localhost:5173`.
+À terminer : valider les tests CI, vérifier l'authentification Supabase réelle et ajouter le domaine final du site à la liste CORS avant mise en service publique.
 
 ## 4. Site web
 
 Dans `web-prototype/config.js`, renseigner :
 - `SUPABASE_URL`.
 - `SUPABASE_PUBLISHABLE_KEY`.
-- `API_BASE_URL`.
+- `API_BASE_URL` (déjà configurée sur le Worker déployé).
 
 Ajouter l'origine finale du site dans :
 - Supabase Auth > URL Configuration.
@@ -68,8 +67,9 @@ Ne pas coder cette étape sur une base Android qui ne correspond pas à la versi
 - Auth JWT côté Worker : présent.
 - Site : connexion, inscription, récupération du mot de passe, lecture et suppression de sessions cloud.
 - Tests CI : présents.
-- Projet Supabase : non créé/configuré.
-- D1 : non créé.
-- Worker : non déployé.
-- Site : non déployé.
+- Projet Supabase : créé et actif ; configuration de la signature JWT asymétrique encore à confirmer.
+- D1 : créée ; schéma initial appliqué.
+- Worker : déployé sur workers.dev ; endpoint de santé et comportement authentifié restent à valider depuis un client HTTP externe.
+- Site : non déployé ; domaine final et CORS à configurer.
+- CI : exécution du commit courant en attente au dernier contrôle.
 - Synchronisation Android : à intégrer après audit de la version active.
