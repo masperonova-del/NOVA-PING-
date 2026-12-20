@@ -5,5 +5,5 @@ window.NOVA_PING_CONFIG = {
   SUPABASE_PUBLISHABLE_KEY: "sb_publishable_BP63zhuLek-TIVDZVOqbcw_FEHqL4xC",
   // Cloudflare Worker URL after deployment, for example https://nova-ping-api.<account>.workers.dev
   // Kept as a placeholder until the Worker and D1 database are provisioned.
-  API_BASE_URL: "https://REPLACE_WITH_NOVA_PING_API_URL"
+  API_BASE_URL: "https://nova-ping-api.novamaspero28.workers.dev"
 };
