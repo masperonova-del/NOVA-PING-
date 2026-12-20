@@ -2,74 +2,79 @@
 
 ## 1. Supabase Auth
 
-Projet dédié créé : `https://vhrmmtriijhaoxixaafp.supabase.co`.
-Clé publique récupérée et configurée dans le prototype web.
-À terminer dans Supabase Auth :
-- Vérifier/activer la signature JWT asymétrique ES256 (recommandée) ou RS256.
-- Vérifier que le JWKS contient la clé publique active.
-- Auth par e-mail et confirmation d'adresse e-mail.
-- Durée de vie courte des access tokens et rotation des refresh tokens.
-- Ajouter l'URL de redirection du site dans la liste des URL autorisées.
+Projet dédié créé et actif : `https://vhrmmtriijhaoxixaafp.supabase.co`.
+Clé publique publishable configurée dans le prototype web.
 
-À récupérer :
-- URL publique du projet Supabase.
-- Clé publique `sb_publishable_...`.
+À confirmer dans Supabase Auth :
+- Algorithme de la clé JWT active : ES256 ou RS256.
+- Présence de la clé publique active dans JWKS.
+- Authentification e-mail et confirmation d'adresse.
+- Durée de vie adaptée des access tokens et rotation des refresh tokens.
+- URL de redirection du site dans les URL autorisées.
 
-Ne jamais copier la clé `secret` ou `service_role` dans le site, l'APK ou ce dépôt.
+Ne jamais copier une clé `secret` ou `service_role` dans le site, l'APK ou le dépôt.
 
 ## 2. Cloudflare D1
 
 Base dédiée créée : `nova-ping-db`, région primaire EEUR, juridiction EU.
-Identifiant : `d09e1405-770d-4708-9c3d-5d2d20c1378a`.
-Le schéma initial (`sessions`, `api_rate_limits`) a été appliqué et vérifié via l'API D1.
-La configuration Wrangler de la branche contient déjà le bon identifiant.
-À terminer : réconcilier la table de suivi des migrations Wrangler avec le schéma appliqué directement via l'API, puis continuer avec des migrations versionnées.
+Le schéma `sessions` et `api_rate_limits` a été appliqué et vérifié.
+La table `d1_migrations` existe et contient `0001_initial.sql`.
+Dernière lecture distante : 1 migration enregistrée, 0 session, 0 entrée de limitation de débit.
 
-Ne pas réutiliser les Workers d'autres projets.
+À confirmer depuis un environnement CLI : `wrangler d1 migrations list`.
+Ne pas relancer une migration non idempotente ni modifier le schéma sans vérifier
+l'état distant et la base cible.
 
 ## 3. Cloudflare Worker
 
 Worker déployé : `https://nova-ping-api.novamaspero28.workers.dev`.
-Bindings confirmés : D1 `DB`, `SUPABASE_URL`, `ALLOWED_ORIGINS`.
-Observabilité activée, sans persistance des logs/traces.
-CORS est temporairement limité à `http://localhost:5173`.
-À terminer : valider les tests CI, vérifier l'authentification Supabase réelle et ajouter le domaine final du site à la liste CORS avant mise en service publique.
+Liaison D1 `DB` et variables `SUPABASE_URL`, `ALLOWED_ORIGINS` configurées.
+Le diagramme Cloudflare confirme le déploiement actif, le sous-domaine workers.dev
+et la liaison à D1. Cela ne remplace pas un test HTTP fonctionnel.
+Observabilité activée, persistance des logs/traces désactivée.
+CORS limité à `http://localhost:5173`.
+
+À terminer :
+- Tester `GET /health` depuis un client HTTP externe.
+- Tester les routes authentifiées avec un vrai access token Supabase.
+- Confirmer l'algorithme JWT actif avant de déclarer l'authentification opérationnelle.
+- Ajouter le domaine final à la liste CORS après son choix.
 
 ## 4. Site web
 
-Dans `web-prototype/config.js`, renseigner :
-- `SUPABASE_URL`.
-- `SUPABASE_PUBLISHABLE_KEY`.
-- `API_BASE_URL` (déjà configurée sur le Worker déployé).
+Le fichier `web-prototype/config.js` contient déjà :
+- URL du projet Supabase.
+- Clé publique publishable uniquement.
+- URL du Worker déployé.
 
-Ajouter l'origine finale du site dans :
-- Supabase Auth > URL Configuration.
-- `ALLOWED_ORIGINS` du Worker.
-
-Le site utilise uniquement la clé publique Supabase. Cette clé n'accorde pas d'accès administratif.
+Le site statique n'est pas encore déployé.
+Ajouter l'origine finale du site dans Supabase Auth > URL Configuration
+et dans `ALLOWED_ORIGINS` du Worker.
+La clé publishable ne confère pas d'accès administratif.
 
 ## 5. Android
 
-L'intégration Android est une étape séparée :
+L'intégration Android reste une étape séparée :
 - connexion utilisateur et gestion sécurisée de session ;
 - UUID stable par session historique ;
-- écran de consentement et bouton Synchroniser ;
-- conversion stricte des champs du stockage local ;
+- consentement explicite et bouton Synchroniser ;
+- conversion stricte des champs réellement persistés ;
 - conservation de l'historique local si l'API échoue ;
 - déconnexion et révocation ;
 - tests de reprise réseau et de doublons.
 
-Ne pas coder cette étape sur une base Android qui ne correspond pas à la version de développement active. Réauditer le bon commit avant de modifier MainActivity ou le stockage.
+Réauditer la version Android active avant toute modification de MainActivity ou du stockage.
+Ne pas intégrer la synchronisation tant que l'API et l'identité n'ont pas été validées.
 
-## État actuel
+## État de validation
 
-- Code Worker : présent.
-- Auth JWT côté Worker : présent.
-- Site : connexion, inscription, récupération du mot de passe, lecture et suppression de sessions cloud.
-- Tests CI : présents.
-- Projet Supabase : créé et actif ; configuration de la signature JWT asymétrique encore à confirmer.
-- D1 : créée ; schéma initial appliqué.
-- Worker : déployé sur workers.dev ; endpoint de santé et comportement authentifié restent à valider depuis un client HTTP externe.
+- Code Worker et tests : présents dans la branche de prototype.
+- Web API CI : réussi sur le dernier commit contrôlé.
+- Supabase : projet dédié actif ; algorithme JWT actif encore à confirmer.
+- D1 : schéma présent ; suivi de migration réconcilié ; confirmation Wrangler CLI restante.
+- Worker : déploiement et liaison D1 confirmés par Cloudflare ; test HTTP externe restant.
 - Site : non déployé ; domaine final et CORS à configurer.
-- CI : exécution du commit courant en attente au dernier contrôle.
-- Synchronisation Android : à intégrer après audit de la version active.
+- Android : aucune synchronisation cloud intégrée.
+- Android CI : échec indépendant dans des symboles Kotlin manquants ; à traiter séparément.
+- PR #79 : ouverte, en brouillon et non fusionnée.
+- Branche `main` : non modifiée.
