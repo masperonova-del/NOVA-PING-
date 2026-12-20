@@ -2537,10 +2537,12 @@ class MainActivity : Activity() {
             NetworkTransport.WIFI -> {
                 val physicalCapabilities = manager.getNetworkCapabilities(physicalNetwork)
                     ?: return comparisonSnapshotUnavailable("WIFI_CAPABILITIES_MISSING")
+                val transportWifiInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    physicalCapabilities.transportInfo as? WifiInfo
+                } else null
                 val transportInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     physicalCapabilities.transportInfo
                 } else null
-                val transportWifiInfo = transportInfo as? WifiInfo
                 @Suppress("DEPRECATION")
                 val fallbackWifiInfo = if (transportWifiInfo == null) runCatching {
                     (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo
