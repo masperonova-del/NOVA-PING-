@@ -214,10 +214,10 @@ async function getAuthenticatedUser(request, env) {
   }
 
   const authorization = request.headers.get("Authorization") || "";
-  const match = authorization.match(/^Bearer ([A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)$/);
+  const match = authorization.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/);
   if (!match) return null;
 
-  const issuer = new URL("/auth/v1", supabaseUrl).toString().replace(/\\/$/, "");
+  const issuer = new URL("/auth/v1", supabaseUrl).toString().replace(/\/$/, "");
   const jwksUrl = new URL("/auth/v1/.well-known/jwks.json", supabaseUrl).toString();
 
   try {
