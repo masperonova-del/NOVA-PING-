@@ -1,5 +1,3 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
-
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
@@ -132,13 +130,73 @@ function decodeCursor(value) {
   }
 }
 
-function getJwks(url) {
-  let jwks = jwksCache.get(url);
-  if (!jwks) {
-    jwks = createRemoteJWKSet(new URL(url));
-    jwksCache.set(url, jwks);
+const jwksCache = new Map();
+
+function decodeBase64Url(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("Invalid base64url");
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+function decodeJwtPart(value) {
+  return JSON.parse(new TextDecoder().decode(decodeBase64Url(value)));
+}
+
+async function loadJwks(jwksUrl, forceRefresh = false) {
+  const cached = jwksCache.get(jwksUrl);
+  if (!forceRefresh && cached && cached.expiresAt > Date.now()) return cached.keys;
+  const response = await fetch(jwksUrl, { headers: { accept: "application/json" } });
+  if (!response.ok) throw new Error("JWKS request failed");
+  const document = await response.json();
+  if (!document || !Array.isArray(document.keys)) throw new Error("Invalid JWKS");
+  jwksCache.set(jwksUrl, { keys: document.keys, expiresAt: Date.now() + 300000 });
+  return document.keys;
+}
+
+async function verifySupabaseJwt(token, issuer, jwksUrl) {
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new Error("Malformed JWT");
+  const header = decodeJwtPart(parts[0]);
+  const payload = decodeJwtPart(parts[1]);
+  if (!header || !payload || !["ES256", "RS256"].includes(header.alg) ||
+      !boundedString(header.kid, 256) || header.crit) throw new Error("Unsupported JWT header");
+
+  let keys = await loadJwks(jwksUrl);
+  let jwk = keys.find((key) => key.kid === header.kid && (!key.use || key.use === "sig"));
+  if (!jwk) {
+    keys = await loadJwks(jwksUrl, true);
+    jwk = keys.find((key) => key.kid === header.kid && (!key.use || key.use === "sig"));
   }
-  return jwks;
+  if (!jwk) throw new Error("Signing key not found");
+
+  let importAlgorithm;
+  let verifyAlgorithm;
+  if (header.alg === "RS256" && jwk.kty === "RSA") {
+    importAlgorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+    verifyAlgorithm = { name: "RSASSA-PKCS1-v1_5" };
+  } else if (header.alg === "ES256" && jwk.kty === "EC" && jwk.crv === "P-256") {
+    importAlgorithm = { name: "ECDSA", namedCurve: "P-256" };
+    verifyAlgorithm = { name: "ECDSA", hash: "SHA-256" };
+  } else {
+    throw new Error("JWT algorithm and key type mismatch");
+  }
+
+  const publicKey = await crypto.subtle.importKey("jwk", jwk, importAlgorithm, false, ["verify"]);
+  const signedData = new TextEncoder().encode(parts[0] + "." + parts[1]);
+  const signature = decodeBase64Url(parts[2]);
+  const validSignature = await crypto.subtle.verify(verifyAlgorithm, publicKey, signature, signedData);
+  if (!validSignature) throw new Error("Invalid JWT signature");
+
+  const now = Math.floor(Date.now() / 1000);
+  if (payload.iss !== issuer || !(payload.aud === "authenticated" ||
+      (Array.isArray(payload.aud) && payload.aud.includes("authenticated"))) ||
+      payload.role !== "authenticated" || !boundedString(payload.sub, 128) ||
+      !Number.isFinite(payload.exp) || now > payload.exp + 5 ||
+      (payload.nbf !== undefined && (!Number.isFinite(payload.nbf) || now + 5 < payload.nbf))) {
+    throw new Error("Invalid JWT claims");
+  }
+  return { userId: payload.sub };
 }
 
 async function getAuthenticatedUser(request, env) {
@@ -156,22 +214,14 @@ async function getAuthenticatedUser(request, env) {
   }
 
   const authorization = request.headers.get("Authorization") || "";
-  const match = authorization.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/);
+  const match = authorization.match(/^Bearer ([A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)$/);
   if (!match) return null;
 
-  const issuer = new URL("/auth/v1", supabaseUrl).toString().replace(/\/$/, "");
+  const issuer = new URL("/auth/v1", supabaseUrl).toString().replace(/\\/$/, "");
   const jwksUrl = new URL("/auth/v1/.well-known/jwks.json", supabaseUrl).toString();
 
   try {
-    const { payload } = await jwtVerify(match[1], getJwks(jwksUrl), {
-      issuer,
-      audience: "authenticated",
-      algorithms: ["ES256", "RS256"],
-      clockTolerance: 5,
-    });
-
-    if (payload.role !== "authenticated" || !boundedString(payload.sub, 128)) return null;
-    return { userId: payload.sub };
+    return await verifySupabaseJwt(match[1], issuer, jwksUrl);
   } catch {
     return null;
   }
