@@ -2481,6 +2481,7 @@ class MainActivity : Activity() {
         val stamp = stampFormat.format(Date(startedAtEpochMs))
         val completedStamp = stampFormat.format(Date(completedAtEpochMs))
         val session = JSONObject().apply {
+            put("sessionId", UUID.randomUUID().toString())
             put("timestamp", stamp)
             put("completedAt", completedStamp)
             put("startedAtEpochMs", startedAtEpochMs)
