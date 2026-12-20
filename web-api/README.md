@@ -27,9 +27,20 @@ asymétriques ES256 ou RS256 via JWKS. Le Worker n'a pas de dépendance runtime 
 Variable Worker requise :
 - `SUPABASE_URL` : URL du projet Supabase.
 
-La clé de signature active doit encore être confirmée dans Supabase Auth.
-Le Worker rejette volontairement les jetons HS256 hérités. Ne jamais placer une
-clé Supabase `secret` ou `service_role` dans le navigateur ou l'application Android.
+La clé active du projet a été vérifiée dans le tableau de bord Supabase :
+ECC (P-256), correspondant à ES256. Une ancienne clé HS256 est toujours
+marquée comme précédemment utilisée pour vérifier certains jetons non expirés.
+Le Worker rejette volontairement les jetons HS256 hérités ; la présence et le
+contenu public de la clé active dans JWKS restent à confirmer par un test HTTP.
+
+Le secret JWT hérité a été affiché hors d'un coffre de secrets. Il doit être
+considéré comme compromis : planifier sa rotation/révocation avant la mise en
+production, après vérification des dépendances et des anciens jetons. Ne pas
+révoquer une clé sans plan de transition. Au dernier contrôle, le projet
+comptait 0 utilisateur Auth.
+
+Ne jamais placer une clé Supabase `secret` ou `service_role` dans le navigateur
+ou l'application Android.
 
 Le Worker contrôle la signature, l'émetteur, l'audience, l'expiration,
 l'algorithme et le rôle authentifié via le JWKS public. Le claim `sub` validé
@@ -60,19 +71,21 @@ CORS repose sur une liste explicite d'origines autorisées.
 ## Infrastructure créée et vérifications
 
 - Supabase : projet dédié `nova-ping`, actif en région `eu-west-1`.
+- Clé JWT active : ECC (P-256) / ES256 ; ancienne clé HS256 encore listée comme précédente.
 - Cloudflare D1 : `nova-ping-db`, juridiction EU, région primaire EEUR.
 - Worker : `https://nova-ping-api.novamaspero28.workers.dev`.
 - Liaison Worker-D1 : binding `DB` confirmé par l'API Cloudflare.
-- Variables Worker : `SUPABASE_URL` et `ALLOWED_ORIGINS`.
-- CORS limité à `http://localhost:5173` tant que le domaine final n'est pas choisi.
+- Variables Worker : `SUPABASE_URL` et `ALLOWED_ORIGINS` présentes ; aucune liaison de secret n'a été trouvée.
+- CORS actuellement limité à `http://localhost:5173` tant que le domaine final n'est pas choisi.
 - Observabilité activée ; persistance des logs/traces désactivée.
 - Tables D1 : `sessions`, `api_rate_limits` et `d1_migrations`.
 - Suivi des migrations : `0001_initial.sql` enregistré ; lecture distante vérifiée.
 - Compteurs D1 lors du dernier contrôle : 0 session, 0 entrée de limitation de débit, 1 migration enregistrée.
+- Utilisateurs Supabase Auth lors du dernier contrôle : 0.
 - Le schéma initial avait été appliqué directement via l'API D1 ; la table de suivi a ensuite été réconciliée. La commande Wrangler `d1 migrations list` reste à confirmer depuis un environnement CLI.
-- L'endpoint `/health` et les routes privées n'ont pas encore été validés par un client HTTP externe.
+- L'endpoint `/health`, le JWKS public réel et les routes privées n'ont pas encore été validés par un client HTTP externe.
 - Le site statique n'est pas encore déployé.
-- La signature JWT asymétrique active Supabase reste à confirmer.
+- Web API CI réussie sur le dernier commit contrôlé ; Android CI échoue séparément sur des symboles Kotlin manquants.
 
 ## Développement local
 
@@ -86,11 +99,12 @@ CORS repose sur une liste explicite d'origines autorisées.
 
 ## Étapes restantes avant mise en service
 
-1. Confirmer dans Supabase Auth une clé active ES256 ou RS256 et la présence de sa clé publique dans JWKS.
+1. Vérifier que le JWKS public contient la clé ES256 dont le `kid` correspond à la clé active Supabase.
 2. Tester `/health`, puis les routes privées avec un client HTTP externe et un vrai jeton utilisateur.
-3. Confirmer l'état des migrations avec `wrangler d1 migrations list`.
-4. Choisir le domaine final, puis configurer les URL de redirection Supabase et la liste CORS.
-5. Déployer le site et tester inscription, confirmation, connexion, lecture et suppression cloisonnée.
-6. Réauditer la version Android active avant d'ajouter une synchronisation explicite.
+3. Planifier la rotation/révocation du secret HS256 hérité exposé, après vérification des dépendances et des anciens jetons.
+4. Confirmer l'état des migrations avec `wrangler d1 migrations list`.
+5. Choisir le domaine final, puis configurer les URL de redirection Supabase et la liste CORS.
+6. Déployer le site et tester inscription, confirmation, connexion, lecture et suppression cloisonnée.
+7. Réauditer la version Android active avant d'ajouter une synchronisation explicite.
 
 Aucune modification de `main` et aucune fusion de PR ne sont effectuées par ce travail.
