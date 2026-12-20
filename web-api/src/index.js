@@ -130,8 +130,6 @@ function decodeCursor(value) {
   }
 }
 
-const jwksCache = new Map();
-
 function decodeBase64Url(value) {
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("Invalid base64url");
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
