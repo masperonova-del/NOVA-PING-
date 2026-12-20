@@ -10,11 +10,9 @@
     "db:migrate:remote": "wrangler d1 migrations apply nova-ping-db --remote",
     "check": "node --check src/index.js && node --check test/index.test.js && node --check ../web-prototype/app.js && node --check ../web-prototype/config.js"
   },
-  "dependencies": {
-    "jose": "^6.1.3"
-  },
   "devDependencies": {
-    "wrangler": "^4.56.0"
+    "wrangler": "^4.56.0",
+    "jose": "^6.1.3"
   },
   "engines": {
     "node": ">=20"
