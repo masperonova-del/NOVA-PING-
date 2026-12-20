@@ -6,7 +6,7 @@
   "workers_dev": true,
   "vars": {
     "SUPABASE_URL": "https://vhrmmtriijhaoxixaafp.supabase.co",
-    "ALLOWED_ORIGINS": "http://localhost:5173"
+    "ALLOWED_ORIGINS": "http://localhost:5173,https://nova-ping-web.pages.dev"
   },
   "observability": {
     "enabled": true,
