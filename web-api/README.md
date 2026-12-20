@@ -3,9 +3,9 @@
 ## Status
 
 Backend implementation and test suite are committed on the prototype branch.
-No Cloudflare Worker or D1 resource has been created or deployed. Production
-activation still requires a Supabase project, a dedicated D1 database and an
-approved deployment.
+A dedicated Supabase project, Cloudflare D1 database and initial Worker deployment
+now exist. The Worker is reachable on workers.dev; production browser access remains
+restricted to the local development origin until the final site domain is selected.
 
 ## Architecture
 
@@ -19,8 +19,10 @@ Existing Cloudflare Workers for other projects are not reused.
 
 ## Identity provider
 
-The Worker validates Supabase Auth access tokens using asymmetric JWT signing
-keys (ES256 or RS256).
+The Worker validates Supabase Auth access tokens with native Web Crypto
+against asymmetric JWT signing keys (ES256 or RS256). The Worker bundle has no
+runtime dependency on jose; jose remains a development dependency for test-token
+generation.
 
 Required Worker variable:
 - `SUPABASE_URL`: project URL, e.g. `https://<project-ref>.supabase.co`.
@@ -59,6 +61,19 @@ CORS is allow-list based through `ALLOWED_ORIGINS`.
 - No packet contents, match-server IPs or game account IDs are stored.
 - HTTPS checkpoint timing is never labelled as in-match game ping.
 
+## Deployed infrastructure
+
+- Supabase project: `https://vhrmmtriijhaoxixaafp.supabase.co`.
+- Cloudflare D1: `nova-ping-db`, EU jurisdiction, primary region EEUR.
+- Worker: `https://nova-ping-api.novamaspero28.workers.dev`.
+- D1 schema: `sessions` and `api_rate_limits` created successfully through the D1 API.
+- Worker bindings: `DB`, `SUPABASE_URL`, and `ALLOWED_ORIGINS`.
+- Current CORS allow-list is intentionally limited to `http://localhost:5173`.
+- Worker logs and traces are enabled with persistence disabled.
+- The Wrangler migration tracker has not yet been reconciled with the schema applied directly through the D1 API; run the idempotent remote migration before the next CLI-managed schema change.
+- Supabase Auth must be confirmed to issue ES256 or RS256 tokens before authenticated API calls can be considered production-ready. The Worker deliberately rejects legacy HS256 tokens.
+- The static website is not deployed yet.
+
 ## Local development
 
 1. Install Node.js 20+.
@@ -70,14 +85,12 @@ CORS is allow-list based through `ALLOWED_ORIGINS`.
 6. Run `npm run db:migrate:local`.
 7. Run `npm run dev`.
 
-## Production setup — not yet performed
+## Remaining production setup
 
-1. Create a dedicated D1 database named `nova-ping-db` in the approved Cloudflare account.
-2. Replace the placeholder `database_id` in `wrangler.jsonc`.
-3. Set `SUPABASE_URL` and exact production `ALLOWED_ORIGINS`.
-4. Run `npm run db:migrate:remote` only after reviewing the target database.
-5. Deploy with `npm run deploy` after tests and a dry run pass.
-6. Configure the web app with the public Supabase project URL, publishable key and API URL.
-7. Add Android login and explicit sync after verifying the current app's storage model.
+1. Confirm Supabase Auth is using an asymmetric ES256 or RS256 signing key and that the JWKS endpoint exposes the active public key.
+2. Choose the final website domain and add it to Supabase Auth redirect URLs and the Worker `ALLOWED_ORIGINS` allow-list.
+3. Reconcile Wrangler's remote migration history with the already-created schema, then keep future changes in versioned migrations.
+4. Deploy the static website and test sign-up, confirmation, login, session listing, and account-scoped deletion.
+5. Add Android login and explicit sync only after verifying the current app's storage model.
 
 No remote database migration or deployment is performed by this branch.
