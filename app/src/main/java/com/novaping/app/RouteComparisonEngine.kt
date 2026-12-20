@@ -19,7 +19,13 @@ data class RouteComparisonBatch(
     val targetFingerprint: String = aggregates.map { it.host }.sorted().joinToString("|")
 )
 
-enum class RouteComparisonVerdict { INSUFFICIENT, INCONCLUSIVE, PROMISING, REGRESSION }
+enum class RouteComparisonVerdict {
+    INSUFFICIENT,
+    INCONCLUSIVE,
+    PROMISING,
+    REGRESSION,
+    LATENCY_IMPROVED_RELIABILITY_DEGRADED
+}
 
 data class RouteComparisonResult(
     val verdict: RouteComparisonVerdict,
@@ -121,6 +127,8 @@ object RouteComparisonEngine {
         }
 
         var improvedPairs = 0
+        var latencyImprovedPairs = 0
+        var reliabilityDegradedPairs = 0
         var regressedPairs = 0
         var comparablePairs = 0
         val regressionReasons = mutableListOf<String>()
@@ -153,7 +161,10 @@ object RouteComparisonEngine {
                     materiallyWorse(scores.second.variationMs, scores.first.variationMs)
             }
             comparablePairs++
-            if (reliabilityPreserved && better > comparisons.size / 2) improvedPairs++
+            val latencyImproved = better > comparisons.size / 2
+            if (latencyImproved) latencyImprovedPairs++
+            if (!reliabilityPreserved) reliabilityDegradedPairs++
+            if (reliabilityPreserved && latencyImproved) improvedPairs++
             val pairRegressed = !reliabilityPreserved || worse > comparisons.size / 2
             if (pairRegressed) {
                 regressedPairs++
@@ -186,6 +197,8 @@ object RouteComparisonEngine {
 
         val verdict = when {
             comparablePairs < REQUIRED_PAIRS -> RouteComparisonVerdict.INSUFFICIENT
+            latencyImprovedPairs == comparablePairs && reliabilityDegradedPairs > 0 ->
+                RouteComparisonVerdict.LATENCY_IMPROVED_RELIABILITY_DEGRADED
             improvedPairs == comparablePairs -> RouteComparisonVerdict.PROMISING
             regressedPairs == comparablePairs -> RouteComparisonVerdict.REGRESSION
             else -> RouteComparisonVerdict.INCONCLUSIVE
@@ -194,7 +207,10 @@ object RouteComparisonEngine {
             RouteComparisonVerdict.PROMISING ->
                 "Amélioration répétée et d'au moins 5 % sur la médiane des phases HTTPS ($improvedPairs/$comparablePairs séries), sans dégradation du P95 observé, de la variation ni du taux de réussite."
             RouteComparisonVerdict.REGRESSION ->
-                "Le candidat dégrade sensiblement les mesures ou ne préserve pas leur fiabilité ($regressedPairs/$comparablePairs séries). " +
+                "Le candidat dégrade sensiblement les mesures sans amélioration constante de la latence ($regressedPairs/$comparablePairs séries). " +
+                    "Motifs observés : ${regressionReasons.joinToString(" | ")}."
+            RouteComparisonVerdict.LATENCY_IMPROVED_RELIABILITY_DEGRADED ->
+                "La latence des phases HTTPS s'améliore d'au moins 5 % dans toutes les séries ($latencyImprovedPairs/$comparablePairs), mais la fiabilité se dégrade dans $reliabilityDegradedPairs série(s). Ce candidat n'est pas considéré comme favorable. " +
                     "Motifs observés : ${regressionReasons.joinToString(" | ")}."
             RouteComparisonVerdict.INCONCLUSIVE ->
                 "Les résultats ne montrent pas d'avantage suffisamment constant ou matériel ($improvedPairs/$comparablePairs séries favorables)."
