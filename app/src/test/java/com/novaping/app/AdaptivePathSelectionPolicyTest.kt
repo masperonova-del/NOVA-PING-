@@ -60,6 +60,16 @@ class AdaptivePathSelectionPolicyTest {
         assertEquals(PathSelectionAction.REJECT_CANDIDATE, result.action)
     }
 
+    @Test fun latencyImprovedButReliabilityDegradedRejectsCandidate() {
+        val result = AdaptivePathSelectionPolicy.evaluate(
+            "direct",
+            listOf(evidence("e1"), evidence("e2"),
+                evidence("e3", verdict = RouteComparisonVerdict.LATENCY_IMPROVED_RELIABILITY_DEGRADED)),
+            1_000_000L
+        )
+        assertEquals(PathSelectionAction.REJECT_CANDIDATE, result.action)
+    }
+
     @Test fun inconclusiveEvidenceBreaksTheFavorableStreak() {
         val result = AdaptivePathSelectionPolicy.evaluate(
             "direct",
