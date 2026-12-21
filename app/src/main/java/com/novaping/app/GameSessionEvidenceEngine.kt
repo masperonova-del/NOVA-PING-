@@ -107,7 +107,7 @@ object GameSessionEvidenceEngine {
             .thenByDescending { it.matchObservationCount })
     }
 
-    fun evaluateAggregates(
+    internal fun evaluateAggregates(
         aggregates: List<GameEndpointPhaseAggregate>,
         minimumMatchObservations: Int = 3
     ): List<GameEndpointEvidence> {
