@@ -104,4 +104,34 @@ class GameEndpointObservationSessionPhaseTest {
         assertTrue(session.record(packet(1, 1L), 1L))
         assertTrue(session.evaluatePhaseEvidence().isEmpty())
     }
+    @Test
+    fun cumulativePhaseEvidenceSurvivesDetailedObservationEvictionAcrossMatchWindows() {
+        val session = GameEndpointObservationSession(
+            gameId = "codm",
+            gameAppPackage = "com.activision.callofduty.shooter",
+            endpointObservationOptInGranted = true
+        )
+
+        assertTrue(session.markPhase(GameSessionPhase.LOBBY, 1_000L))
+        repeat(4) { window ->
+            repeat(200) { index ->
+                assertTrue(session.record(packet(1, 2_000L + window * 1_000L + index), 2_000L + window * 1_000L + index))
+            }
+            assertTrue(session.markPhase(GameSessionPhase.MATCH, 3_000L + window * 1_000L))
+            repeat(3) { index ->
+                assertTrue(session.record(packet(if (index % 2 == 0) 1 else 2, 4_000L + window * 1_000L + index), 4_000L + window * 1_000L + index))
+            }
+            assertTrue(session.markPhase(GameSessionPhase.POST_MATCH, 5_000L + window * 1_000L))
+            assertTrue(session.markPhase(GameSessionPhase.LOBBY, 6_000L + window * 1_000L))
+        }
+
+        val evidence = session.evaluatePhaseEvidence().single()
+
+        assertEquals(12, evidence.matchObservationCount)
+        assertEquals(4, evidence.distinctMatchWindows)
+        assertEquals(1, evidence.inboundMatchPackets.coerceAtMost(1))
+        assertEquals(512, session.observationCount())
+        assertTrue(session.summary().evictedObservations > 0L)
+    }
+
 }
