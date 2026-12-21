@@ -32,10 +32,16 @@ internal class GameEndpointObservationSession(
 ) {
     companion object {
         const val DEFAULT_MAX_OBSERVATIONS = 512
+        const val DEFAULT_MAX_AGGREGATED_ENDPOINTS = 256
     }
 
     private val observations = ArrayDeque<GameEndpointObservation>()
-    private val phaseObservations = ArrayDeque<GameEndpointPhaseObservation>()
+    /*
+     * Unlike detailed packet samples, phase aggregates are cumulative for the
+     * whole session. Memory remains bounded by the number of distinct endpoints.
+     */
+    private val phaseAggregates = LinkedHashMap<String, GameEndpointPhaseAggregate>()
+    private var phaseAggregateEvictedEndpoints = 0L
     private var currentPhase = GameSessionPhase.UNKNOWN
     private var currentMatchWindowId: String? = null
     private var matchStartedAtEpochMs: Long? = null
@@ -91,23 +97,32 @@ internal class GameEndpointObservationSession(
         }
         observations.addLast(observation)
         if (currentPhase == GameSessionPhase.MATCH || currentPhase == GameSessionPhase.LOBBY) {
-            if (phaseObservations.size == maxObservations) phaseObservations.removeFirst()
-            phaseObservations.addLast(
-                GameEndpointPhaseObservation(
-                    endpoint = observation.remoteAddress,
-                    port = observation.remotePort,
-                    transport = observation.transport,
-                    direction = observation.direction,
-                    packetLengthBytes = observation.packetLengthBytes,
-                    observedAtEpochMs = observation.observedAtEpochMs,
-                    vpnSessionId = observation.sessionId,
-                    matchWindowId = currentMatchWindowId,
-                    phase = currentPhase
-                )
-            )
+            recordPhaseAggregate(observation)
         }
         totalRecordedObservations += 1
         return true
+    }
+
+    private fun recordPhaseAggregate(observation: GameEndpointObservation) {
+        val key = "${observation.remoteAddress}|${observation.remotePort}|${observation.transport.name}"
+        var aggregate = phaseAggregates[key]
+        if (aggregate == null) {
+            if (phaseAggregates.size >= DEFAULT_MAX_AGGREGATED_ENDPOINTS) {
+                phaseAggregateEvictedEndpoints += 1
+                return
+            }
+            aggregate = GameEndpointPhaseAggregate(
+                endpoint = observation.remoteAddress,
+                port = observation.remotePort,
+                transport = observation.transport
+            )
+            phaseAggregates[key] = aggregate
+        }
+        aggregate.record(
+            phase = currentPhase,
+            matchWindowId = currentMatchWindowId,
+            direction = observation.direction
+        )
     }
 
     @Synchronized
@@ -149,7 +164,10 @@ internal class GameEndpointObservationSession(
 
     @Synchronized
     fun evaluatePhaseEvidence(): List<GameEndpointEvidence> =
-        GameSessionEvidenceEngine.evaluate(phaseObservations.toList())
+        GameSessionEvidenceEngine.evaluateAggregates(phaseAggregates.values.toList())
+
+    @Synchronized
+    fun phaseAggregateEvictedEndpointCount(): Long = phaseAggregateEvictedEndpoints
 
     @Synchronized
     fun observationCount(): Int = observations.size
@@ -190,7 +208,8 @@ internal class GameEndpointObservationSession(
     @Synchronized
     fun clear() {
         observations.clear()
-        phaseObservations.clear()
+        phaseAggregates.clear()
+        phaseAggregateEvictedEndpoints = 0L
         currentPhase = GameSessionPhase.UNKNOWN
         currentMatchWindowId = null
         matchStartedAtEpochMs = null
