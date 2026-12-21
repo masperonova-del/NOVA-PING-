@@ -43,6 +43,7 @@ object HevMetadataNative {
     private var loadAttempted = false
 
     private external fun nativePoll(): LongArray?
+    private external fun nativeDropped(): Long
     private external fun nativeDroppedInput(): Long
     private external fun nativeDroppedOutput(): Long
 
