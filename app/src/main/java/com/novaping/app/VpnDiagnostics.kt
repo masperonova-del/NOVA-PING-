@@ -66,7 +66,8 @@ internal class VpnDiagnosticTracker {
     private var hevTcpInboundBytes = 0L
     private var hevUdpOutboundBytes = 0L
     private var hevUdpInboundBytes = 0L
-    private var hevMetadataDroppedSamples = 0L
+    private var hevMetadataDroppedInputSamples = 0L
+    private var hevMetadataDroppedOutputSamples = 0L
     private var hevMetadataPollingFailures = 0L
 
     @Synchronized
@@ -124,7 +125,8 @@ internal class VpnDiagnosticTracker {
         hevTcpInboundBytes = 0L
         hevUdpOutboundBytes = 0L
         hevUdpInboundBytes = 0L
-        hevMetadataDroppedSamples = 0L
+        hevMetadataDroppedInputSamples = 0L
+        hevMetadataDroppedOutputSamples = 0L
         hevMetadataPollingFailures = 0L
     }
 
@@ -355,8 +357,9 @@ internal class VpnDiagnosticTracker {
     }
 
     @Synchronized
-    fun setHevMetadataDroppedSamples(total: Long) {
-        hevMetadataDroppedSamples = total.coerceAtLeast(0L)
+    fun setHevMetadataDroppedSamples(input: Long, output: Long) {
+        hevMetadataDroppedInputSamples = input.coerceAtLeast(0L)
+        hevMetadataDroppedOutputSamples = output.coerceAtLeast(0L)
     }
 
     @Synchronized
@@ -467,7 +470,9 @@ internal class VpnDiagnosticTracker {
         appendLine("TCP entrants : $hevTcpInboundPackets paquets / $hevTcpInboundBytes octets")
         appendLine("UDP sortants : $hevUdpOutboundPackets paquets / $hevUdpOutboundBytes octets")
         appendLine("UDP entrants : $hevUdpInboundPackets paquets / $hevUdpInboundBytes octets")
-        appendLine("Échantillons HEV abandonnés : $hevMetadataDroppedSamples")
+        appendLine("Métadonnées HEV abandonnées — entrée : $hevMetadataDroppedInputSamples")
+        appendLine("Métadonnées HEV abandonnées — sortie : $hevMetadataDroppedOutputSamples")
+        appendLine("Total métadonnées HEV abandonnées : ${hevMetadataDroppedInputSamples + hevMetadataDroppedOutputSamples}")
         appendLine("Erreurs de lecture des métadonnées HEV : $hevMetadataPollingFailures")
         appendLine()
         append("Confidentialité : aucun domaine, aucune adresse IP, aucun port distant et aucun contenu de paquet enregistré.")
