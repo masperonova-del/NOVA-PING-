@@ -27,6 +27,7 @@ object HevMetadataNative {
     private const val LIBRARY_NAME = "hev-socks5-tunnel"
     private const val RECORD_SIZE = 9
     private const val MAX_DRAIN_BATCH = 64
+    const val MAX_DRAIN_CYCLE_RECORDS = 512
 
     private val consumer: ExecutorService =
         Executors.newSingleThreadExecutor { runnable ->
@@ -42,7 +43,8 @@ object HevMetadataNative {
     private var loadAttempted = false
 
     private external fun nativePoll(): LongArray?
-    private external fun nativeDropped(): Long
+    private external fun nativeDroppedInput(): Long
+    private external fun nativeDroppedOutput(): Long
 
     /** Loads the packaged HEV shared library without activating the tunnel. */
     @Synchronized
@@ -66,7 +68,7 @@ object HevMetadataNative {
      * The caller receives an immutable snapshot after the queue is drained.
      */
     fun drainAvailable(limit: Int = MAX_DRAIN_BATCH): Future<List<HevPacketMetadata>> {
-        require(limit in 1..MAX_DRAIN_BATCH)
+        require(limit in 1..MAX_DRAIN_CYCLE_RECORDS)
         return consumer.submit<List<HevPacketMetadata>> {
             if (!isAvailable()) return@submit emptyList()
             buildList {
@@ -78,9 +80,10 @@ object HevMetadataNative {
         }
     }
 
-    /** Reads the native queue's aggregate dropped-sample counter. */
-    fun droppedSamples(): Future<Long> = consumer.submit<Long> {
-        if (isAvailable()) nativeDropped() else 0L
+    /** Reads cumulative queue-specific drop counters on the sole native consumer. */
+    fun droppedSamplesByQueue(): Future<Pair<Long, Long>> = consumer.submit {
+        if (!isAvailable()) return@submit 0L to 0L
+        nativeDroppedInput().coerceAtLeast(0L) to nativeDroppedOutput().coerceAtLeast(0L)
     }
 
     internal fun decode(raw: LongArray): HevPacketMetadata? {
