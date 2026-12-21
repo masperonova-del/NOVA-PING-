@@ -129,7 +129,8 @@ class GameEndpointObservationSessionPhaseTest {
 
         assertEquals(12, evidence.matchObservationCount)
         assertEquals(4, evidence.distinctMatchWindows)
-        assertEquals(1, evidence.inboundMatchPackets.coerceAtMost(1))
+        assertEquals(4, evidence.inboundMatchPackets)
+        assertEquals(8, evidence.outboundMatchPackets)
         assertEquals(512, session.observationCount())
         assertTrue(session.summary().evictedObservations > 0L)
     }
