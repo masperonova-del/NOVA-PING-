@@ -156,7 +156,7 @@ class VpnDiagnosticTrackerTest {
         tracker.recordHevPacket(6, 2, 80)
         tracker.recordHevPacket(17, 1, 64)
         tracker.recordHevPacket(17, 2, 60)
-        tracker.setHevMetadataDroppedSamples(3)
+        tracker.setHevMetadataDroppedSamples(input = 1, output = 2)
 
         val report = tracker.report()
 
@@ -164,7 +164,9 @@ class VpnDiagnosticTrackerTest {
         assertTrue(report.contains("TCP entrants : 1 paquets / 80 octets"))
         assertTrue(report.contains("UDP sortants : 1 paquets / 64 octets"))
         assertTrue(report.contains("UDP entrants : 1 paquets / 60 octets"))
-        assertTrue(report.contains("Échantillons HEV abandonnés : 3"))
+        assertTrue(report.contains("Métadonnées HEV abandonnées — entrée : 1"))
+        assertTrue(report.contains("Métadonnées HEV abandonnées — sortie : 2"))
+        assertTrue(report.contains("Total métadonnées HEV abandonnées : 3"))
         assertFalse(report.contains("198.51.100.4"))
         assertTrue(report.contains("aucune adresse IP"))
     }
@@ -201,6 +203,7 @@ class VpnDiagnosticTrackerTest {
         assertTrue(report.contains("Session : terminée"))
         assertTrue(report.contains("Moteur HEV : Arrêt normal (code 0)"))
     }
+
     @Test
     fun startupFailureReportIncludesStageAndExceptionTypesWithoutRawMessage() {
         val tracker = VpnDiagnosticTracker()
@@ -229,5 +232,4 @@ class VpnDiagnosticTrackerTest {
 
         assertTrue(report.contains("Type de cause racine : BindException"))
     }
-
 }
