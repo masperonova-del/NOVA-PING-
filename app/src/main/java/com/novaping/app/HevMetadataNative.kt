@@ -82,7 +82,7 @@ object HevMetadataNative {
     }
 
     /** Reads cumulative queue-specific drop counters on the sole native consumer. */
-    fun droppedSamplesByQueue(): Future<Pair<Long, Long>> = consumer.submit {
+    fun droppedSamplesByQueue(): Future<Pair<Long, Long>> = consumer.submit<Pair<Long, Long>> {
         if (!isAvailable()) return@submit 0L to 0L
         nativeDroppedInput().coerceAtLeast(0L) to nativeDroppedOutput().coerceAtLeast(0L)
     }
