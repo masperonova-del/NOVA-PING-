@@ -577,21 +577,38 @@ internal class NovaVpnService : VpnService() {
         val poller = Thread({
             while (metadataPolling.get()) {
                 try {
-                    val records = HevMetadataNative.drainAvailable().get(1, TimeUnit.SECONDS)
-                    records.forEach { record ->
-                        // The TUN is allow-listed to the selected game package. Keep
-                        // only validated public endpoint headers in the bounded,
-                        // in-memory session registry; never persist or log addresses.
-                        endpointObservationSession?.record(record, System.currentTimeMillis())
-                        VpnDiagnostics.tracker.recordHevPacket(
-                            transport = record.transport,
-                            direction = record.direction,
-                            packetLengthBytes = record.packetLengthBytes
-                        )
+                    var drainedThisCycle = 0
+                    // One native call returns at most 64 records. Drain up to eight
+                    // batches per cycle so bursts are consumed promptly without an
+                    // unbounded loop that could starve the VPN service thread.
+                    while (metadataPolling.get() &&
+                        drainedThisCycle < HevMetadataNative.MAX_DRAIN_CYCLE_RECORDS
+                    ) {
+                        val remaining = HevMetadataNative.MAX_DRAIN_CYCLE_RECORDS - drainedThisCycle
+                        val records = HevMetadataNative.drainAvailable(
+                            minOf(64, remaining)
+                        ).get(1, TimeUnit.SECONDS)
+                        if (records.isEmpty()) break
+                        records.forEach { record ->
+                            // Keep only validated public endpoint headers in the bounded,
+                            // in-memory session registry; never persist or log addresses.
+                            endpointObservationSession?.record(record, System.currentTimeMillis())
+                            VpnDiagnostics.tracker.recordHevPacket(
+                                transport = record.transport,
+                                direction = record.direction,
+                                packetLengthBytes = record.packetLengthBytes
+                            )
+                        }
+                        drainedThisCycle += records.size
+                        if (records.size < minOf(64, remaining)) break
                     }
-                    val dropped = HevMetadataNative.droppedSamples().get(1, TimeUnit.SECONDS)
-                    VpnDiagnostics.tracker.setHevMetadataDroppedSamples(dropped)
-                    Thread.sleep(200L)
+                    val dropped = HevMetadataNative.droppedSamplesByQueue().get(1, TimeUnit.SECONDS)
+                    VpnDiagnostics.tracker.setHevMetadataDroppedSamples(
+                        input = dropped.first,
+                        output = dropped.second
+                    )
+                    // Short idle delay; backlog cycles are capped above for fairness.
+                    Thread.sleep(if (drainedThisCycle == 0) 50L else 10L)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     break
