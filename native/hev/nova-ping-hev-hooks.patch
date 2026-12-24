@@ -29,6 +29,10 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +static unsigned int nova_metadata_poll_cursor;
 +static np_local_address_t nova_metadata_local_addresses[2];
 +static size_t nova_metadata_local_address_count;
+static _Atomic uint64_t nova_metadata_hook_calls;
+static _Atomic uint64_t nova_metadata_no_local_address;
+static _Atomic uint64_t nova_metadata_reader_failures;
+static _Atomic uint64_t nova_metadata_tap_unavailable;
 +
 +static uint16_t
 +nova_pbuf_copy_partial (const void *opaque, void *destination,
