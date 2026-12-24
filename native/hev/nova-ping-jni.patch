@@ -100,7 +100,7 @@ diff --git a/src/hev-jni.c b/src/hev-jni.c
 +    return result;
 +}
 +
-++JNIEXPORT jlong JNICALL
++JNIEXPORT jlong JNICALL
 +Java_com_novaping_app_HevMetadataNative_nativeDropped (JNIEnv *env, jobject thiz)
 +{
 +    return (jlong)hev_socks5_tunnel_metadata_dropped ();
