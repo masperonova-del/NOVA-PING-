@@ -13,7 +13,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
  #include "hev-socks5-tunnel.h"
  
  enum
-@@ -79,6 +84,107 @@
+@@ -79,6 +84,98 @@
  static HevTask *task_lwip_timer;
  static HevList session_set;
 +static atomic_int nova_tunnel_running;
@@ -112,7 +112,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
  static int
  task_io_yielder (HevTaskYieldType type, void *data)
  {
-@@ -92,6 +186,8 @@
+@@ -92,6 +195,8 @@
  {
      ssize_t s;
  
@@ -121,7 +121,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
      s = hev_tunnel_write (tun_fd, p);
      if (s <= 0) {
          if (errno == EAGAIN)
-@@ -372,6 +468,31 @@
+@@ -372,6 +477,8 @@
  event_task_entry (void *data)
  {
      HevListNode *node;
@@ -130,7 +130,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    atomic_store (&nova_tunnel_running, 1);
 +
      LOG_D ("socks5 tunnel event task run");
-@@ -440,6 +561,8 @@
+@@ -440,6 +570,8 @@
          stat_tx_packets++;
          stat_tx_bytes += buf->tot_len;
  
@@ -139,7 +139,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
          buf = tunnel_compact_pbuf (buf);
  
          data = buf->payload;
-@@ -804,5 +927,7 @@
+@@ -804,5 +936,7 @@
  hev_socks5_tunnel_init (int tun_fd)
  {
      int res;
@@ -147,7 +147,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    atomic_store (&nova_tunnel_running, 0);
 +
      LOG_D ("socks5 tunnel init");
-@@ -811,6 +936,9 @@
+@@ -811,6 +945,9 @@
      if (res < 0)
          goto exit;
  
@@ -157,7 +157,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
      res = gateway_init ();
      if (res < 0)
          goto exit;
-@@ -850,5 +978,7 @@
+@@ -850,5 +987,7 @@
  hev_socks5_tunnel_fini (void)
  {
      LOG_D ("socks5 tunnel fini");
@@ -165,7 +165,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    atomic_store (&nova_tunnel_running, 0);
 +
  retry:
-@@ -939,3 +1069,75 @@
+@@ -939,3 +1078,75 @@
      if (rx_bytes)
          *rx_bytes = stat_rx_bytes;
  }
