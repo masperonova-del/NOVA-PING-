@@ -43,6 +43,7 @@ object HevMetadataNative {
     private var loadAttempted = false
 
     private external fun nativePoll(): LongArray?
+    private external fun nativeStats(): LongArray?
     private external fun nativeDropped(): Long
     private external fun nativeDroppedInput(): Long
     private external fun nativeDroppedOutput(): Long
@@ -79,6 +80,12 @@ object HevMetadataNative {
                 }
             }
         }
+    }
+
+    /** Reads aggregate observer counters without exposing addresses, ports or payloads. */
+    fun observerStats(): Future<LongArray> = consumer.submit<LongArray> {
+        if (!isAvailable()) return@submit LongArray(12)
+        nativeStats()?.takeIf { it.size == 12 } ?: LongArray(12)
     }
 
     /** Reads cumulative queue-specific drop counters on the sole native consumer. */
