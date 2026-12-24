@@ -112,7 +112,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
  static int
  task_io_yielder (HevTaskYieldType type, void *data)
  {
-@@ -92,6 +195,8 @@
+@@ -92,6 +186,8 @@
  {
      ssize_t s;
  
@@ -121,7 +121,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
      s = hev_tunnel_write (tun_fd, p);
      if (s <= 0) {
          if (errno == EAGAIN)
-@@ -372,6 +477,8 @@
+@@ -372,6 +464,8 @@
  event_task_entry (void *data)
  {
      HevListNode *node;
@@ -130,7 +130,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    atomic_store (&nova_tunnel_running, 1);
 +
      LOG_D ("socks5 tunnel event task run");
-@@ -440,6 +570,8 @@
+@@ -440,6 +538,8 @@
          stat_tx_packets++;
          stat_tx_bytes += buf->tot_len;
  
@@ -139,7 +139,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
          buf = tunnel_compact_pbuf (buf);
  
          data = buf->payload;
-@@ -804,5 +936,7 @@
+@@ -804,5 +900,7 @@
  hev_socks5_tunnel_init (int tun_fd)
  {
      int res;
@@ -147,7 +147,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    atomic_store (&nova_tunnel_running, 0);
 +
      LOG_D ("socks5 tunnel init");
-@@ -811,6 +945,9 @@
+@@ -811,6 +909,9 @@
      if (res < 0)
          goto exit;
  
@@ -157,7 +157,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
      res = gateway_init ();
      if (res < 0)
          goto exit;
-@@ -850,5 +987,7 @@
+@@ -850,5 +951,7 @@
  hev_socks5_tunnel_fini (void)
  {
      LOG_D ("socks5 tunnel fini");
