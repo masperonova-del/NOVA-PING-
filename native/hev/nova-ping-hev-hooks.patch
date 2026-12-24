@@ -13,7 +13,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
  #include "hev-socks5-tunnel.h"
  
  enum
-@@ -79,6 +84,86 @@
+@@ -79,6 +84,107 @@
  static HevTask *task_lwip_timer;
  static HevList session_set;
 +static atomic_int nova_tunnel_running;
@@ -84,13 +84,25 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    np_packet_reader_t reader;
 +    np_pbuf_reader_context_t context;
 +
-+    if (!tap || !tap->ready || !p ||
-+        !nova_metadata_local_address_count)
++    atomic_fetch_add (&nova_metadata_hook_calls, 1);
++    if (!tap || !tap->ready) {
++        atomic_fetch_add (&nova_metadata_tap_unavailable, 1);
 +        return;
++    }
++    if (!p) {
++        atomic_fetch_add (&nova_metadata_reader_failures, 1);
++        return;
++    }
++    if (!nova_metadata_local_address_count) {
++        atomic_fetch_add (&nova_metadata_no_local_address, 1);
++        return;
++    }
 +
 +    if (!np_pbuf_reader_init (&reader, &context, p, p->tot_len,
-+                              nova_pbuf_copy_partial))
++                              nova_pbuf_copy_partial)) {
++        atomic_fetch_add (&nova_metadata_reader_failures, 1);
 +        return;
++    }
 +
 +    (void)np_metadata_tap_observe (tap, &reader,
 +                                   nova_metadata_local_addresses,
@@ -100,7 +112,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
  static int
  task_io_yielder (HevTaskYieldType type, void *data)
  {
-@@ -92,6 +177,8 @@
+@@ -92,6 +186,8 @@
  {
      ssize_t s;
  
@@ -109,7 +121,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
      s = hev_tunnel_write (tun_fd, p);
      if (s <= 0) {
          if (errno == EAGAIN)
-@@ -372,6 +459,8 @@
+@@ -372,6 +468,31 @@
  event_task_entry (void *data)
  {
      HevListNode *node;
@@ -118,7 +130,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    atomic_store (&nova_tunnel_running, 1);
 +
      LOG_D ("socks5 tunnel event task run");
-@@ -440,6 +529,8 @@
+@@ -440,6 +561,8 @@
          stat_tx_packets++;
          stat_tx_bytes += buf->tot_len;
  
@@ -127,7 +139,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
          buf = tunnel_compact_pbuf (buf);
  
          data = buf->payload;
-@@ -804,5 +895,7 @@
+@@ -804,5 +927,7 @@
  hev_socks5_tunnel_init (int tun_fd)
  {
      int res;
@@ -135,7 +147,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    atomic_store (&nova_tunnel_running, 0);
 +
      LOG_D ("socks5 tunnel init");
-@@ -811,6 +904,9 @@
+@@ -811,6 +936,9 @@
      if (res < 0)
          goto exit;
  
@@ -145,7 +157,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
      res = gateway_init ();
      if (res < 0)
          goto exit;
-@@ -850,5 +946,7 @@
+@@ -850,5 +978,7 @@
  hev_socks5_tunnel_fini (void)
  {
      LOG_D ("socks5 tunnel fini");
@@ -153,7 +165,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    atomic_store (&nova_tunnel_running, 0);
 +
  retry:
-@@ -939,3 +1037,55 @@
+@@ -939,3 +1069,75 @@
      if (rx_bytes)
          *rx_bytes = stat_rx_bytes;
  }
@@ -208,4 +220,24 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +hev_socks5_tunnel_reset_stop_request (void)
 +{
 +    atomic_fetch_and (&tsync, ~SYNC_STOP);
++}
++
++EXPORT_SYMBOL void
++hev_socks5_tunnel_metadata_stats (uint64_t *stats)
++{
++    if (!stats)
++        return;
++
++    stats[0] = atomic_load (&nova_metadata_hook_calls);
++    stats[1] = atomic_load (&nova_metadata_no_local_address);
++    stats[2] = atomic_load (&nova_metadata_reader_failures);
++    stats[3] = atomic_load (&nova_metadata_tap_unavailable);
++    stats[4] = np_metadata_tap_observe_calls (&nova_metadata_tap_input);
++    stats[5] = np_metadata_tap_observe_calls (&nova_metadata_tap_output);
++    stats[6] = np_metadata_tap_parse_rejected (&nova_metadata_tap_input);
++    stats[7] = np_metadata_tap_parse_rejected (&nova_metadata_tap_output);
++    stats[8] = np_metadata_tap_queue_accepted (&nova_metadata_tap_input);
++    stats[9] = np_metadata_tap_queue_accepted (&nova_metadata_tap_output);
++    stats[10] = np_metadata_tap_dropped (&nova_metadata_tap_input);
++    stats[11] = np_metadata_tap_dropped (&nova_metadata_tap_output);
 +}
