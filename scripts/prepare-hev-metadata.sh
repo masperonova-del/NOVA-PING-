@@ -31,6 +31,8 @@ grep -q 'nova_metadata_observe (buf, &nova_metadata_tap_input)' "${DEST}/src/hev
 grep -q 'nova_metadata_observe (p, &nova_metadata_tap_output)' "${DEST}/src/hev-socks5-tunnel.c"
 grep -q 'hev_socks5_tunnel_metadata_poll' "${DEST}/src/hev-socks5-tunnel.c"
 grep -q 'Java_com_novaping_app_HevMetadataNative_nativePoll' "${DEST}/src/hev-jni.c"
+grep -q 'Java_com_novaping_app_HevMetadataNative_nativeStats' "${DEST}/src/hev-jni.c"
+grep -q 'hev_socks5_tunnel_metadata_stats' "${DEST}/src/hev-socks5-tunnel.c"
 grep -q 'hev_socks5_tunnel_metadata_dropped' "${DEST}/src/hev-socks5-tunnel.h"
 grep -q 'hev_socks5_tunnel_reset_stop_request' "${DEST}/src/hev-socks5-tunnel.c"
 
