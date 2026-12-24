@@ -602,11 +602,8 @@ internal class NovaVpnService : VpnService() {
                         drainedThisCycle += records.size
                         if (records.size < minOf(64, remaining)) break
                     }
-                    val dropped = HevMetadataNative.droppedSamplesByQueue().get(1, TimeUnit.SECONDS)
-                    VpnDiagnostics.tracker.setHevMetadataDroppedSamples(
-                        input = dropped.first,
-                        output = dropped.second
-                    )
+                    val observerStats = HevMetadataNative.observerStats().get(1, TimeUnit.SECONDS)
+                    VpnDiagnostics.tracker.setHevObserverStats(observerStats)
                     // Short idle delay; backlog cycles are capped above for fairness.
                     Thread.sleep(if (drainedThisCycle == 0) 50L else 10L)
                 } catch (_: InterruptedException) {
