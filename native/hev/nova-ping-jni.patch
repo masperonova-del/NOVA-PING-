@@ -1,14 +1,14 @@
 diff --git a/src/hev-jni.c b/src/hev-jni.c
 --- a/src/hev-jni.c
 +++ b/src/hev-jni.c
-@@ -10,5 +10,5 @@
+@@ -10,5 +10,25 @@
 -#ifdef ANDROID
 +#if defined(ANDROID) || defined(__ANDROID__)
  
  #include <jni.h>
  #include <pthread.h>
  #include <stdatomic.h>
-@@ -19,6 +19,8 @@
+@@ -19,6 +39,9 @@
  #include <string.h>
 +#include <unistd.h>
  
@@ -17,7 +17,7 @@ diff --git a/src/hev-jni.c b/src/hev-jni.c
  
  #include "hev-jni.h"
  
-@@ -83,13 +85,16 @@
+@@ -83,13 +106,16 @@
          return JNI_ERR;
  
      klass = (*env)->FindClass (env, STR (PKGNAME) "/" STR (CLSNAME));
@@ -41,7 +41,7 @@ diff --git a/src/hev-jni.c b/src/hev-jni.c
  
      pthread_key_create (&current_jni_env, detach_current_thread);
      pthread_mutex_init (&mutex, NULL);
-@@ -210,4 +215,181 @@
+@@ -210,4 +236,200 @@
      return res;
  }
  
@@ -81,7 +81,26 @@ diff --git a/src/hev-jni.c b/src/hev-jni.c
 +    return result;
 +}
 +
-+JNIEXPORT jlong JNICALL
++JNIEXPORT jlongArray JNICALL
++Java_com_novaping_app_HevMetadataNative_nativeStats (JNIEnv *env, jobject thiz)
++{
++    uint64_t stats[12];
++    jlong values[12];
++    jlongArray result;
++    size_t i;
++
++    hev_socks5_tunnel_metadata_stats (stats);
++    for (i = 0; i < 12; i++)
++        values[i] = (jlong)stats[i];
++
++    result = (*env)->NewLongArray (env, 12);
++    if (!result)
++        return NULL;
++    (*env)->SetLongArrayRegion (env, result, 0, 12, values);
++    return result;
++}
++
+++JNIEXPORT jlong JNICALL
 +Java_com_novaping_app_HevMetadataNative_nativeDropped (JNIEnv *env, jobject thiz)
 +{
 +    return (jlong)hev_socks5_tunnel_metadata_dropped ();
@@ -226,7 +245,7 @@ diff --git a/src/hev-jni.c b/src/hev-jni.c
 diff --git a/src/hev-socks5-tunnel.h b/src/hev-socks5-tunnel.h
 --- a/src/hev-socks5-tunnel.h
 +++ b/src/hev-socks5-tunnel.h
-@@ -11,6 +11,7 @@
+@@ -11,6 +32,7 @@
  #define __HEV_SOCKS5_TUNNEL_H__
  
  #include "hev-list.h"
@@ -234,7 +253,7 @@ diff --git a/src/hev-socks5-tunnel.h b/src/hev-socks5-tunnel.h
  
  int hev_socks5_tunnel_init (int tun_fd);
  void hev_socks5_tunnel_fini (void);
-@@ -23,4 +24,12 @@
+@@ -23,4 +45,13 @@
  
  void hev_socks5_tunnel_update_session (HevListNode *node);
  
@@ -243,6 +262,7 @@ diff --git a/src/hev-socks5-tunnel.h b/src/hev-socks5-tunnel.h
 +uint32_t hev_socks5_tunnel_metadata_dropped (void);
 +uint32_t hev_socks5_tunnel_metadata_dropped_input (void);
 +uint32_t hev_socks5_tunnel_metadata_dropped_output (void);
++void hev_socks5_tunnel_metadata_stats (uint64_t *stats);
 +int hev_socks5_tunnel_is_running (void);
 +void hev_socks5_tunnel_reset_stop_request (void);
 +
