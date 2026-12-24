@@ -609,6 +609,14 @@ internal class NovaVpnService : VpnService() {
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     break
+                } catch (_: LinkageError) {
+                    VpnDiagnostics.tracker.recordHevMetadataPollingFailure()
+                    try {
+                        Thread.sleep(500L)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
                 } catch (_: Exception) {
                     VpnDiagnostics.tracker.recordHevMetadataPollingFailure()
                     try {
