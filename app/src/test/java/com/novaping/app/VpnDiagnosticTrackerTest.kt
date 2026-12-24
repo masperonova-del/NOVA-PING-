@@ -172,6 +172,24 @@ class VpnDiagnosticTrackerTest {
     }
 
     @Test
+    fun reportShowsNativeObserverPipelineStagesWithoutEndpointData() {
+        val tracker = VpnDiagnosticTracker()
+        tracker.beginSession()
+        tracker.setHevObserverStats(longArrayOf(100, 3, 2, 1, 45, 55, 4, 5, 30, 40, 6, 7))
+        val report = tracker.report()
+        assertTrue(report.contains("Observateur HEV — appels des hooks : 100"))
+        assertTrue(report.contains("Hooks ignorés — adresse locale TUN absente : 3"))
+        assertTrue(report.contains("Hooks ignorés — lecteur pbuf invalide : 2"))
+        assertTrue(report.contains("Hooks ignorés — observateur indisponible : 1"))
+        assertTrue(report.contains("Appels parseur — entrée : 45 / sortie : 55"))
+        assertTrue(report.contains("Rejets parseur — entrée : 4 / sortie : 5"))
+        assertTrue(report.contains("File acceptée — entrée : 30 / sortie : 40"))
+        assertTrue(report.contains("Métadonnées HEV abandonnées — entrée : 6"))
+        assertTrue(report.contains("Métadonnées HEV abandonnées — sortie : 7"))
+        assertFalse(report.contains("198.51.100.4"))
+    }
+
+    @Test
     fun newSessionResetsPreviousCounters() {
         val tracker = VpnDiagnosticTracker()
         tracker.beginSession()
