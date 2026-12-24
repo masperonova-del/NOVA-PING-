@@ -13,7 +13,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
  #include "hev-socks5-tunnel.h"
  
  enum
-@@ -79,6 +84,82 @@
+@@ -79,6 +84,107 @@
  static HevTask *task_lwip_timer;
  static HevList session_set;
 +static atomic_int nova_tunnel_running;
@@ -29,6 +29,10 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +static unsigned int nova_metadata_poll_cursor;
 +static np_local_address_t nova_metadata_local_addresses[2];
 +static size_t nova_metadata_local_address_count;
++static _Atomic uint64_t nova_metadata_hook_calls;
++static _Atomic uint64_t nova_metadata_no_local_address;
++static _Atomic uint64_t nova_metadata_reader_failures;
++static _Atomic uint64_t nova_metadata_tap_unavailable;
 +
 +static uint16_t
 +nova_pbuf_copy_partial (const void *opaque, void *destination,
@@ -36,10 +40,15 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +{
 +    const struct pbuf *p = opaque;
 +
++    uint16_t copied;
++
 +    if (!p)
 +        return 0;
 +
-+    return pbuf_copy_partial (p, destination, length, offset);
++    copied = pbuf_copy_partial (p, destination, length, offset);
++    if (copied != length)
++        atomic_fetch_add (&nova_metadata_reader_failures, 1);
++    return copied;
 +}
 +
 +static void
@@ -50,6 +59,10 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    struct in_addr addr4;
 +    struct in6_addr addr6;
 +
++    atomic_store (&nova_metadata_hook_calls, 0);
++    atomic_store (&nova_metadata_no_local_address, 0);
++    atomic_store (&nova_metadata_reader_failures, 0);
++    atomic_store (&nova_metadata_tap_unavailable, 0);
 +    nova_metadata_local_address_count = 0;
 +    memset (nova_metadata_local_addresses, 0,
 +            sizeof (nova_metadata_local_addresses));
@@ -80,13 +93,25 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    np_packet_reader_t reader;
 +    np_pbuf_reader_context_t context;
 +
-+    if (!tap || !tap->ready || !p ||
-+        !nova_metadata_local_address_count)
++    atomic_fetch_add (&nova_metadata_hook_calls, 1);
++    if (!tap || !tap->ready) {
++        atomic_fetch_add (&nova_metadata_tap_unavailable, 1);
 +        return;
++    }
++    if (!p) {
++        atomic_fetch_add (&nova_metadata_reader_failures, 1);
++        return;
++    }
++    if (!nova_metadata_local_address_count) {
++        atomic_fetch_add (&nova_metadata_no_local_address, 1);
++        return;
++    }
 +
 +    if (!np_pbuf_reader_init (&reader, &context, p, p->tot_len,
-+                              nova_pbuf_copy_partial))
++                              nova_pbuf_copy_partial)) {
++        atomic_fetch_add (&nova_metadata_reader_failures, 1);
 +        return;
++    }
 +
 +    (void)np_metadata_tap_observe (tap, &reader,
 +                                   nova_metadata_local_addresses,
@@ -96,7 +121,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
  static int
  task_io_yielder (HevTaskYieldType type, void *data)
  {
-@@ -92,6 +173,8 @@
+@@ -92,6 +195,8 @@
  {
      ssize_t s;
  
@@ -105,7 +130,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
      s = hev_tunnel_write (tun_fd, p);
      if (s <= 0) {
          if (errno == EAGAIN)
-@@ -372,6 +455,8 @@
+@@ -372,6 +473,8 @@
  event_task_entry (void *data)
  {
      HevListNode *node;
@@ -114,7 +139,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    atomic_store (&nova_tunnel_running, 1);
 +
      LOG_D ("socks5 tunnel event task run");
-@@ -440,6 +525,8 @@
+@@ -440,6 +547,8 @@
          stat_tx_packets++;
          stat_tx_bytes += buf->tot_len;
  
@@ -123,7 +148,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
          buf = tunnel_compact_pbuf (buf);
  
          data = buf->payload;
-@@ -804,5 +891,7 @@
+@@ -804,5 +909,7 @@
  hev_socks5_tunnel_init (int tun_fd)
  {
      int res;
@@ -131,7 +156,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    atomic_store (&nova_tunnel_running, 0);
 +
      LOG_D ("socks5 tunnel init");
-@@ -811,6 +900,9 @@
+@@ -811,6 +918,9 @@
      if (res < 0)
          goto exit;
  
@@ -141,7 +166,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
      res = gateway_init ();
      if (res < 0)
          goto exit;
-@@ -850,5 +942,7 @@
+@@ -850,5 +960,7 @@
  hev_socks5_tunnel_fini (void)
  {
      LOG_D ("socks5 tunnel fini");
@@ -149,7 +174,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    atomic_store (&nova_tunnel_running, 0);
 +
  retry:
-@@ -939,3 +1033,55 @@
+@@ -939,3 +1087,75 @@
      if (rx_bytes)
          *rx_bytes = stat_rx_bytes;
  }
@@ -204,4 +229,24 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +hev_socks5_tunnel_reset_stop_request (void)
 +{
 +    atomic_fetch_and (&tsync, ~SYNC_STOP);
++}
++
++EXPORT_SYMBOL void
++hev_socks5_tunnel_metadata_stats (uint64_t *stats)
++{
++    if (!stats)
++        return;
++
++    stats[0] = atomic_load (&nova_metadata_hook_calls);
++    stats[1] = atomic_load (&nova_metadata_no_local_address);
++    stats[2] = atomic_load (&nova_metadata_reader_failures);
++    stats[3] = atomic_load (&nova_metadata_tap_unavailable);
++    stats[4] = np_metadata_tap_observe_calls (&nova_metadata_tap_input);
++    stats[5] = np_metadata_tap_observe_calls (&nova_metadata_tap_output);
++    stats[6] = np_metadata_tap_parse_rejected (&nova_metadata_tap_input);
++    stats[7] = np_metadata_tap_parse_rejected (&nova_metadata_tap_output);
++    stats[8] = np_metadata_tap_queue_accepted (&nova_metadata_tap_input);
++    stats[9] = np_metadata_tap_queue_accepted (&nova_metadata_tap_output);
++    stats[10] = np_metadata_tap_dropped (&nova_metadata_tap_input);
++    stats[11] = np_metadata_tap_dropped (&nova_metadata_tap_output);
 +}

@@ -43,6 +43,7 @@ object HevMetadataNative {
     private var loadAttempted = false
 
     private external fun nativePoll(): LongArray?
+    private external fun nativeStats(): LongArray?
     private external fun nativeDropped(): Long
     private external fun nativeDroppedInput(): Long
     private external fun nativeDroppedOutput(): Long
@@ -81,9 +82,17 @@ object HevMetadataNative {
         }
     }
 
+    /** Reads aggregate observer counters without exposing addresses, ports or payloads. */
+    fun observerStats(): Future<LongArray> = consumer.submit<LongArray> {
+        check(isAvailable()) { "Bibliothèque HEV indisponible" }
+        val stats = nativeStats() ?: error("Statistiques HEV indisponibles")
+        check(stats.size == 12) { "Format de statistiques HEV invalide" }
+        stats
+    }
+
     /** Reads cumulative queue-specific drop counters on the sole native consumer. */
     fun droppedSamplesByQueue(): Future<Pair<Long, Long>> = consumer.submit<Pair<Long, Long>> {
-        if (!isAvailable()) return@submit 0L to 0L
+        check(isAvailable()) { "Bibliothèque HEV indisponible" }
         nativeDroppedInput().coerceAtLeast(0L) to nativeDroppedOutput().coerceAtLeast(0L)
     }
 

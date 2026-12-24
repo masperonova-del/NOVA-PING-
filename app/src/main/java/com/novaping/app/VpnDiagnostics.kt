@@ -69,6 +69,16 @@ internal class VpnDiagnosticTracker {
     private var hevMetadataDroppedInputSamples = 0L
     private var hevMetadataDroppedOutputSamples = 0L
     private var hevMetadataPollingFailures = 0L
+    private var hevObserverHookCalls = 0L
+    private var hevObserverNoLocalAddress = 0L
+    private var hevObserverReaderFailures = 0L
+    private var hevObserverTapUnavailable = 0L
+    private var hevObserverInputCalls = 0L
+    private var hevObserverOutputCalls = 0L
+    private var hevObserverParseRejectedInput = 0L
+    private var hevObserverParseRejectedOutput = 0L
+    private var hevObserverQueueAcceptedInput = 0L
+    private var hevObserverQueueAcceptedOutput = 0L
 
     @Synchronized
     fun beginSession() {
@@ -128,6 +138,16 @@ internal class VpnDiagnosticTracker {
         hevMetadataDroppedInputSamples = 0L
         hevMetadataDroppedOutputSamples = 0L
         hevMetadataPollingFailures = 0L
+        hevObserverHookCalls = 0L
+        hevObserverNoLocalAddress = 0L
+        hevObserverReaderFailures = 0L
+        hevObserverTapUnavailable = 0L
+        hevObserverInputCalls = 0L
+        hevObserverOutputCalls = 0L
+        hevObserverParseRejectedInput = 0L
+        hevObserverParseRejectedOutput = 0L
+        hevObserverQueueAcceptedInput = 0L
+        hevObserverQueueAcceptedOutput = 0L
     }
 
     @Synchronized fun isSessionActive(): Boolean = active
@@ -363,6 +383,23 @@ internal class VpnDiagnosticTracker {
     }
 
     @Synchronized
+    fun setHevObserverStats(values: LongArray) {
+        if (values.size != 12) return
+        hevObserverHookCalls = values[0].coerceAtLeast(0L)
+        hevObserverNoLocalAddress = values[1].coerceAtLeast(0L)
+        hevObserverReaderFailures = values[2].coerceAtLeast(0L)
+        hevObserverTapUnavailable = values[3].coerceAtLeast(0L)
+        hevObserverInputCalls = values[4].coerceAtLeast(0L)
+        hevObserverOutputCalls = values[5].coerceAtLeast(0L)
+        hevObserverParseRejectedInput = values[6].coerceAtLeast(0L)
+        hevObserverParseRejectedOutput = values[7].coerceAtLeast(0L)
+        hevObserverQueueAcceptedInput = values[8].coerceAtLeast(0L)
+        hevObserverQueueAcceptedOutput = values[9].coerceAtLeast(0L)
+        hevMetadataDroppedInputSamples = values[10].coerceAtLeast(0L)
+        hevMetadataDroppedOutputSamples = values[11].coerceAtLeast(0L)
+    }
+
+    @Synchronized
     fun recordHevMetadataPollingFailure() {
         hevMetadataPollingFailures++
     }
@@ -474,6 +511,13 @@ internal class VpnDiagnosticTracker {
         appendLine("Métadonnées HEV abandonnées — sortie : $hevMetadataDroppedOutputSamples")
         appendLine("Total métadonnées HEV abandonnées : ${hevMetadataDroppedInputSamples + hevMetadataDroppedOutputSamples}")
         appendLine("Erreurs de lecture des métadonnées HEV : $hevMetadataPollingFailures")
+        appendLine("Observateur HEV — appels des hooks : $hevObserverHookCalls")
+        appendLine("Hooks ignorés — adresse locale TUN absente : $hevObserverNoLocalAddress")
+        appendLine("Hooks ignorés — lecteur pbuf invalide : $hevObserverReaderFailures")
+        appendLine("Hooks ignorés — observateur indisponible : $hevObserverTapUnavailable")
+        appendLine("Appels parseur — entrée : $hevObserverInputCalls / sortie : $hevObserverOutputCalls")
+        appendLine("Rejets parseur — entrée : $hevObserverParseRejectedInput / sortie : $hevObserverParseRejectedOutput")
+        appendLine("File acceptée — entrée : $hevObserverQueueAcceptedInput / sortie : $hevObserverQueueAcceptedOutput")
         appendLine()
         append("Confidentialité : aucun domaine, aucune adresse IP, aucun port distant et aucun contenu de paquet enregistré.")
     }
