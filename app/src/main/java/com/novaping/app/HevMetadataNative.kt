@@ -84,13 +84,15 @@ object HevMetadataNative {
 
     /** Reads aggregate observer counters without exposing addresses, ports or payloads. */
     fun observerStats(): Future<LongArray> = consumer.submit<LongArray> {
-        if (!isAvailable()) return@submit LongArray(12)
-        nativeStats()?.takeIf { it.size == 12 } ?: LongArray(12)
+        check(isAvailable()) { "Bibliothèque HEV indisponible" }
+        val stats = nativeStats() ?: error("Statistiques HEV indisponibles")
+        check(stats.size == 12) { "Format de statistiques HEV invalide" }
+        stats
     }
 
     /** Reads cumulative queue-specific drop counters on the sole native consumer. */
     fun droppedSamplesByQueue(): Future<Pair<Long, Long>> = consumer.submit<Pair<Long, Long>> {
-        if (!isAvailable()) return@submit 0L to 0L
+        check(isAvailable()) { "Bibliothèque HEV indisponible" }
         nativeDroppedInput().coerceAtLeast(0L) to nativeDroppedOutput().coerceAtLeast(0L)
     }
 
