@@ -12,7 +12,7 @@ import java.net.InetAddress
  */
 internal data class WireGuardRelayParameters(
     val interfacePrivateKey: String,
-    val interfaceAddressCidr: String,
+    val interfaceAddressesCidr: List<String>,
     val dnsServers: List<String>,
     val peerPublicKey: String,
     val endpointHost: String,
@@ -36,8 +36,12 @@ internal object WireGuardConfigFactory {
         require(isWireGuardKey(parameters.peerPublicKey)) {
             "Clé publique du relais invalide"
         }
-        require(isCidr(parameters.interfaceAddressCidr)) {
-            "Adresse d'interface CIDR invalide"
+        require(
+            parameters.interfaceAddressesCidr.isNotEmpty() &&
+                parameters.interfaceAddressesCidr.distinct().size == parameters.interfaceAddressesCidr.size &&
+                parameters.interfaceAddressesCidr.all(::isCidr)
+        ) {
+            "Les adresses d'interface doivent être une liste CIDR valide sans doublons"
         }
         require(parameters.dnsServers.isNotEmpty() && parameters.dnsServers.all(::isIpAddress)) {
             "Les DNS doivent être des adresses IP numériques"
@@ -67,7 +71,7 @@ internal object WireGuardConfigFactory {
         return """
             [Interface]
             PrivateKey = ${parameters.interfacePrivateKey}
-            Address = ${parameters.interfaceAddressCidr}
+            Address = ${parameters.interfaceAddressesCidr.joinToString(", ")}
             DNS = $dns
             IncludedApplications = ${parameters.selectedGamePackage}
 
