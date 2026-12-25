@@ -46,6 +46,12 @@ internal class VpnDiagnosticTracker {
     private var vpnAuthorizationAtStart = "non vérifiée"
     private var vpnRevocationEvents = 0
 
+    private var networkPathTransport = "non déterminé"
+    private var networkPathSelectionSource = "aucune"
+    private var networkPathUnderlyingConfigured = false
+    private var networkPathGamePackageRouted = false
+    private var networkPathSelectionLockEnabled = false
+
     private var authSuccesses = 0
     private var authFailures = 0
 
@@ -118,6 +124,12 @@ internal class VpnDiagnosticTracker {
         socketProtectionRejectedWithAuthorizationMissing.clear()
         vpnAuthorizationAtStart = "non vérifiée"
         vpnRevocationEvents = 0
+
+        networkPathTransport = "non déterminé"
+        networkPathSelectionSource = "aucune"
+        networkPathUnderlyingConfigured = false
+        networkPathGamePackageRouted = false
+        networkPathSelectionLockEnabled = false
 
         authSuccesses = 0
         authFailures = 0
@@ -243,6 +255,54 @@ internal class VpnDiagnosticTracker {
     @Synchronized
     fun recordVpnAuthorizationAtStart(present: Boolean) {
         vpnAuthorizationAtStart = if (present) "présente" else "absente"
+    }
+
+    @Synchronized
+    fun setNetworkPathConfiguration(
+        transport: String,
+        selectionSource: String,
+        gamePackageRouted: Boolean,
+        selectionLockEnabled: Boolean
+    ) {
+        networkPathTransport = when (transport) {
+            "Wi-Fi", "Données mobiles", "Autre" -> transport
+            else -> "non déterminé"
+        }
+        networkPathSelectionSource = when (selectionSource) {
+            "NOVA PATH", "Mobile Data Lock", "Réseau Android par défaut" -> selectionSource
+            else -> "aucune"
+        }
+        networkPathGamePackageRouted = gamePackageRouted
+        networkPathSelectionLockEnabled = selectionLockEnabled
+    }
+
+    @Synchronized
+    fun recordVpnUnderlyingNetworkConfigured(configured: Boolean) {
+        networkPathUnderlyingConfigured = configured
+    }
+
+    private fun totalSocketOutcome(
+        values: Map<String, Map<String, Int>>,
+        outcome: String
+    ): Int = values.values.sumOf { it[outcome] ?: 0 }
+
+    private fun networkPathVerdict(): String {
+        val bindFailures = totalSocketOutcome(socketNetworkBindingResults, "bind_failed") +
+            totalSocketOutcome(socketNetworkBindingResults, "missing_selected_network")
+        val addressMismatches = totalSocketOutcome(socketLocalAddressVerificationResults, "mismatch")
+        if (bindFailures > 0 || addressMismatches > 0) return "MISMATCH"
+        val bound = totalSocketOutcome(socketNetworkBindingResults, "bound")
+        val matched = totalSocketOutcome(socketLocalAddressVerificationResults, "matched")
+        return when {
+            networkPathSelectionSource == "Réseau Android par défaut" ->
+                "PARTIAL — réseau Android par défaut, sans liaison explicite"
+            networkPathUnderlyingConfigured &&
+                networkPathGamePackageRouted &&
+                networkPathSelectionSource != "aucune" &&
+                bound > 0 && matched > 0 ->
+                "SOCKET_PATH_MATCHED — sockets amont vérifiés, pas de preuve paquet par paquet CODM"
+            else -> "PARTIAL — preuves de liaison ou de source insuffisantes"
+        }
     }
 
     @Synchronized
@@ -430,6 +490,14 @@ internal class VpnDiagnosticTracker {
         appendLine("Type de cause racine : ${startupCauseType ?: "aucune"}")
         appendLine("Autorisation VPN au démarrage : $vpnAuthorizationAtStart")
         appendLine("Événements de révocation Android : $vpnRevocationEvents")
+        appendLine()
+        appendLine("NETWORK PATH VERIFICATION :")
+        appendLine("Transport physique retenu : $networkPathTransport")
+        appendLine("Origine de la sélection : $networkPathSelectionSource")
+        appendLine("Réseau sous-jacent explicitement configuré : ${if (networkPathUnderlyingConfigured) "oui" else "non"}")
+        appendLine("Application de jeu incluse dans le routage VPN : ${if (networkPathGamePackageRouted) "oui" else "non"}")
+        appendLine("Verrou de sélection actif : ${if (networkPathSelectionLockEnabled) "oui" else "non"}")
+        appendLine("Verdict : ${networkPathVerdict()}")
         appendLine("Refus protect() avec autorisation présente : ${formatCategories(socketProtectionRejectedWithAuthorizationPresent)}")
         appendLine("Refus protect() avec autorisation absente : ${formatCategories(socketProtectionRejectedWithAuthorizationMissing)}")
         appendLine()
