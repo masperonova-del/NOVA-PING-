@@ -153,7 +153,7 @@ object GameSessionEvidenceEngine {
         if (share >= 0.80) score += 20 else if (share >= 0.60) score += 10
         if (sessions >= 2) score += 10
         val level = when {
-            score >= 75 -> GameEndpointEvidenceLevel.STRONG
+            score >= 75 && share >= 0.80 -> GameEndpointEvidenceLevel.STRONG
             score >= 50 -> GameEndpointEvidenceLevel.PROBABLE
             score >= 30 -> GameEndpointEvidenceLevel.POSSIBLE
             else -> GameEndpointEvidenceLevel.INSUFFICIENT
