@@ -252,6 +252,18 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(22))
         })
 
+        root.addView(Button(this).apply {
+            text = "CONFIGURER UN RELAIS NOVA"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, WireGuardRelayActivity::class.java))
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
+            bottomMargin = dp(10)
+        })
+
         root.addView(sectionTitle("TABLEAU DE BORD"))
         val networkCard = card()
         networkCard.addView(label("ÉTAT DU RÉSEAU", 12f, mutedColor, true, Gravity.START))
