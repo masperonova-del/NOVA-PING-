@@ -105,8 +105,8 @@ class VpnDiagnosticTrackerTest {
 
         assertTrue(report.contains("Transport physique retenu : Wi-Fi"))
         assertTrue(report.contains("Origine de la sélection : NOVA PATH"))
-        assertTrue(report.contains("Réseau sous-jacent explicitement configuré : oui"))
-        assertTrue(report.contains("Application de jeu incluse dans le routage VPN : oui"))
+        assertTrue(report.contains("Réseau sous-jacent paramétré dans Builder : oui"))
+        assertTrue(report.contains("Application de jeu ajoutée à la configuration VPN : oui"))
         assertTrue(report.contains("Verrou de sélection actif : oui"))
         assertTrue(report.contains("Verdict : SOCKET_PATH_MATCHED"))
         assertTrue(report.contains("pas de preuve paquet par paquet CODM"))
@@ -165,7 +165,7 @@ class VpnDiagnosticTrackerTest {
 
         assertTrue(report.contains("Transport physique retenu : non déterminé"))
         assertTrue(report.contains("Origine de la sélection : aucune"))
-        assertTrue(report.contains("Réseau sous-jacent explicitement configuré : non"))
+        assertTrue(report.contains("Réseau sous-jacent paramétré dans Builder : non"))
         assertTrue(report.contains("Verdict : PARTIAL — preuves de liaison"))
     }
 
