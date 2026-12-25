@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.VpnService
 import android.os.Bundle
 import android.view.Gravity
@@ -64,55 +66,63 @@ internal class WireGuardRelayActivity : Activity() {
         scroll.addView(root)
         setContentView(scroll)
 
-        root.addView(text("RELAIS NOVA PING", 23f, Color.WHITE, true))
-        root.addView(text(
-            "Configuration WireGuard contrôlée par NOVA PING. Aucun fournisseur VPN externe n'est utilisé par cet écran.",
-            13f, Color.LTGRAY, false
-        ).apply { setPadding(0, dp(8), 0, dp(16)) })
-
-        endpointInput = field(root, "Adresse publique du relais", "Nom DNS ou adresse IP du relais").apply { setText("") }
-        portInput = field(root, "Port UDP", "51820")
-        peerPublicKeyInput = field(root, "Clé publique WireGuard du serveur", "")
-        addressesInput = field(root, "Adresses de l'interface (séparées par des virgules)", "10.77.0.2/32, fd77:77:77::2/128")
-        dnsInput = field(root, "DNS (séparés par des virgules)", "1.1.1.1, 2606:4700:4700::1111")
-
-        root.addView(text("APPLICATION À ROUTER", 12f, Color.rgb(160, 174, 195), true).apply {
-            setPadding(0, dp(12), 0, dp(6))
+        root.addView(NovaBrandMark(this), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(88)
+        ))
+        root.addView(text("NOVA PING", 28f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = 0.08f
         })
-        root.addView(text(
-            "Les jeux sont classés en premier. Les autres applications utilisateur lançables sont aussi proposées si Android ne les identifie pas comme jeux.",
-            11f, Color.LTGRAY, false
-        ).apply { setPadding(0, 0, 0, dp(6)) })
+        root.addView(text("RELAIS SÉCURISÉ", 11f, accentColor, true).apply {
+            letterSpacing = 0.14f
+            setPadding(0, dp(4), 0, dp(8))
+        })
+        val introCard = card()
+        introCard.addView(text("CONFIGURATION WIREGUARD", 13f, Color.WHITE, true))
+        introCard.addView(text(
+            "Configuration contrôlée par NOVA PING. Aucun fournisseur VPN externe n'est utilisé par cet écran.",
+            12f, mutedColor, false
+        ).apply { setPadding(0, dp(7), 0, 0) })
+        root.addView(introCard)
+
+        val relayConfigCard = card()
+        relayConfigCard.addView(sectionTitle("PARAMÈTRES DU RELAIS"))
+        endpointInput = field(relayConfigCard, "Adresse publique du relais", "Nom DNS ou adresse IP du relais").apply { setText("") }
+        portInput = field(relayConfigCard, "Port UDP", "51820")
+        peerPublicKeyInput = field(relayConfigCard, "Clé publique WireGuard du serveur", "")
+        addressesInput = field(relayConfigCard, "Adresses de l'interface (séparées par des virgules)", "10.77.0.2/32, fd77:77:77::2/128")
+        dnsInput = field(relayConfigCard, "DNS (séparés par des virgules)", "1.1.1.1, 2606:4700:4700::1111")
+        root.addView(relayConfigCard)
+
+        val appCard = card()
+        appCard.addView(sectionTitle("APPLICATION À ROUTER"))
+        appCard.addView(text(
+            "Les jeux sont classés en premier. Les autres applications utilisateur lançables restent proposées si Android ne les identifie pas comme jeux.",
+            12f, mutedColor, false
+        ).apply { setPadding(0, 0, 0, dp(8)) })
         gameSpinner = Spinner(this)
         val games = loadInstalledGames()
-        gameSpinner.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            games
-        )
+        gameSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, games)
         gameSpinner.isEnabled = games.isNotEmpty()
-        root.addView(gameSpinner, matchWrap())
+        appCard.addView(gameSpinner, matchWrap())
+        root.addView(appCard)
 
-        root.addView(text(
-            "IDENTITÉ DU TÉLÉPHONE",
-            12f, Color.rgb(160, 174, 195), true
-        ).apply { setPadding(0, dp(20), 0, dp(6)) })
-        root.addView(text(
+        val identityCard = card()
+        identityCard.addView(sectionTitle("IDENTITÉ DU TÉLÉPHONE"))
+        identityCard.addView(text(
             "La clé privée est créée sur cet appareil et chiffrée avec Android Keystore. Seule la clé publique est affichée.",
-            12f, Color.LTGRAY, false
-        ))
+            12f, mutedColor, false
+        ).apply { setPadding(0, 0, 0, dp(8)) })
         clientPublicKeyValue = text("Clé publique non générée.", 11f, Color.WHITE, false).apply {
             setTextIsSelectable(true)
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            setBackgroundColor(Color.rgb(21, 29, 47))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = surfaceBackground()
         }
-        root.addView(clientPublicKeyValue, matchWrap())
-
-        root.addView(actionButton("GÉNÉRER / AFFICHER LA CLÉ PUBLIQUE") {
+        identityCard.addView(clientPublicKeyValue, matchWrap())
+        identityCard.addView(actionButton("GÉNÉRER / AFFICHER LA CLÉ PUBLIQUE") {
             generateClientPublicKey()
-        }, matchWrap().apply { topMargin = dp(8) })
-
-        root.addView(actionButton("COPIER LA CLÉ PUBLIQUE") {
+        }, matchWrap().apply { topMargin = dp(10) })
+        identityCard.addView(actionButton("COPIER LA CLÉ PUBLIQUE") {
             val value = clientPublicKeyValue.text.toString()
             if (!clientPublicKeyReady || value.isBlank()) {
                 status("Génère d'abord la clé publique.", warning = true)
@@ -122,20 +132,21 @@ internal class WireGuardRelayActivity : Activity() {
                 Toast.makeText(this, "Clé publique copiée.", Toast.LENGTH_SHORT).show()
             }
         }, matchWrap().apply { topMargin = dp(8) })
+        root.addView(identityCard)
 
+        val controlCard = card()
         statusView = text(
             "Étape 1 : génère la clé publique, puis enregistre-la comme pair sur le serveur. Ensuite, renseigne la clé publique du serveur.",
-            12f, Color.rgb(64, 160, 255), false
-        ).apply { setPadding(0, dp(16), 0, dp(12)) }
-        root.addView(statusView)
-
+            12f, accentColor, false
+        ).apply { setPadding(0, 0, 0, dp(12)) }
+        controlCard.addView(statusView)
         connectButton = actionButton("CONNECTER LE RELAIS") { requestConnect() }
         connectButton.isEnabled = games.isNotEmpty()
-        root.addView(connectButton, matchWrap())
-
-        root.addView(actionButton("DÉCONNECTER WIREGUARD") {
+        controlCard.addView(connectButton, matchWrap())
+        controlCard.addView(actionButton("DÉCONNECTER WIREGUARD") {
             disconnectRelay()
         }, matchWrap().apply { topMargin = dp(8) })
+        root.addView(controlCard)
 
         if (games.isEmpty()) {
             status("Aucune application utilisateur avec une activité de lancement n'a été détectée.", warning = true)
@@ -278,17 +289,49 @@ internal class WireGuardRelayActivity : Activity() {
             )
     }
 
+    private val backgroundColor = Color.rgb(10, 15, 27)
+    private val panelColor = Color.rgb(21, 29, 47)
+    private val accentColor = Color.rgb(64, 160, 255)
+    private val mutedColor = Color.rgb(160, 174, 195)
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(15), dp(16), dp(16))
+        background = GradientDrawable().apply {
+            setColor(panelColor)
+            cornerRadius = dp(16).toFloat()
+            setStroke(dp(1), Color.rgb(37, 53, 76))
+        }
+        elevation = dp(2).toFloat()
+        clipToOutline = true
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10) }
+    }
+
+    private fun sectionTitle(value: String): TextView = text(value, 11f, accentColor, true).apply {
+        letterSpacing = 0.10f
+        setPadding(dp(1), 0, 0, dp(10))
+    }
+
+    private fun surfaceBackground(): GradientDrawable = GradientDrawable().apply {
+        setColor(backgroundColor)
+        cornerRadius = dp(10).toFloat()
+        setStroke(dp(1), Color.rgb(37, 53, 76))
+    }
+
     private fun field(parent: LinearLayout, label: String, hint: String): EditText {
-        parent.addView(text(label, 12f, Color.rgb(160, 174, 195), true).apply {
-            setPadding(0, dp(10), 0, dp(5))
+        parent.addView(text(label, 12f, mutedColor, true).apply {
+            setPadding(0, dp(9), 0, dp(5))
         })
         return EditText(this).apply {
             setSingleLine(true)
             setText(hint)
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(64, 160, 255))
+            setHintTextColor(mutedColor)
+            textSize = 14f
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = surfaceBackground()
             parent.addView(this, matchWrap())
         }
     }
@@ -297,8 +340,15 @@ internal class WireGuardRelayActivity : Activity() {
         Button(this).apply {
             text = label
             isAllCaps = false
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(35, 105, 180))
+            background = GradientDrawable().apply {
+                setColor(accentColor)
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.rgb(94, 157, 255))
+            }
+            minHeight = dp(46)
             setOnClickListener { action() }
         }
 
@@ -315,7 +365,7 @@ internal class WireGuardRelayActivity : Activity() {
         if (!::statusView.isInitialized) return
         statusView.text = value
         statusView.setTextColor(
-            if (warning) Color.rgb(255, 190, 110) else Color.rgb(64, 160, 255)
+            if (warning) Color.rgb(255, 190, 110) else accentColor
         )
     }
 
