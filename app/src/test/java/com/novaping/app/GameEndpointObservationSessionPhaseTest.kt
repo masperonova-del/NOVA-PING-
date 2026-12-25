@@ -6,9 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GameEndpointObservationSessionPhaseTest {
-    private fun packet(direction: Int, time: Long) = HevPacketMetadata(
+    private fun packet(direction: Int, time: Long, address: String = "8.8.8.8") = HevPacketMetadata(
         ipVersion = 4,
-        remoteAddress = "8.8.8.8",
+        remoteAddress = address,
         transport = 17,
         direction = direction,
         remotePort = 7500,
@@ -104,6 +104,28 @@ class GameEndpointObservationSessionPhaseTest {
         assertTrue(session.record(packet(1, 1L), 1L))
         assertTrue(session.evaluatePhaseEvidence().isEmpty())
     }
+    @Test
+    fun reportsAggregateCapAndCountsEveryUnaggregatedUpdate() {
+        val session = GameEndpointObservationSession(
+            gameId = "codm",
+            gameAppPackage = "com.activision.callofduty.shooter",
+            endpointObservationOptInGranted = true
+        )
+        assertTrue(session.markPhase(GameSessionPhase.MATCH, 1_000L))
+
+        val first256Addresses = (1..254).map { "8.8.4.$it" } + listOf("8.8.5.1", "8.8.5.2")
+        first256Addresses.forEachIndexed { index, address ->
+            assertTrue(session.record(packet(1, 2_000L + index, address), 2_000L + index))
+        }
+        repeat(3) { index ->
+            assertTrue(session.record(packet(2, 3_000L + index, "8.8.6.1"), 3_000L + index))
+        }
+
+        val summary = session.summary()
+        assertEquals(256, summary.aggregatedEndpointCount)
+        assertEquals(3L, summary.droppedPhaseAggregateObservations)
+    }
+
     @Test
     fun cumulativePhaseEvidenceSurvivesDetailedObservationEvictionAcrossMatchWindows() {
         val session = GameEndpointObservationSession(

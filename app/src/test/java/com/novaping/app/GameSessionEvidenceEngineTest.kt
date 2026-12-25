@@ -41,6 +41,37 @@ class GameSessionEvidenceEngineTest {
     }
 
     @Test
+    fun strongEvidenceRequiresAtLeastEightyPercentMatchShare() {
+        val observations = buildList {
+            repeat(15) {
+                add(sample(
+                    GameSessionPhase.MATCH,
+                    "match-a",
+                    if (it % 2 == 0) GamePacketDirection.OUTBOUND else GamePacketDirection.INBOUND,
+                    it + 1L,
+                    "vpn-a"
+                ))
+            }
+            repeat(15) {
+                add(sample(
+                    GameSessionPhase.MATCH,
+                    "match-b",
+                    if (it % 2 == 0) GamePacketDirection.OUTBOUND else GamePacketDirection.INBOUND,
+                    it + 20L,
+                    "vpn-b"
+                ))
+            }
+            repeat(20) { add(sample(GameSessionPhase.LOBBY, time = 100L + it)) }
+        }
+
+        val result = GameSessionEvidenceEngine.evaluate(observations).single()
+
+        assertEquals(0.60, result.matchShare, 0.0001)
+        assertTrue(result.score >= 75)
+        assertEquals(GameEndpointEvidenceLevel.PROBABLE, result.level)
+    }
+
+    @Test
     fun lobbyOnlyTrafficIsNotReportedAsMatchEvidence() {
         val observations = List(20) { sample(GameSessionPhase.LOBBY, time = it + 1L) }
 

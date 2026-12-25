@@ -4454,6 +4454,8 @@ class MainActivity : Activity() {
                 val totalRecorded = session.optLong("total_recorded_observations", 0L)
                 val retained = session.optInt("retained_observations", 0)
                 val evicted = session.optLong("evicted_observations", 0L)
+                val aggregatedEndpoints = session.optInt("aggregated_endpoint_count", 0)
+                val droppedAggregateUpdates = session.optLong("dropped_phase_aggregate_observations", 0L)
                 add("SESSION D'OBSERVATION")
                 add("ID : $sessionId")
                 if (startedAt > 0L) add("Début : ${dateFormat.format(Date(startedAt))}")
@@ -4473,8 +4475,10 @@ class MainActivity : Activity() {
                     add("État : session active au dernier relevé")
                 }
                 add("Métadonnées acceptées au dernier relevé : $totalRecorded")
-                add("Échantillons conservés au dernier relevé : $retained • évincés de la mémoire : $evicted")
-                add("Les compteurs par endpoint utilisent uniquement les échantillons conservés.")
+                add("Tampon détaillé : $retained échantillons conservés • $evicted évincés (capacité 512).")
+                add("Agrégats Match/Lobby : $aggregatedEndpoints endpoints distincts • compteurs cumulés sur toute la session (capacité 256).")
+                add("Mises à jour d'agrégats non comptabilisées après saturation : $droppedAggregateUpdates.")
+                add("La liste des candidats IP détaillés provient du tampon de 512 échantillons ; les indices Match/Lobby proviennent des agrégats cumulés.")
                 add("")
             }
 
@@ -4482,7 +4486,7 @@ class MainActivity : Activity() {
                 add("INDICES CORRÉLÉS AUX FENÊTRES MARQUÉES")
                 for (index in 0 until minOf(evidence.length(), 10)) {
                     val item = evidence.optJSONObject(index) ?: continue
-                    add("${item.optString("level")} • ${item.optString("transport")} / port ${item.optInt("port")}")
+                    add("${item.optString("level")} • ${item.optString("address")} • ${item.optString("transport")} / port ${item.optInt("port")}")
                     add("Match : ${item.optInt("match_observations")} • lobby : ${item.optInt("lobby_observations")} • fenêtres : ${item.optInt("match_windows")}")
                     add(item.optString("explanation"))
                 }

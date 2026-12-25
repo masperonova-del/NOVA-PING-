@@ -1020,6 +1020,8 @@ internal class NovaVpnService : VpnService() {
         put("total_recorded_observations", summary.totalRecordedObservations)
         put("retained_observations", summary.retainedObservations)
         put("evicted_observations", summary.evictedObservations)
+        put("aggregated_endpoint_count", summary.aggregatedEndpointCount)
+        put("dropped_phase_aggregate_observations", summary.droppedPhaseAggregateObservations)
         put("match_window_id", summary.matchWindowId ?: JSONObject.NULL)
         put("match_started_at_ms", summary.matchStartedAtEpochMs ?: JSONObject.NULL)
         put("match_ended_at_ms", summary.matchEndedAtEpochMs ?: JSONObject.NULL)
@@ -1086,6 +1088,7 @@ internal class NovaVpnService : VpnService() {
         val evidencePayload = JSONArray()
         session?.evaluatePhaseEvidence()?.forEach { evidence ->
             evidencePayload.put(JSONObject().apply {
+                put("address", evidence.endpoint)
                 put("port", evidence.port)
                 put("transport", evidence.transport.name)
                 put("match_observations", evidence.matchObservationCount)
