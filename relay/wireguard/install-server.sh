@@ -22,6 +22,7 @@ set +a
 : "$NOVA_RELAY_UPLINK_INTERFACE"
 
 [[ "$NOVA_RELAY_ENDPOINT" =~ ^[A-Za-z0-9.:-]{1,253}$ ]] || fail "Endpoint invalide: hôte/IP uniquement, sans schéma ni port."
+[[ "$NOVA_RELAY_ENDPOINT" != "relay.example.net" ]] || fail "Remplacer l'endpoint d'exemple avant installation."
 [[ "$NOVA_RELAY_LISTEN_PORT" =~ ^[0-9]{1,5}$ ]] || fail "Port UDP invalide."
 (( NOVA_RELAY_LISTEN_PORT >= 1 && NOVA_RELAY_LISTEN_PORT <= 65535 )) || fail "Port UDP hors limites."
 [[ "$NOVA_RELAY_INTERFACE" =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || fail "Nom d'interface invalide."
@@ -42,6 +43,8 @@ if [[ -z "$NOVA_RELAY_UPLINK_INTERFACE" ]]; then
 fi
 [[ "$NOVA_RELAY_UPLINK_INTERFACE" =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || fail "Interface IPv4 sortante introuvable."
 ip link show "$NOVA_RELAY_UPLINK_INTERFACE" >/dev/null 2>&1 || fail "Interface sortante inconnue."
+V4_UPLINK="$(ip -4 route get 1.1.1.1 | awk '{for (i=1;i<=NF;i++) if ($i=="dev") {print $(i+1); exit}}')"
+[[ "$V4_UPLINK" == "$NOVA_RELAY_UPLINK_INTERFACE" ]] || fail "L'interface configurée ne correspond pas à la route IPv4 par défaut."
 
 # The Android profile routes both address families into WireGuard. Require IPv6
 # egress rather than silently creating an IPv4-only relay.
