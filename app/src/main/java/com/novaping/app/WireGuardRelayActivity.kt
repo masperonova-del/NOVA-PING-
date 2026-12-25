@@ -70,7 +70,7 @@ internal class WireGuardRelayActivity : Activity() {
             13f, Color.LTGRAY, false
         ).apply { setPadding(0, dp(8), 0, dp(16)) })
 
-        endpointInput = field(root, "Adresse publique du relais", "relay.example.net")
+        endpointInput = field(root, "Adresse publique du relais", "Nom DNS ou adresse IP du relais").apply { setText("") }
         portInput = field(root, "Port UDP", "51820")
         peerPublicKeyInput = field(root, "Clé publique WireGuard du serveur", "")
         addressesInput = field(root, "Adresses de l'interface (séparées par des virgules)", "10.77.0.2/32, fd77:77:77::2/128")
