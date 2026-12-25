@@ -415,12 +415,25 @@ internal class NovaVpnService : VpnService() {
             .addRoute("0.0.0.0", 0)
             .addRoute("::", 0)
             .addAllowedApplication(gamePackage)
+        // The game package is explicitly included in this per-app VPN route.
+        VpnDiagnostics.tracker.setNetworkPathConfiguration(
+            transport = underlyingLabel,
+            selectionSource = when {
+                pathSelectionRequested -> "NOVA PATH"
+                mobileLockRequested -> "Mobile Data Lock"
+                else -> "Réseau Android par défaut"
+            },
+            gamePackageRouted = true,
+            selectionLockEnabled = mobileTransportPreferenceEnabled
+        )
 
+        VpnDiagnostics.tracker.recordVpnUnderlyingNetworkConfigured(false)
         // Configure the VPN's underlying network before establish().
         // VpnService.setUnderlyingNetworks() is only valid after the VPN is established.
         if (selectedNetwork != null) {
             try {
                 builder.setUnderlyingNetworks(arrayOf(selectedNetwork))
+                VpnDiagnostics.tracker.recordVpnUnderlyingNetworkConfigured(true)
                 publishMobileTransportStatus("selected")
             } catch (error: Exception) {
                 publishMobileTransportStatus("selection_failed")

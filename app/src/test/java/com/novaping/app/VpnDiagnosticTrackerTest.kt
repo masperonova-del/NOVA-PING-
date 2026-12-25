@@ -88,6 +88,88 @@ class VpnDiagnosticTrackerTest {
     }
 
     @Test
+    fun reportShowsSelectedNetworkAndOnlyClaimsMatchedSocketPath() {
+        val tracker = VpnDiagnosticTracker()
+        tracker.beginSession()
+        tracker.setNetworkPathConfiguration(
+            transport = "Wi-Fi",
+            selectionSource = "NOVA PATH",
+            gamePackageRouted = true,
+            selectionLockEnabled = true
+        )
+        tracker.recordVpnUnderlyingNetworkConfigured(true)
+        tracker.recordSocketNetworkBinding("TCP_CONNECT", "bound")
+        tracker.recordSocketLocalAddressVerification("TCP_CONNECT", "matched")
+
+        val report = tracker.report()
+
+        assertTrue(report.contains("Transport physique retenu : Wi-Fi"))
+        assertTrue(report.contains("Origine de la sélection : NOVA PATH"))
+        assertTrue(report.contains("Réseau sous-jacent paramétré dans Builder : oui"))
+        assertTrue(report.contains("Application de jeu ajoutée à la configuration VPN : oui"))
+        assertTrue(report.contains("Verrou de sélection actif : oui"))
+        assertTrue(report.contains("Verdict : SOCKET_PATH_MATCHED"))
+        assertTrue(report.contains("pas de preuve paquet par paquet CODM"))
+    }
+
+    @Test
+    fun reportDoesNotClaimMatchedPathWhenNoNetworkWasExplicitlySelected() {
+        val tracker = VpnDiagnosticTracker()
+        tracker.beginSession()
+        tracker.setNetworkPathConfiguration(
+            transport = "Wi-Fi",
+            selectionSource = "Réseau Android par défaut",
+            gamePackageRouted = true,
+            selectionLockEnabled = false
+        )
+
+        val report = tracker.report()
+
+        assertTrue(report.contains("Verdict : PARTIAL — réseau Android par défaut"))
+    }
+
+    @Test
+    fun reportMarksNetworkPathMismatchWhenBindingOrSourceCheckFails() {
+        val tracker = VpnDiagnosticTracker()
+        tracker.beginSession()
+        tracker.setNetworkPathConfiguration(
+            transport = "Wi-Fi",
+            selectionSource = "NOVA PATH",
+            gamePackageRouted = true,
+            selectionLockEnabled = true
+        )
+        tracker.recordVpnUnderlyingNetworkConfigured(true)
+        tracker.recordSocketNetworkBinding("TCP_CONNECT", "bound")
+        tracker.recordSocketLocalAddressVerification("TCP_CONNECT", "mismatch")
+
+        val report = tracker.report()
+
+        assertTrue(report.contains("Verdict : MISMATCH"))
+    }
+
+    @Test
+    fun newSessionResetsNetworkPathConfiguration() {
+        val tracker = VpnDiagnosticTracker()
+        tracker.beginSession()
+        tracker.setNetworkPathConfiguration(
+            transport = "Wi-Fi",
+            selectionSource = "NOVA PATH",
+            gamePackageRouted = true,
+            selectionLockEnabled = true
+        )
+        tracker.recordVpnUnderlyingNetworkConfigured(true)
+        tracker.finish()
+
+        tracker.beginSession()
+        val report = tracker.report()
+
+        assertTrue(report.contains("Transport physique retenu : non déterminé"))
+        assertTrue(report.contains("Origine de la sélection : aucune"))
+        assertTrue(report.contains("Réseau sous-jacent paramétré dans Builder : non"))
+        assertTrue(report.contains("Verdict : PARTIAL — preuves de liaison"))
+    }
+
+    @Test
     fun reportShowsPrivacySafeContextForRejectedProtectionCalls() {
         val tracker = VpnDiagnosticTracker()
         tracker.beginSession()
