@@ -961,6 +961,33 @@ class MainActivity : Activity() {
             pageContainers.getValue(activePageKey).addView(child)
         }
 
+        val pageIntros = listOf(
+            Triple("ACCUEIL", "VOTRE CONNEXION", "État du réseau et contrôle de la connexion."),
+            Triple("JEUX", "INTELLIGENCE DE JEU", "Analyse des destinations et des chemins réseau. Les mesures HTTPS ne représentent pas le ping d'une partie."),
+            Triple("TUNNEL", "NOVA TUNNEL", "Contrôle du tunnel local et diagnostic de son fonctionnement."),
+            Triple("DONNÉES", "VOS DONNÉES", "Historique local, détails des mesures et transparence.")
+        )
+        pageIntros.forEach { (key, title, subtitle) ->
+            val intro = card().apply {
+                setPadding(dp(15), dp(14), dp(15), dp(14))
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(Color.rgb(19, 43, 70), panelColor)
+                ).apply {
+                    cornerRadius = dp(15).toFloat()
+                    setStroke(dp(1), Color.rgb(49, 82, 119))
+                }
+                elevation = dp(1).toFloat()
+            }
+            intro.addView(label(title, 13f, Color.WHITE, true, Gravity.START).apply {
+                letterSpacing = 0.08f
+            })
+            intro.addView(label(subtitle, 11f, mutedColor, false, Gravity.START).apply {
+                setPadding(0, dp(5), 0, 0)
+            })
+            pageContainers.getValue(key).addView(intro, 0)
+        }
+
         val navigation = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
