@@ -922,9 +922,115 @@ class MainActivity : Activity() {
             11f, mutedColor, false, Gravity.CENTER
         ).apply { setPadding(dp(4), dp(18), dp(4), 0) })
 
+        // Reorganize the existing feature cards into focused destinations.
+        // Views and listeners are moved, not recreated: diagnostic state and callbacks stay intact.
+        val originalChildren = (0 until root.childCount).map { root.getChildAt(it) }
+        val headerChildren = originalChildren.take(5)
+        val sectionChildren = originalChildren.drop(5)
+        root.removeAllViews()
+        headerChildren.forEach { root.addView(it) }
+
+        val pageContainers = linkedMapOf(
+            "ACCUEIL" to LinearLayout(this).apply { orientation = LinearLayout.VERTICAL },
+            "JEUX" to LinearLayout(this).apply { orientation = LinearLayout.VERTICAL },
+            "TUNNEL" to LinearLayout(this).apply { orientation = LinearLayout.VERTICAL },
+            "DONNÉES" to LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        )
+        var activePageKey = "ACCUEIL"
+        sectionChildren.forEach { child ->
+            if (child is TextView) {
+                val heading = child.text?.toString().orEmpty()
+                activePageKey = when {
+                    heading.startsWith("TABLEAU DE BORD") ||
+                        heading.startsWith("WI-FI LOCK") ||
+                        heading.startsWith("MOBILE DATA LOCK") ||
+                        heading.startsWith("SURVEILLANCE RÉSEAU") -> "ACCUEIL"
+                    heading.startsWith("GAME INTELLIGENCE") ||
+                        heading.startsWith("COMPARAISON DE DESTINATIONS") ||
+                        heading.startsWith("ROUTE ENGINE") -> "JEUX"
+                    heading.startsWith("TUNNEL VPN") ||
+                        heading.startsWith("DIAGNOSTIC INTERNE DU TUNNEL") ||
+                        heading.startsWith("MOTEUR DE TUNNEL") -> "TUNNEL"
+                    heading.startsWith("HISTORIQUE LOCAL") ||
+                        heading.startsWith("DÉTAILS DES MESURES") ||
+                        heading.startsWith("FEUILLE DE ROUTE") ||
+                        heading.startsWith("TRANSPARENCE :") -> "DONNÉES"
+                    else -> activePageKey
+                }
+            }
+            pageContainers.getValue(activePageKey).addView(child)
+        }
+
+        val navigation = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        val pageHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        pageContainers.forEach { (key, page) ->
+            page.visibility = if (key == "ACCUEIL") ViewGroup.VISIBLE else ViewGroup.GONE
+            pageHost.addView(page, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        val tabButtons = linkedMapOf<String, Button>()
+        fun updateNavigation(selectedKey: String) {
+            pageContainers.forEach { (key, page) ->
+                page.visibility = if (key == selectedKey) ViewGroup.VISIBLE else ViewGroup.GONE
+            }
+            tabButtons.forEach { (key, button) ->
+                val selected = key == selectedKey
+                button.background = GradientDrawable().apply {
+                    setColor(if (selected) accentColor else panelColor)
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), if (selected) Color.rgb(94, 157, 255) else Color.rgb(37, 53, 76))
+                }
+                button.setTextColor(if (selected) Color.WHITE else mutedColor)
+            }
+            val selectedPage = pageContainers.getValue(selectedKey)
+            if (selectedPage.isAttachedToWindow && ValueAnimator.areAnimatorsEnabled()) {
+                selectedPage.alpha = 0f
+                selectedPage.translationY = dp(8).toFloat()
+                selectedPage.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+            }
+        }
+        listOf(
+            "ACCUEIL" to "ACCUEIL",
+            "JEUX" to "JEUX",
+            "TUNNEL" to "TUNNEL",
+            "DONNÉES" to "DONNÉES"
+        ).forEach { (key, title) ->
+            val button = Button(this).apply {
+                text = title
+                isAllCaps = false
+                textSize = 10f
+                minWidth = 0
+                minHeight = dp(42)
+                setPadding(dp(3), dp(6), dp(3), dp(6))
+                typeface = Typeface.DEFAULT_BOLD
+                background = GradientDrawable().apply {
+                    setColor(if (key == "ACCUEIL") accentColor else panelColor)
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), if (key == "ACCUEIL") Color.rgb(94, 157, 255) else Color.rgb(37, 53, 76))
+                }
+                setTextColor(if (key == "ACCUEIL") Color.WHITE else mutedColor)
+                setOnClickListener { updateNavigation(key) }
+            }
+            tabButtons[key] = button
+            navigation.addView(button, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                if (key != "DONNÉES") marginEnd = dp(6)
+            })
+        }
+
+        root.addView(navigation)
+        root.addView(pageHost)
         scroll.addView(root)
         setContentView(scroll)
         NovaMotion.animateEntrance(root)
+        NovaMotion.animateEntrance(pageContainers.getValue("ACCUEIL"))
     }
 
     private fun transportName(capabilities: NetworkCapabilities?): String = when {
