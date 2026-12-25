@@ -231,10 +231,6 @@ class MainActivity : Activity() {
         window.navigationBarColor = backgroundColor
         window.decorView.systemUiVisibility = 0
 
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(backgroundColor)
-            isFillViewport = true
-        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(24), dp(20), dp(28))
@@ -1010,6 +1006,8 @@ class MainActivity : Activity() {
             }
             tabButtons.forEach { (key, button) ->
                 val selected = key == selectedKey
+                button.isSelected = selected
+                button.contentDescription = "${key}, onglet ${if (selected) "sélectionné" else "non sélectionné"}"
                 button.background = GradientDrawable().apply {
                     setColor(if (selected) accentColor else panelColor)
                     cornerRadius = dp(12).toFloat()
@@ -1017,6 +1015,7 @@ class MainActivity : Activity() {
                 }
                 button.setTextColor(if (selected) Color.WHITE else mutedColor)
             }
+            pageScroll.scrollTo(0, 0)
             val selectedPage = pageContainers.getValue(selectedKey)
             if (selectedPage.isAttachedToWindow && android.animation.ValueAnimator.areAnimatorsEnabled()) {
                 selectedPage.alpha = 0f
@@ -1052,10 +1051,35 @@ class MainActivity : Activity() {
             })
         }
 
-        root.addView(navigation)
-        root.addView(pageHost)
-        scroll.addView(root)
-        setContentView(scroll)
+        val pageScroll = ScrollView(this).apply {
+            setBackgroundColor(backgroundColor)
+            isFillViewport = true
+            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        pageScroll.addView(pageHost, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        // Keep the brand header and destination tabs visible while feature content scrolls.
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(backgroundColor)
+        }
+        screen.addView(root, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        screen.addView(navigation, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        screen.addView(pageScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ))
+        setContentView(screen)
         NovaMotion.animateEntrance(root)
         NovaMotion.animateEntrance(pageContainers.getValue("ACCUEIL"))
     }
