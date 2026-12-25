@@ -52,6 +52,9 @@
                 android:value="User-started continuous local network connectivity monitoring with a visible notification." />
         </service>
         <activity
+            android:name=".WireGuardRelayActivity"
+            android:exported="false" />
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>

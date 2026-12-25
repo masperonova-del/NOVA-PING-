@@ -1,0 +1,323 @@
+package com.novaping.app
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.net.VpnService
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import com.wireguard.android.backend.Tunnel
+import java.util.concurrent.Executors
+
+private data class RelayGameChoice(val label: String, val packageName: String) {
+    override fun toString(): String = label
+}
+
+/**
+ * User-controlled first-run screen for connecting to a NOVA-managed relay.
+ *
+ * This screen does not enroll the peer on the server. The user must copy the
+ * public key and register it on the relay before attempting a connection.
+ * Private key material is never displayed or copied.
+ */
+internal class WireGuardRelayActivity : Activity() {
+    private val executor = Executors.newSingleThreadExecutor()
+    private val consentRequestCode = 9301
+
+    private lateinit var endpointInput: EditText
+    private lateinit var portInput: EditText
+    private lateinit var peerPublicKeyInput: EditText
+    private lateinit var addressesInput: EditText
+    private lateinit var dnsInput: EditText
+    private lateinit var gameSpinner: Spinner
+    private lateinit var clientPublicKeyValue: TextView
+    private lateinit var statusView: TextView
+    private lateinit var connectButton: Button
+    private var pendingProfile: WireGuardRelayProfile? = null
+    private var clientPublicKeyReady = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(10, 15, 27)
+        window.navigationBarColor = Color.rgb(10, 15, 27)
+
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(10, 15, 27))
+            isFillViewport = true
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(22), dp(20), dp(28))
+        }
+        scroll.addView(root)
+        setContentView(scroll)
+
+        root.addView(text("RELAIS NOVA PING", 23f, Color.WHITE, true))
+        root.addView(text(
+            "Configuration WireGuard contrôlée par NOVA PING. Aucun fournisseur VPN externe n'est utilisé par cet écran.",
+            13f, Color.LTGRAY, false
+        ).apply { setPadding(0, dp(8), 0, dp(16)) })
+
+        endpointInput = field(root, "Adresse publique du relais", "Nom DNS ou adresse IP du relais").apply { setText("") }
+        portInput = field(root, "Port UDP", "51820")
+        peerPublicKeyInput = field(root, "Clé publique WireGuard du serveur", "")
+        addressesInput = field(root, "Adresses de l'interface (séparées par des virgules)", "10.77.0.2/32, fd77:77:77::2/128")
+        dnsInput = field(root, "DNS (séparés par des virgules)", "1.1.1.1, 2606:4700:4700::1111")
+
+        root.addView(text("APPLICATION DE JEU", 12f, Color.rgb(160, 174, 195), true).apply {
+            setPadding(0, dp(12), 0, dp(6))
+        })
+        gameSpinner = Spinner(this)
+        val games = loadInstalledGames()
+        gameSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            games
+        )
+        gameSpinner.isEnabled = games.isNotEmpty()
+        root.addView(gameSpinner, matchWrap())
+
+        root.addView(text(
+            "IDENTITÉ DU TÉLÉPHONE",
+            12f, Color.rgb(160, 174, 195), true
+        ).apply { setPadding(0, dp(20), 0, dp(6)) })
+        root.addView(text(
+            "La clé privée est créée sur cet appareil et chiffrée avec Android Keystore. Seule la clé publique est affichée.",
+            12f, Color.LTGRAY, false
+        ))
+        clientPublicKeyValue = text("Clé publique non générée.", 11f, Color.WHITE, false).apply {
+            setTextIsSelectable(true)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setBackgroundColor(Color.rgb(21, 29, 47))
+        }
+        root.addView(clientPublicKeyValue, matchWrap())
+
+        root.addView(actionButton("GÉNÉRER / AFFICHER LA CLÉ PUBLIQUE") {
+            generateClientPublicKey()
+        }, matchWrap().apply { topMargin = dp(8) })
+
+        root.addView(actionButton("COPIER LA CLÉ PUBLIQUE") {
+            val value = clientPublicKeyValue.text.toString()
+            if (!clientPublicKeyReady || value.isBlank()) {
+                status("Génère d'abord la clé publique.", warning = true)
+            } else {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("NOVA PING relay public key", value))
+                Toast.makeText(this, "Clé publique copiée.", Toast.LENGTH_SHORT).show()
+            }
+        }, matchWrap().apply { topMargin = dp(8) })
+
+        statusView = text(
+            "Étape 1 : génère la clé publique, puis enregistre-la comme pair sur le serveur. Ensuite, renseigne la clé publique du serveur.",
+            12f, Color.rgb(64, 160, 255), false
+        ).apply { setPadding(0, dp(16), 0, dp(12)) }
+        root.addView(statusView)
+
+        connectButton = actionButton("CONNECTER LE RELAIS") { requestConnect() }
+        connectButton.isEnabled = games.isNotEmpty()
+        root.addView(connectButton, matchWrap())
+
+        root.addView(actionButton("DÉCONNECTER WIREGUARD") {
+            disconnectRelay()
+        }, matchWrap().apply { topMargin = dp(8) })
+
+        if (games.isEmpty()) {
+            status("Aucune application de jeu installée et détectable par Android.", warning = true)
+        }
+    }
+
+    private fun generateClientPublicKey() {
+        status("Création ou déverrouillage de l'identité locale…")
+        executor.execute {
+            try {
+                val publicKey = WireGuardRelayClient.clientPublicKey(applicationContext)
+                runOnUiThread {
+                    clientPublicKeyValue.text = publicKey
+                    clientPublicKeyReady = true
+                    status("Clé publique prête. Ajoute-la au serveur comme pair avant la connexion.")
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    clientPublicKeyReady = false
+                    status("Impossible de préparer l'identité : ${error.message ?: "erreur inconnue"}", warning = true)
+                }
+            }
+        }
+    }
+
+    private fun requestConnect() {
+        if (!clientPublicKeyReady) {
+            status("Génère et enregistre d'abord la clé publique sur le serveur.", warning = true)
+            return
+        }
+        val profile = try {
+            buildProfile()
+        } catch (error: Exception) {
+            status(error.message ?: "Paramètres du relais invalides.", warning = true)
+            return
+        }
+        pendingProfile = profile
+        val consentIntent = VpnService.prepare(this)
+        if (consentIntent != null) {
+            status("Autorisation VPN Android requise.")
+            startActivityForResult(consentIntent, consentRequestCode)
+        } else {
+            startRelayConnection(profile)
+        }
+    }
+
+    private fun buildProfile(): WireGuardRelayProfile {
+        val game = gameSpinner.selectedItem as? RelayGameChoice
+            ?: throw IllegalArgumentException("Sélectionne une application de jeu.")
+        val host = endpointInput.text.toString().trim()
+        val port = portInput.text.toString().trim().toIntOrNull()
+            ?: throw IllegalArgumentException("Le port UDP doit être un nombre.")
+        val peerKey = peerPublicKeyInput.text.toString().trim()
+        val addresses = addressesInput.text.toString().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val dns = dnsInput.text.toString().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+        return WireGuardRelayProfile(
+            interfaceAddressesCidr = addresses,
+            dnsServers = dns,
+            peerPublicKey = peerKey,
+            endpointHost = host,
+            endpointPort = port,
+            selectedGamePackage = game.packageName
+        )
+    }
+
+    private fun startRelayConnection(profile: WireGuardRelayProfile) {
+        connectButton.isEnabled = false
+        status("Validation du profil et transfert exclusif HEV → WireGuard…")
+        executor.execute {
+            try {
+                val state = WireGuardRelayClient.connect(applicationContext, profile)
+                runOnUiThread {
+                    connectButton.isEnabled = true
+                    if (state == Tunnel.State.UP) {
+                        status("Backend WireGuard : UP. Le handshake doit encore être vérifié côté serveur.")
+                    } else {
+                        status("WireGuard n'a pas confirmé l'état actif.", warning = true)
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    connectButton.isEnabled = true
+                    status("Connexion refusée : ${error.message ?: "erreur inconnue"}", warning = true)
+                }
+            }
+        }
+    }
+
+    private fun disconnectRelay() {
+        connectButton.isEnabled = false
+        status("Arrêt WireGuard demandé…")
+        executor.execute {
+            try {
+                val state = WireGuardRelayClient.disconnect()
+                runOnUiThread {
+                    connectButton.isEnabled = true
+                    status(if (state == Tunnel.State.DOWN) "WireGuard arrêté." else "État WireGuard : $state")
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    connectButton.isEnabled = true
+                    status("Échec de l'arrêt : ${error.message ?: "erreur inconnue"}", warning = true)
+                }
+            }
+        }
+    }
+
+    @Deprecated("Retained for compatibility with the current Activity consent flow.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != consentRequestCode) return
+        val profile = pendingProfile
+        pendingProfile = null
+        if (resultCode == RESULT_OK && profile != null) {
+            startRelayConnection(profile)
+        } else {
+            status("Autorisation VPN refusée ou annulée. Aucun relais démarré.", warning = true)
+        }
+    }
+
+    private fun loadInstalledGames(): List<RelayGameChoice> {
+        val launchIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return packageManager.queryIntentActivities(launchIntent, 0)
+            .mapNotNull { resolved ->
+                val info = resolved.activityInfo ?: return@mapNotNull null
+                val appInfo = info.applicationInfo
+                if (info.packageName == packageName) return@mapNotNull null
+                if ((appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) return@mapNotNull null
+                if (appInfo.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) return@mapNotNull null
+                RelayGameChoice(resolved.loadLabel(packageManager).toString(), info.packageName)
+            }
+            .distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    private fun field(parent: LinearLayout, label: String, hint: String): EditText {
+        parent.addView(text(label, 12f, Color.rgb(160, 174, 195), true).apply {
+            setPadding(0, dp(10), 0, dp(5))
+        })
+        return EditText(this).apply {
+            setSingleLine(true)
+            setText(hint)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(64, 160, 255))
+            parent.addView(this, matchWrap())
+        }
+    }
+
+    private fun actionButton(label: String, action: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(35, 105, 180))
+            setOnClickListener { action() }
+        }
+
+    private fun text(value: String, size: Float, color: Int, bold: Boolean): TextView =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            gravity = Gravity.START
+            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+
+    private fun status(value: String, warning: Boolean = false) {
+        if (!::statusView.isInitialized) return
+        statusView.text = value
+        statusView.setTextColor(
+            if (warning) Color.rgb(255, 190, 110) else Color.rgb(64, 160, 255)
+        )
+    }
+
+    private fun matchWrap() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+    )
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    override fun onDestroy() {
+        executor.shutdown()
+        super.onDestroy()
+    }
+}
