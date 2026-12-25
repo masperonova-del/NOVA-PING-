@@ -1,5 +1,8 @@
 package com.novaping.app
 
+import android.content.Context
+import com.wireguard.android.backend.Tunnel
+
 /**
  * Public relay parameters. This model deliberately has no client private-key
  * field; the device identity store injects that key only while building the
@@ -16,7 +19,7 @@ internal data class WireGuardRelayProfile(
 )
 
 /**
- * Small app-facing boundary for a NOVA-managed relay connection.
+ * App-facing boundary for a NOVA-managed relay connection.
  *
  * Calls are synchronous and must be dispatched from a worker thread. Android
  * VPN consent must already have been granted before connect() is called.
@@ -25,21 +28,18 @@ internal object WireGuardRelayClient {
     fun clientPublicKey(context: Context): String =
         WireGuardClientIdentityStore.publicKey(context)
 
-    fun connect(context: Context, profile: WireGuardRelayProfile): com.wireguard.android.backend.Tunnel.State {
+    fun connect(context: Context, profile: WireGuardRelayProfile): Tunnel.State {
+        // The config contains the private key only in memory. Never log or persist it.
         val transientConfig = WireGuardClientIdentityStore.buildConfig(context, profile)
-        return try {
-            WireGuardEngine.start(context.applicationContext, transientConfig)
-        } finally {
-            // Kotlin strings cannot be reliably zeroized; do not retain, log,
-            // or persist transientConfig beyond the backend start call.
-        }
+        return WireGuardEngine.start(context.applicationContext, transientConfig)
     }
 
-    fun disconnect(): com.wireguard.android.backend.Tunnel.State =
-        WireGuardEngine.stop()
+    fun disconnect(): Tunnel.State = WireGuardEngine.stop()
+
+    fun state(): Tunnel.State = WireGuardEngine.state()
 
     fun deleteClientIdentity(context: Context) {
-        check(WireGuardEngine.state() != com.wireguard.android.backend.Tunnel.State.UP) {
+        check(WireGuardEngine.state() != Tunnel.State.UP) {
             "Arrête le tunnel WireGuard avant de supprimer l'identité"
         }
         WireGuardClientIdentityStore.deleteIdentity(context)
