@@ -15,6 +15,8 @@ internal data class GameEndpointObservationSessionSummary(
     val totalRecordedObservations: Long,
     val retainedObservations: Int,
     val evictedObservations: Long,
+    val aggregatedEndpointCount: Int,
+    val droppedPhaseAggregateObservations: Long,
     val matchWindowId: String?,
     val matchStartedAtEpochMs: Long?,
     val matchEndedAtEpochMs: Long?,
@@ -41,7 +43,7 @@ internal class GameEndpointObservationSession(
      * whole session. Memory remains bounded by the number of distinct endpoints.
      */
     private val phaseAggregates = LinkedHashMap<String, GameEndpointPhaseAggregate>()
-    private var phaseAggregateEvictedEndpoints = 0L
+    private var droppedPhaseAggregateObservations = 0L
     private var currentPhase = GameSessionPhase.UNKNOWN
     private var currentMatchWindowId: String? = null
     private var matchStartedAtEpochMs: Long? = null
@@ -108,7 +110,7 @@ internal class GameEndpointObservationSession(
         var aggregate = phaseAggregates[key]
         if (aggregate == null) {
             if (phaseAggregates.size >= DEFAULT_MAX_AGGREGATED_ENDPOINTS) {
-                phaseAggregateEvictedEndpoints += 1
+                droppedPhaseAggregateObservations += 1
                 return
             }
             aggregate = GameEndpointPhaseAggregate(
@@ -167,7 +169,7 @@ internal class GameEndpointObservationSession(
         GameSessionEvidenceEngine.evaluateAggregates(phaseAggregates.values.toList())
 
     @Synchronized
-    fun phaseAggregateEvictedEndpointCount(): Long = phaseAggregateEvictedEndpoints
+    fun droppedPhaseAggregateObservationCount(): Long = droppedPhaseAggregateObservations
 
     @Synchronized
     fun observationCount(): Int = observations.size
@@ -183,6 +185,8 @@ internal class GameEndpointObservationSession(
             totalRecordedObservations = totalRecordedObservations,
             retainedObservations = observations.size,
             evictedObservations = evictedObservations,
+            aggregatedEndpointCount = phaseAggregates.size,
+            droppedPhaseAggregateObservations = droppedPhaseAggregateObservations,
             matchWindowId = currentMatchWindowId,
             matchStartedAtEpochMs = matchStartedAtEpochMs,
             matchEndedAtEpochMs = matchEndedAtEpochMs,
@@ -209,7 +213,7 @@ internal class GameEndpointObservationSession(
     fun clear() {
         observations.clear()
         phaseAggregates.clear()
-        phaseAggregateEvictedEndpoints = 0L
+        droppedPhaseAggregateObservations = 0L
         currentPhase = GameSessionPhase.UNKNOWN
         currentMatchWindowId = null
         matchStartedAtEpochMs = null
