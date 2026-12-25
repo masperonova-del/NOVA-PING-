@@ -76,9 +76,13 @@ internal class WireGuardRelayActivity : Activity() {
         addressesInput = field(root, "Adresses de l'interface (séparées par des virgules)", "10.77.0.2/32, fd77:77:77::2/128")
         dnsInput = field(root, "DNS (séparés par des virgules)", "1.1.1.1, 2606:4700:4700::1111")
 
-        root.addView(text("APPLICATION DE JEU", 12f, Color.rgb(160, 174, 195), true).apply {
+        root.addView(text("APPLICATION À ROUTER", 12f, Color.rgb(160, 174, 195), true).apply {
             setPadding(0, dp(12), 0, dp(6))
         })
+        root.addView(text(
+            "Les jeux sont classés en premier. Les autres applications utilisateur lançables sont aussi proposées si Android ne les identifie pas comme jeux.",
+            11f, Color.LTGRAY, false
+        ).apply { setPadding(0, 0, 0, dp(6)) })
         gameSpinner = Spinner(this)
         val games = loadInstalledGames()
         gameSpinner.adapter = ArrayAdapter(
@@ -134,7 +138,7 @@ internal class WireGuardRelayActivity : Activity() {
         }, matchWrap().apply { topMargin = dp(8) })
 
         if (games.isEmpty()) {
-            status("Aucune application de jeu installée et détectable par Android.", warning = true)
+            status("Aucune application utilisateur avec une activité de lancement n'a été détectée.", warning = true)
         }
     }
 
@@ -260,12 +264,18 @@ internal class WireGuardRelayActivity : Activity() {
                 val info = resolved.activityInfo ?: return@mapNotNull null
                 val appInfo = info.applicationInfo
                 if (info.packageName == packageName) return@mapNotNull null
-                if ((appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) return@mapNotNull null
-                if (appInfo.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) return@mapNotNull null
-                RelayGameChoice(resolved.loadLabel(packageManager).toString(), info.packageName)
+                val isGame = appInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
+                val isSystemApp = (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                if (isSystemApp && !isGame) return@mapNotNull null
+                val label = resolved.loadLabel(packageManager).toString()
+                val displayLabel = if (isGame) "$label • jeu" else "$label • application"
+                RelayGameChoice(displayLabel, info.packageName)
             }
             .distinctBy { it.packageName }
-            .sortedBy { it.label.lowercase() }
+            .sortedWith(
+                compareBy<RelayGameChoice> { if (it.label.endsWith("• jeu")) 0 else 1 }
+                    .thenBy { it.label.lowercase() }
+            )
     }
 
     private fun field(parent: LinearLayout, label: String, hint: String): EditText {
