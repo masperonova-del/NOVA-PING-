@@ -231,10 +231,6 @@ class MainActivity : Activity() {
         window.navigationBarColor = backgroundColor
         window.decorView.systemUiVisibility = 0
 
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(backgroundColor)
-            isFillViewport = true
-        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(24), dp(20), dp(28))
@@ -922,9 +918,170 @@ class MainActivity : Activity() {
             11f, mutedColor, false, Gravity.CENTER
         ).apply { setPadding(dp(4), dp(18), dp(4), 0) })
 
-        scroll.addView(root)
-        setContentView(scroll)
+        // Reorganize the existing feature cards into focused destinations.
+        // Views and listeners are moved, not recreated: diagnostic state and callbacks stay intact.
+        val originalChildren = (0 until root.childCount).map { root.getChildAt(it) }
+        val headerChildren = originalChildren.take(5)
+        val sectionChildren = originalChildren.drop(5)
+        root.removeAllViews()
+        headerChildren.forEach { root.addView(it) }
+
+        val pageContainers = linkedMapOf(
+            "ACCUEIL" to LinearLayout(this).apply { orientation = LinearLayout.VERTICAL },
+            "JEUX" to LinearLayout(this).apply { orientation = LinearLayout.VERTICAL },
+            "TUNNEL" to LinearLayout(this).apply { orientation = LinearLayout.VERTICAL },
+            "DONNÉES" to LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        )
+        var activePageKey = "ACCUEIL"
+        sectionChildren.forEach { child ->
+            if (child is TextView) {
+                val heading = child.text?.toString().orEmpty()
+                activePageKey = when {
+                    heading.startsWith("TABLEAU DE BORD") ||
+                        heading.startsWith("WI-FI LOCK") ||
+                        heading.startsWith("MOBILE DATA LOCK") ||
+                        heading.startsWith("SURVEILLANCE RÉSEAU") -> "ACCUEIL"
+                    heading.startsWith("GAME INTELLIGENCE") ||
+                        heading.startsWith("COMPARAISON DE DESTINATIONS") ||
+                        heading.startsWith("ROUTE ENGINE") -> "JEUX"
+                    heading.startsWith("TUNNEL VPN") ||
+                        heading.startsWith("DIAGNOSTIC INTERNE DU TUNNEL") ||
+                        heading.startsWith("MOTEUR DE TUNNEL") -> "TUNNEL"
+                    heading.startsWith("HISTORIQUE LOCAL") ||
+                        heading.startsWith("DÉTAILS DES MESURES") ||
+                        heading.startsWith("FEUILLE DE ROUTE") ||
+                        heading.startsWith("TRANSPARENCE :") -> "DONNÉES"
+                    else -> activePageKey
+                }
+            }
+            pageContainers.getValue(activePageKey).addView(child)
+        }
+
+        val pageIntros = listOf(
+            Triple("ACCUEIL", "VOTRE CONNEXION", "État du réseau et contrôle de la connexion."),
+            Triple("JEUX", "INTELLIGENCE DE JEU", "Analyse des destinations et des chemins réseau. Les mesures HTTPS ne représentent pas le ping d'une partie."),
+            Triple("TUNNEL", "NOVA TUNNEL", "Contrôle du tunnel local et diagnostic de son fonctionnement."),
+            Triple("DONNÉES", "VOS DONNÉES", "Historique local, détails des mesures et transparence.")
+        )
+        pageIntros.forEach { (key, title, subtitle) ->
+            val intro = card().apply {
+                setPadding(dp(15), dp(14), dp(15), dp(14))
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(Color.rgb(19, 43, 70), panelColor)
+                ).apply {
+                    cornerRadius = dp(15).toFloat()
+                    setStroke(dp(1), Color.rgb(49, 82, 119))
+                }
+                elevation = dp(1).toFloat()
+            }
+            intro.addView(label(title, 13f, Color.WHITE, true, Gravity.START).apply {
+                letterSpacing = 0.08f
+            })
+            intro.addView(label(subtitle, 11f, mutedColor, false, Gravity.START).apply {
+                setPadding(0, dp(5), 0, 0)
+            })
+            pageContainers.getValue(key).addView(intro, 0)
+        }
+
+        val navigation = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        val pageHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        pageContainers.forEach { (key, page) ->
+            page.visibility = if (key == "ACCUEIL") android.view.View.VISIBLE else android.view.View.GONE
+            pageHost.addView(page, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        val tabButtons = linkedMapOf<String, Button>()
+        val pageScroll = ScrollView(this).apply {
+            setBackgroundColor(backgroundColor)
+            isFillViewport = true
+            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        fun updateNavigation(selectedKey: String) {
+            pageContainers.forEach { (key, page) ->
+                page.visibility = if (key == selectedKey) android.view.View.VISIBLE else android.view.View.GONE
+            }
+            tabButtons.forEach { (key, button) ->
+                val selected = key == selectedKey
+                button.isSelected = selected
+                button.contentDescription = "${key}, onglet ${if (selected) "sélectionné" else "non sélectionné"}"
+                button.background = GradientDrawable().apply {
+                    setColor(if (selected) accentColor else panelColor)
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), if (selected) Color.rgb(94, 157, 255) else Color.rgb(37, 53, 76))
+                }
+                button.setTextColor(if (selected) Color.WHITE else mutedColor)
+            }
+            pageScroll.scrollTo(0, 0)
+            val selectedPage = pageContainers.getValue(selectedKey)
+            if (selectedPage.isAttachedToWindow && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                selectedPage.alpha = 0f
+                selectedPage.translationY = dp(8).toFloat()
+                selectedPage.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+            }
+        }
+        listOf(
+            "ACCUEIL" to "ACCUEIL",
+            "JEUX" to "JEUX",
+            "TUNNEL" to "TUNNEL",
+            "DONNÉES" to "DONNÉES"
+        ).forEach { (key, title) ->
+            val button = Button(this).apply {
+                text = title
+                isAllCaps = false
+                textSize = 10f
+                minWidth = 0
+                minHeight = dp(42)
+                setPadding(dp(3), dp(6), dp(3), dp(6))
+                typeface = Typeface.DEFAULT_BOLD
+                background = GradientDrawable().apply {
+                    setColor(if (key == "ACCUEIL") accentColor else panelColor)
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), if (key == "ACCUEIL") Color.rgb(94, 157, 255) else Color.rgb(37, 53, 76))
+                }
+                setTextColor(if (key == "ACCUEIL") Color.WHITE else mutedColor)
+                setOnClickListener { updateNavigation(key) }
+            }
+            tabButtons[key] = button
+            navigation.addView(button, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                if (key != "DONNÉES") marginEnd = dp(6)
+            })
+        }
+
+        pageScroll.addView(pageHost, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        // Keep the brand header and destination tabs visible while feature content scrolls.
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(backgroundColor)
+        }
+        screen.addView(root, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        screen.addView(navigation, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        screen.addView(pageScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ))
+        setContentView(screen)
         NovaMotion.animateEntrance(root)
+        NovaMotion.animateEntrance(pageContainers.getValue("ACCUEIL"))
     }
 
     private fun transportName(capabilities: NetworkCapabilities?): String = when {
