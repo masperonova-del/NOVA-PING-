@@ -1000,6 +1000,11 @@ class MainActivity : Activity() {
             ))
         }
         val tabButtons = linkedMapOf<String, Button>()
+        val pageScroll = ScrollView(this).apply {
+            setBackgroundColor(backgroundColor)
+            isFillViewport = true
+            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
         fun updateNavigation(selectedKey: String) {
             pageContainers.forEach { (key, page) ->
                 page.visibility = if (key == selectedKey) android.view.View.VISIBLE else android.view.View.GONE
@@ -1051,11 +1056,6 @@ class MainActivity : Activity() {
             })
         }
 
-        val pageScroll = ScrollView(this).apply {
-            setBackgroundColor(backgroundColor)
-            isFillViewport = true
-            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        }
         pageScroll.addView(pageHost, ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
