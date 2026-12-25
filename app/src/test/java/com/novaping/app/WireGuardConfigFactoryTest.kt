@@ -14,7 +14,7 @@ class WireGuardConfigFactoryTest {
         packageName: String = "com.activision.callofduty.shooter"
     ) = WireGuardRelayParameters(
         interfacePrivateKey = key(1),
-        interfaceAddressCidr = "10.66.0.2/32",
+        interfaceAddressesCidr = listOf("10.66.0.2/32"),
         dnsServers = listOf("1.1.1.1", "2606:4700:4700::1111"),
         peerPublicKey = key(2),
         endpointHost = "relay.example.net",
@@ -30,6 +30,16 @@ class WireGuardConfigFactoryTest {
         assertTrue(config.contains("AllowedIPs = 0.0.0.0/0, ::/0"))
         assertTrue(config.contains("Endpoint = relay.example.net:51820"))
         assertFalse(config.contains("ExcludedApplications"))
+    }
+
+    @Test
+    fun buildsDualStackInterfaceAddressConfig() {
+        val config = WireGuardConfigFactory.build(
+            parameters().copy(
+                interfaceAddressesCidr = listOf("10.77.0.2/32", "fd77:77:77::2/128")
+            )
+        )
+        assertTrue(config.contains("Address = 10.77.0.2/32, fd77:77:77::2/128"))
     }
 
     @Test
@@ -50,7 +60,25 @@ class WireGuardConfigFactoryTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsInvalidInterfaceCidr() {
-        WireGuardConfigFactory.build(parameters().copy(interfaceAddressCidr = "10.999.0.2/32"))
+        WireGuardConfigFactory.build(parameters().copy(interfaceAddressesCidr = listOf("10.999.0.2/32")))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsAnyInvalidAddressInDualStackList() {
+        WireGuardConfigFactory.build(
+            parameters().copy(
+                interfaceAddressesCidr = listOf("10.77.0.2/32", "fd77:77:77::2/129")
+            )
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsDuplicateInterfaceAddresses() {
+        WireGuardConfigFactory.build(
+            parameters().copy(
+                interfaceAddressesCidr = listOf("10.77.0.2/32", "10.77.0.2/32")
+            )
+        )
     }
 
     @Test(expected = IllegalArgumentException::class)
