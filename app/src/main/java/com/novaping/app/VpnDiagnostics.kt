@@ -293,13 +293,17 @@ internal class VpnDiagnosticTracker {
         if (bindFailures > 0 || addressMismatches > 0) return "MISMATCH"
         val bound = totalSocketOutcome(socketNetworkBindingResults, "bound")
         val matched = totalSocketOutcome(socketLocalAddressVerificationResults, "matched")
+        val addressChecksUnavailable =
+            totalSocketOutcome(socketLocalAddressVerificationResults, "unavailable") +
+                totalSocketOutcome(socketLocalAddressVerificationResults, "not_requested")
+        val bindingsNotRequested = totalSocketOutcome(socketNetworkBindingResults, "not_requested")
         return when {
             networkPathSelectionSource == "Réseau Android par défaut" ->
                 "PARTIAL — réseau Android par défaut, sans liaison explicite"
             networkPathUnderlyingConfigured &&
                 networkPathGamePackageRouted &&
                 networkPathSelectionSource != "aucune" &&
-                bound > 0 && matched > 0 ->
+                bound > 0 && matched > 0 && addressChecksUnavailable == 0 && bindingsNotRequested == 0 ->
                 "SOCKET_PATH_MATCHED — sockets amont vérifiés, pas de preuve paquet par paquet CODM"
             else -> "PARTIAL — preuves de liaison ou de source insuffisantes"
         }
@@ -494,8 +498,8 @@ internal class VpnDiagnosticTracker {
         appendLine("NETWORK PATH VERIFICATION :")
         appendLine("Transport physique retenu : $networkPathTransport")
         appendLine("Origine de la sélection : $networkPathSelectionSource")
-        appendLine("Réseau sous-jacent explicitement configuré : ${if (networkPathUnderlyingConfigured) "oui" else "non"}")
-        appendLine("Application de jeu incluse dans le routage VPN : ${if (networkPathGamePackageRouted) "oui" else "non"}")
+        appendLine("Réseau sous-jacent paramétré dans Builder : ${if (networkPathUnderlyingConfigured) "oui" else "non"}")
+        appendLine("Application de jeu ajoutée à la configuration VPN : ${if (networkPathGamePackageRouted) "oui" else "non"}")
         appendLine("Verrou de sélection actif : ${if (networkPathSelectionLockEnabled) "oui" else "non"}")
         appendLine("Verdict : ${networkPathVerdict()}")
         appendLine("Refus protect() avec autorisation présente : ${formatCategories(socketProtectionRejectedWithAuthorizationPresent)}")
