@@ -3178,19 +3178,21 @@ class MainActivity : Activity() {
                 val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
                 val appInfo = activityInfo.applicationInfo
                 if (activityInfo.packageName == packageName) return@mapNotNull null
-                if ((appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) {
-                    return@mapNotNull null
-                }
-                if (appInfo.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) {
-                    return@mapNotNull null
-                }
+                val isGame = appInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
+                val isSystemApp = (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                if (isSystemApp && !isGame) return@mapNotNull null
+                val appLabel = resolveInfo.loadLabel(packageManager).toString()
                 InstalledLaunchableApp(
-                    label = resolveInfo.loadLabel(packageManager).toString(),
+                    label = if (isGame) "$appLabel • jeu" else "$appLabel • application",
                     packageName = activityInfo.packageName
                 )
             }
             .distinctBy { it.packageName }
-            .sortedBy { it.label.lowercase(Locale.getDefault()) }
+            .sortedWith(
+                compareBy<InstalledLaunchableApp> {
+                    if (it.label.endsWith("• jeu")) 0 else 1
+                }.thenBy { it.label.lowercase(Locale.getDefault()) }
+            )
     }
 
     private fun requestVpnConsent() {
