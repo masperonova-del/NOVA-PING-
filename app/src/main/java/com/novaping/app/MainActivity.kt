@@ -970,7 +970,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
         }
         pageContainers.forEach { (key, page) ->
-            page.visibility = if (key == "ACCUEIL") ViewGroup.VISIBLE else ViewGroup.GONE
+            page.visibility = if (key == "ACCUEIL") android.view.View.VISIBLE else android.view.View.GONE
             pageHost.addView(page, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -979,7 +979,7 @@ class MainActivity : Activity() {
         val tabButtons = linkedMapOf<String, Button>()
         fun updateNavigation(selectedKey: String) {
             pageContainers.forEach { (key, page) ->
-                page.visibility = if (key == selectedKey) ViewGroup.VISIBLE else ViewGroup.GONE
+                page.visibility = if (key == selectedKey) android.view.View.VISIBLE else android.view.View.GONE
             }
             tabButtons.forEach { (key, button) ->
                 val selected = key == selectedKey
@@ -991,7 +991,7 @@ class MainActivity : Activity() {
                 button.setTextColor(if (selected) Color.WHITE else mutedColor)
             }
             val selectedPage = pageContainers.getValue(selectedKey)
-            if (selectedPage.isAttachedToWindow && ValueAnimator.areAnimatorsEnabled()) {
+            if (selectedPage.isAttachedToWindow && android.animation.ValueAnimator.areAnimatorsEnabled()) {
                 selectedPage.alpha = 0f
                 selectedPage.translationY = dp(8).toFloat()
                 selectedPage.animate().alpha(1f).translationY(0f).setDuration(180L).start()
