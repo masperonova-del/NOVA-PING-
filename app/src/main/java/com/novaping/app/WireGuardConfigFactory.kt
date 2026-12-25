@@ -5,14 +5,14 @@ import java.net.Inet6Address
 import java.net.InetAddress
 
 /**
- * Builds a transient WireGuard client configuration for a single selected game.
+ * Builds a transient WireGuard client configuration for one selected game.
  *
- * The returned text contains the interface private key. Callers must keep it in
- * memory only, never log it, persist it in preferences, or commit it.
+ * The returned text contains the interface private key. Callers must keep it
+ * in memory only and must never log or persist the generated configuration.
  */
 internal data class WireGuardRelayParameters(
     val interfacePrivateKey: String,
-    val interfaceAddressCidr: String,
+    val interfaceAddressesCidr: List<String>,
     val dnsServers: List<String>,
     val peerPublicKey: String,
     val endpointHost: String,
@@ -28,7 +28,7 @@ internal object WireGuardConfigFactory {
     )
     private val ipv4Pattern = Regex("(?:[0-9]{1,3}\\.){3}[0-9]{1,3}")
     private val ipv6Pattern = Regex("[0-9A-Fa-f:]+")
-    
+
     fun build(parameters: WireGuardRelayParameters): String {
         require(isWireGuardKey(parameters.interfacePrivateKey)) {
             "Clé privée WireGuard invalide"
@@ -36,8 +36,12 @@ internal object WireGuardConfigFactory {
         require(isWireGuardKey(parameters.peerPublicKey)) {
             "Clé publique du relais invalide"
         }
-        require(isCidr(parameters.interfaceAddressCidr)) {
-            "Adresse d'interface CIDR invalide"
+        require(
+            parameters.interfaceAddressesCidr.isNotEmpty() &&
+                parameters.interfaceAddressesCidr.distinct().size == parameters.interfaceAddressesCidr.size &&
+                parameters.interfaceAddressesCidr.all(::isCidr)
+        ) {
+            "Les adresses d'interface doivent être une liste CIDR valide sans doublons"
         }
         require(parameters.dnsServers.isNotEmpty() && parameters.dnsServers.all(::isIpAddress)) {
             "Les DNS doivent être des adresses IP numériques"
@@ -67,7 +71,7 @@ internal object WireGuardConfigFactory {
         return """
             [Interface]
             PrivateKey = ${parameters.interfacePrivateKey}
-            Address = ${parameters.interfaceAddressCidr}
+            Address = ${parameters.interfaceAddressesCidr.joinToString(", ")}
             DNS = $dns
             IncludedApplications = ${parameters.selectedGamePackage}
 
@@ -102,8 +106,7 @@ internal object WireGuardConfigFactory {
         val address = parts[0]
         return when {
             ipv4Pattern.matches(address) -> prefix in 0..32 && isValidIpv4(address)
-            address.contains(":") && isValidIpv6(address) ->
-                prefix in 0..128
+            address.contains(":") && isValidIpv6(address) -> prefix in 0..128
             else -> false
         }
     }
