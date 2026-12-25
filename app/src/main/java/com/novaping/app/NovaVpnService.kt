@@ -380,16 +380,6 @@ internal class NovaVpnService : VpnService() {
             else -> "Autre"
         }
         endpointObservationSession?.setNetworkIdentity(underlyingLabel, underlying.networkHandle)
-        VpnDiagnostics.tracker.setNetworkPathConfiguration(
-            transport = underlyingLabel,
-            selectionSource = when {
-                pathSelectionRequested -> "NOVA PATH"
-                mobileLockRequested -> "Mobile Data Lock"
-                else -> "Réseau Android par défaut"
-            },
-            gamePackageRouted = true,
-            selectionLockEnabled = mobileTransportPreferenceEnabled
-        )
         VpnDiagnostics.tracker.setStartupStage("DNS_CONFIGURATION")
         val linkProperties: LinkProperties = connectivity.getLinkProperties(underlying)
             ?: throw IllegalStateException("Configuration du réseau indisponible")
@@ -426,6 +416,16 @@ internal class NovaVpnService : VpnService() {
             .addRoute("::", 0)
             .addAllowedApplication(gamePackage)
         // The game package is explicitly included in this per-app VPN route.
+        VpnDiagnostics.tracker.setNetworkPathConfiguration(
+            transport = underlyingLabel,
+            selectionSource = when {
+                pathSelectionRequested -> "NOVA PATH"
+                mobileLockRequested -> "Mobile Data Lock"
+                else -> "Réseau Android par défaut"
+            },
+            gamePackageRouted = true,
+            selectionLockEnabled = mobileTransportPreferenceEnabled
+        )
 
         VpnDiagnostics.tracker.recordVpnUnderlyingNetworkConfigured(false)
         // Configure the VPN's underlying network before establish().
