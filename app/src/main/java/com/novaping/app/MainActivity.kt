@@ -3178,21 +3178,18 @@ class MainActivity : Activity() {
                 val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
                 val appInfo = activityInfo.applicationInfo
                 if (activityInfo.packageName == packageName) return@mapNotNull null
-                val isGame = appInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
-                val isSystemApp = (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
-                if (isSystemApp && !isGame) return@mapNotNull null
-                val appLabel = resolveInfo.loadLabel(packageManager).toString()
+                // Keep the main NOVA PING tunnel restricted to apps Android identifies as games.
+                // The broader user-app fallback belongs only to the dedicated WireGuard setup screen.
+                if (appInfo.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) {
+                    return@mapNotNull null
+                }
                 InstalledLaunchableApp(
-                    label = if (isGame) "$appLabel • jeu" else "$appLabel • application",
+                    label = resolveInfo.loadLabel(packageManager).toString(),
                     packageName = activityInfo.packageName
                 )
             }
             .distinctBy { it.packageName }
-            .sortedWith(
-                compareBy<InstalledLaunchableApp> {
-                    if (it.label.endsWith("• jeu")) 0 else 1
-                }.thenBy { it.label.lowercase(Locale.getDefault()) }
-            )
+            .sortedBy { it.label.lowercase(Locale.getDefault()) }
     }
 
     private fun requestVpnConsent() {
