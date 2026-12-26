@@ -18,10 +18,11 @@ It returns a `BoostAssessment` containing:
 - Public HTTPS control endpoints are not game match servers.
 - A game profile does not establish that a game's server endpoints are known.
 - No CODM match-server ping is claimed unless independently verified measurement evidence exists.
-- No traffic is redirected and no VPN session is started.
-- `routingAvailable` and `vpnConsentRequired` remain false because no VPN service is implemented.
-- The presence of a WireGuard library is not proof of an operational tunnel.
-- Recommendations are advisory; the engine does not modify Android network settings.
+- This assessment layer does not redirect traffic, start a VPN session, or invoke a relay.
+- `routingAvailable` and `vpnConsentRequired` remain false in the returned assessment because NOVA BOOST is not connected to a routing lifecycle.
+- Separate HEV `VpnService` and WireGuard tunnel paths exist elsewhere in the application; their presence does not mean NOVA BOOST controls them or that a remote relay is provisioned.
+- A WireGuard backend state of `UP` is not proof of a successful remote handshake or a performance benefit.
+- Recommendations are advisory; this engine does not modify Android network settings.
 
 ## State model
 

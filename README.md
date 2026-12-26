@@ -201,3 +201,30 @@ La surveillance de stabilité est exécutée par un service Android démarré ex
 **Limite de cadence :** les relevés périodiques visent environ 60 secondes mais peuvent être retardés pendant la veille profonde Android ; il ne s'agit pas d'un échantillonnage garanti à la seconde près.
 
 **Validation :** les tests automatisés et la compilation CI valident les modèles et le code compilé. Le comportement des callbacks simultanés, les notifications et la continuité du service doivent encore être confirmés sur un appareil réel. Le service reste soumis aux restrictions Android et des constructeurs.
+
+## État actuel du produit — 26 décembre 2026
+
+La version Android déclarée dans `app/build.gradle.kts` sur la branche de développement examinée est **1.23.0-dev** (versionCode **37**). Le README conserve ci-dessus l'historique des versions antérieures ; cette section décrit l'état transversal observé dans le code, sans remplacer cet historique.
+
+### Capacités présentes dans le code
+
+- Diagnostic HTTPS vers des points de contrôle publics, avec un plan de 25 tentatives par destination et des statistiques de médiane, P95 observé et variation.
+- Analyse de phases DNS, TCP, TLS et réponse HTTP vers des destinations de contrôle.
+- Comparaison manuelle DIRECT / CANDIDATE avec provenance réseau, trois paires requises et contrôles de comparabilité.
+- Observation facultative et limitée aux métadonnées d'en-tête TCP/UDP du jeu sélectionné pendant une session VPN HEV ; consentement distinct, désactivée par défaut, tampon mémoire borné à 512 observations.
+- Moteur NOVA BOOST consultatif : il évalue les preuves et recommandations, mais ne constitue pas un moteur de routage actif.
+- Intégration du backend WireGuard et écran de configuration ; l'état backend UP ne suffit pas à certifier un handshake distant.
+
+### Limites produit non négociables
+
+- Les temps HTTPS, DNS/TCP/TLS/HTTP vers des services publics ne sont pas le ping d'un serveur de match.
+- Une adresse IP et un port observés pendant une session de jeu ne prouvent pas le rôle de serveur de match.
+- Une observation unidirectionnelle de paquets ne fournit ni RTT ni taux de perte de paquets validé.
+- Un verdict favorable de comparaison HTTPS ne prouve pas une amélioration en partie.
+- La présence d'un backend VPN ou son état local UP ne prouve pas à elle seule un relais distant fonctionnel ni une amélioration de performance.
+
+### Validation et publication
+
+La CI automatise les tests unitaires, les contrôles natifs, Android Lint et les compilations. Ces contrôles ne remplacent pas les essais sur appareils physiques. La certification des bascules Wi-Fi / données mobiles, de la continuité du tunnel, des jeux sélectionnés, du handshake WireGuard et de la performance en partie doit être consignée séparément dans la [matrice de certification](docs/PRODUCT-CERTIFICATION-MATRIX.md) et exécutée selon le [protocole de certification réseau sur appareil](docs/DEVICE-NETWORK-CERTIFICATION-PROTOCOL.md).
+
+Un APK Debug issu de la CI est un artefact de test. Une compilation Release réussie ne signifie pas qu'une publication signée, testée sur appareils réels et prête pour les utilisateurs a été effectuée.

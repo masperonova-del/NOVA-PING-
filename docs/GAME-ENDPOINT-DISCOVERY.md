@@ -47,7 +47,7 @@ The branch contains `GamePacketMetadataParser`, a pure Kotlin decoder for IP pac
 
 It handles IPv4 headers and IPv6 extension headers (including TCP/UDP after supported extension headers), rejects non-initial fragments, malformed lengths, unsupported transports, ambiguous local/remote direction and non-global address ranges. The parser does not retain packet bytes, expose payload data, open sockets, establish a VPN, forward traffic or observe the phone by itself.
 
-The existing WireGuard dependency is a WireGuard tunnel backend, not a generic passive packet-capture API. The current `WireGuardEngine` only detects the backend version. A future capture adapter still needs a correctly functioning full packet path before this parser can receive live game packets.
+The WireGuard dependency is a tunnel backend, not a generic passive packet-capture API. The current `WireGuardEngine` can start and stop an exclusive WireGuard tunnel from a validated profile, including a single selected game allowlist and a guarded HEV-to-WireGuard handoff. It does not supply the metadata observation queue: live game-header observations are collected through the separate HEV metadata tap. A backend state of `UP` is not, by itself, proof of a successful remote handshake or useful traffic.
 
 WireGuard Android embedding reference: https://github.com/WireGuard/wireguard-android
 
@@ -59,7 +59,7 @@ The forwarding-engine evaluation and activation gates are documented in [ADR-001
 
 The next stage is validation and productization of the connected observer:
 
-- expose the candidate list in the UI with a clear "observed endpoint — server role unconfirmed" label;
+- continue validating the candidate list already displayed in the tunnel screen under the heading "CANDIDATS OBSERVÉS — RÔLE SERVEUR NON CONFIRMÉ";
 - keep the dedicated in-app session opt-in independent from Android VPN authorization; it is implemented and defaults to off;
 - keep endpoint addresses in memory only, clear them when the tunnel stops, and require a separate explicit history opt-in before any persistence;
 - test the HEV tap and selected-package isolation on a real Android device with CODM in lobby and in a live match;
@@ -67,7 +67,7 @@ The next stage is validation and productization of the connected observer:
 - do not calculate match RTT or packet loss from one-way packet observations; those metrics need a separate, validated measurement method;
 - do not use candidate endpoints for routing or probing until their role and measurement method are independently validated.
 
-The HEV-to-registry connection is now implemented, but the candidate list is not yet exposed in the UI and is not used as a ping target. An endpoint still needs independent evidence of its match-server role before it can be labelled as a verified match server or used as a CODM ping target. The current session uses the CODM package mapping when the selected package is `com.activision.callofduty.shooter`; other selected packages are conservatively grouped as `other` until their package-to-game mapping is explicitly defined.
+The HEV-to-registry connection and a read-only candidate summary in the tunnel screen are implemented. Candidates are not used as ping targets or routing inputs. The list is capped at 20 displayed entries per refresh. An endpoint still needs independent evidence of its match-server role before it can be labelled as a verified match server or used as a CODM ping target. The current session uses the CODM package mapping when the selected package is `com.activision.callofduty.shooter`; other selected packages are conservatively grouped as `other` until their package-to-game mapping is explicitly defined.
 
 ## Non-goals
 
