@@ -213,6 +213,15 @@ static void test_bounded_spsc_queue(void)
         assert(output.remote_port == (uint16_t)(1000u + i));
     }
     assert(!np_metadata_queue_pop(&queue, &output));
+
+    /* Reuse the ring repeatedly after saturation and verify FIFO wraparound. */
+    for (i = 0; i < NP_METADATA_QUEUE_CAPACITY * 4u; ++i) {
+        input.remote_port = (uint16_t)(2000u + i);
+        assert(np_metadata_queue_push(&queue, &input));
+        assert(np_metadata_queue_pop(&queue, &output));
+        assert(output.remote_port == input.remote_port);
+    }
+    assert(np_metadata_queue_dropped(&queue) == 1u);
 }
 
 
