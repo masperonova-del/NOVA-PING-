@@ -854,6 +854,8 @@ internal class NovaVpnService : VpnService() {
         put("total_recorded_observations", summary.totalRecordedObservations)
         put("retained_observations", summary.retainedObservations)
         put("evicted_observations", summary.evictedObservations)
+        put("aggregated_endpoint_count", summary.aggregatedEndpointCount)
+        put("dropped_aggregate_observations", summary.droppedAggregateObservations)
     }.toString()
 
     /**
@@ -896,7 +898,7 @@ internal class NovaVpnService : VpnService() {
         sessionJsonOverride: String? = null
     ) {
         val payload = JSONArray()
-        session?.candidates()?.forEach { candidate ->
+        session?.cumulativeCandidates()?.forEach { candidate ->
             payload.put(JSONObject().apply {
                 put("address", candidate.remoteAddress)
                 put("port", candidate.remotePort)
