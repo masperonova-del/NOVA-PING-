@@ -87,6 +87,18 @@ diff --git a/src/hev-jni.c b/src/hev-jni.c
 +    return (jlong)hev_socks5_tunnel_metadata_dropped ();
 +}
 +
++JNIEXPORT jlong JNICALL
++Java_com_novaping_app_HevMetadataNative_nativeDroppedInput (JNIEnv *env, jobject thiz)
++{
++    return (jlong)hev_socks5_tunnel_metadata_dropped_input ();
++}
++
++JNIEXPORT jlong JNICALL
++Java_com_novaping_app_HevMetadataNative_nativeDroppedOutput (JNIEnv *env, jobject thiz)
++{
++    return (jlong)hev_socks5_tunnel_metadata_dropped_output ();
++}
++
 +/* Direct NOVA PING lifecycle: IDLE -> RESERVED -> RUNNING. */
 +static int nova_start_reserved;
 +static int nova_stop_pending;
@@ -229,6 +241,8 @@ diff --git a/src/hev-socks5-tunnel.h b/src/hev-socks5-tunnel.h
 +/* One consumer polls both bounded metadata queues. */
 +int hev_socks5_tunnel_metadata_poll (np_packet_metadata_t *record);
 +uint32_t hev_socks5_tunnel_metadata_dropped (void);
+++uint32_t hev_socks5_tunnel_metadata_dropped_input (void);
+++uint32_t hev_socks5_tunnel_metadata_dropped_output (void);
 +int hev_socks5_tunnel_is_running (void);
 +void hev_socks5_tunnel_reset_stop_request (void);
 +
