@@ -3,9 +3,24 @@ package com.novaping.app
 import java.util.UUID
 
 /**
- * Bounded, in-memory metadata observations for one selected-app VPN session.
- * Only packet headers are represented; payloads and application contents are excluded.
+ * Cumulative endpoint totals for one selected-game VPN session.
+ * These counters are independent of the bounded detailed-sample ring.
  */
+internal data class GameEndpointTrafficSnapshot(
+    val remoteAddress: String,
+    val remotePort: Int,
+    val transport: GameEndpointTransport,
+    val observationCount: Long,
+    val outboundPacketCount: Long,
+    val inboundPacketCount: Long,
+    val totalObservedBytes: Long,
+    val averagePacketLengthBytes: Double,
+    val minPacketLengthBytes: Int,
+    val maxPacketLengthBytes: Int,
+    val firstObservedAtEpochMs: Long,
+    val lastObservedAtEpochMs: Long
+)
+
 internal data class GameEndpointObservationSessionSummary(
     val sessionId: String,
     val startedAtEpochMs: Long,
@@ -13,8 +28,64 @@ internal data class GameEndpointObservationSessionSummary(
     val endReason: String?,
     val totalRecordedObservations: Long,
     val retainedObservations: Int,
-    val evictedObservations: Long
+    val evictedObservations: Long,
+    val aggregatedEndpointCount: Int,
+    val droppedAggregateObservations: Long
 )
+
+private data class MutableGameEndpointTrafficAggregate(
+    val remoteAddress: String,
+    val remotePort: Int,
+    val transport: GameEndpointTransport,
+    var observationCount: Long = 0L,
+    var outboundPacketCount: Long = 0L,
+    var inboundPacketCount: Long = 0L,
+    var totalObservedBytes: Long = 0L,
+    var minPacketLengthBytes: Int = Int.MAX_VALUE,
+    var maxPacketLengthBytes: Int = 0,
+    var firstObservedAtEpochMs: Long = 0L,
+    var lastObservedAtEpochMs: Long = 0L
+) {
+    fun record(observation: GameEndpointObservation) {
+        if (observationCount == 0L) {
+            firstObservedAtEpochMs = observation.observedAtEpochMs
+        }
+        observationCount = saturatedAdd(observationCount, 1L)
+        if (observation.direction == GamePacketDirection.OUTBOUND) {
+            outboundPacketCount = saturatedAdd(outboundPacketCount, 1L)
+        } else {
+            inboundPacketCount = saturatedAdd(inboundPacketCount, 1L)
+        }
+        totalObservedBytes = saturatedAdd(
+            totalObservedBytes,
+            observation.packetLengthBytes.coerceAtLeast(0).toLong()
+        )
+        minPacketLengthBytes = minOf(minPacketLengthBytes, observation.packetLengthBytes)
+        maxPacketLengthBytes = maxOf(maxPacketLengthBytes, observation.packetLengthBytes)
+        lastObservedAtEpochMs = observation.observedAtEpochMs
+    }
+
+    fun snapshot(): GameEndpointTrafficSnapshot {
+        val safeCount = observationCount.coerceAtLeast(1L)
+        return GameEndpointTrafficSnapshot(
+            remoteAddress = remoteAddress,
+            remotePort = remotePort,
+            transport = transport,
+            observationCount = observationCount,
+            outboundPacketCount = outboundPacketCount,
+            inboundPacketCount = inboundPacketCount,
+            totalObservedBytes = totalObservedBytes,
+            averagePacketLengthBytes = totalObservedBytes.toDouble() / safeCount,
+            minPacketLengthBytes = if (minPacketLengthBytes == Int.MAX_VALUE) 0 else minPacketLengthBytes,
+            maxPacketLengthBytes = maxPacketLengthBytes,
+            firstObservedAtEpochMs = firstObservedAtEpochMs,
+            lastObservedAtEpochMs = lastObservedAtEpochMs
+        )
+    }
+
+    private fun saturatedAdd(value: Long, increment: Long): Long =
+        if (Long.MAX_VALUE - value < increment) Long.MAX_VALUE else value + increment
+}
 
 internal class GameEndpointObservationSession(
     private val gameId: String,
@@ -26,9 +97,16 @@ internal class GameEndpointObservationSession(
 ) {
     companion object {
         const val DEFAULT_MAX_OBSERVATIONS = 512
+        const val DEFAULT_MAX_AGGREGATED_ENDPOINTS = 256
     }
 
     private val observations = ArrayDeque<GameEndpointObservation>()
+    /*
+     * Cumulative endpoint counters are updated before the detailed ring can evict
+     * an old sample. Their memory use is bounded by the distinct-endpoint cap.
+     */
+    private val trafficAggregates = LinkedHashMap<String, MutableGameEndpointTrafficAggregate>()
+    private var droppedAggregateObservations = 0L
     private var totalRecordedObservations = 0L
     private var evictedObservations = 0L
     private var endedAtEpochMs: Long? = null
@@ -72,13 +150,33 @@ internal class GameEndpointObservationSession(
         if (!GameEndpointObservationRegistry.isAdmissible(observation, gameAppPackage)) {
             return false
         }
+
+        recordCumulativeAggregate(observation)
         if (observations.size == maxObservations) {
             observations.removeFirst()
-            evictedObservations += 1
+            evictedObservations = saturatedAdd(evictedObservations, 1L)
         }
         observations.addLast(observation)
-        totalRecordedObservations += 1
+        totalRecordedObservations = saturatedAdd(totalRecordedObservations, 1L)
         return true
+    }
+
+    private fun recordCumulativeAggregate(observation: GameEndpointObservation) {
+        val key = "${observation.remoteAddress}|${observation.remotePort}|${observation.transport.name}"
+        var aggregate = trafficAggregates[key]
+        if (aggregate == null) {
+            if (trafficAggregates.size >= DEFAULT_MAX_AGGREGATED_ENDPOINTS) {
+                droppedAggregateObservations = saturatedAdd(droppedAggregateObservations, 1L)
+                return
+            }
+            aggregate = MutableGameEndpointTrafficAggregate(
+                remoteAddress = observation.remoteAddress,
+                remotePort = observation.remotePort,
+                transport = observation.transport
+            )
+            trafficAggregates[key] = aggregate
+        }
+        aggregate.record(observation)
     }
 
     @Synchronized
@@ -86,6 +184,16 @@ internal class GameEndpointObservationSession(
         GameEndpointObservationRegistry.candidatesForGame(
             observations.toList(), gameId, gameAppPackage
         )
+
+    /** Returns all-session counters, independent of the 512-sample detail ring. */
+    @Synchronized
+    fun cumulativeCandidates(): List<GameEndpointTrafficSnapshot> =
+        trafficAggregates.values
+            .map { it.snapshot() }
+            .sortedWith(
+                compareByDescending<GameEndpointTrafficSnapshot> { it.observationCount }
+                    .thenByDescending { it.lastObservedAtEpochMs }
+            )
 
     @Synchronized
     fun observationCount(): Int = observations.size
@@ -99,7 +207,9 @@ internal class GameEndpointObservationSession(
             endReason = endReason,
             totalRecordedObservations = totalRecordedObservations,
             retainedObservations = observations.size,
-            evictedObservations = evictedObservations
+            evictedObservations = evictedObservations,
+            aggregatedEndpointCount = trafficAggregates.size,
+            droppedAggregateObservations = droppedAggregateObservations
         )
 
     /** Marks the session ended once; subsequent calls preserve the original end marker. */
@@ -120,5 +230,10 @@ internal class GameEndpointObservationSession(
     @Synchronized
     fun clear() {
         observations.clear()
+        trafficAggregates.clear()
+        droppedAggregateObservations = 0L
     }
+
+    private fun saturatedAdd(value: Long, increment: Long): Long =
+        if (Long.MAX_VALUE - value < increment) Long.MAX_VALUE else value + increment
 }

@@ -734,7 +734,7 @@ class MainActivity : Activity() {
             11f, accentColor, true, Gravity.START
         ).apply { setPadding(0, dp(12), 0, dp(4)) })
         endpointObservationOptInCheckBox = CheckBox(this).apply {
-            text = "Autoriser NOVA PING à observer les adresses IP et ports distants du jeu pendant cette session"
+            text = "Activer le relevé automatique des adresses IP et ports distants du jeu pendant cette session"
             textSize = 13f
             setTextColor(Color.WHITE)
             isChecked = false
@@ -742,7 +742,7 @@ class MainActivity : Activity() {
         }
         vpnConsentCard.addView(endpointObservationOptInCheckBox)
         vpnConsentCard.addView(label(
-            "Désactivée par défaut. Cette option est indépendante de l’autorisation VPN Android. Les observations restent en mémoire pendant le tunnel et sont effacées à son arrêt ; aucun contenu de paquet n’est lu ni conservé.",
+            "Désactivé par défaut. Après activation et démarrage du tunnel, NOVA PING relève automatiquement les flux admissibles. Les compteurs couvrent toute la session, même si les détails anciens sortent du tampon de 512 échantillons. Les adresses restent en mémoire pendant le tunnel puis sont effacées à son arrêt ; aucun contenu de paquet n’est lu ni conservé.",
             11f, mutedColor, false, Gravity.START
         ).apply { setPadding(0, dp(2), 0, dp(8)) })
         vpnConsentStatus = label(
@@ -760,7 +760,7 @@ class MainActivity : Activity() {
         }
         vpnConsentCard.addView(endpointObservationResults)
         endpointObservationRefreshButton = Button(this).apply {
-            text = "ACTUALISER LES ENDPOINTS OBSERVÉS"
+            text = "ACTUALISER LE RELEVÉ AUTOMATIQUE"
             isAllCaps = false
             setTextColor(Color.WHITE)
             background = actionButtonBackground()
@@ -3456,6 +3456,8 @@ class MainActivity : Activity() {
                 val totalRecorded = session.optLong("total_recorded_observations", 0L)
                 val retained = session.optInt("retained_observations", 0)
                 val evicted = session.optLong("evicted_observations", 0L)
+                val aggregatedEndpoints = session.optInt("aggregated_endpoint_count", 0)
+                val droppedAggregateUpdates = session.optLong("dropped_aggregate_observations", 0L)
                 add("SESSION D'OBSERVATION")
                 add("ID : $sessionId")
                 if (startedAt > 0L) add("Début : ${dateFormat.format(Date(startedAt))}")
@@ -3475,8 +3477,10 @@ class MainActivity : Activity() {
                     add("État : session active au dernier relevé")
                 }
                 add("Métadonnées acceptées au dernier relevé : $totalRecorded")
-                add("Échantillons conservés au dernier relevé : $retained • évincés de la mémoire : $evicted")
-                add("Les compteurs par endpoint utilisent uniquement les échantillons conservés.")
+                add("Tampon détaillé : $retained échantillons conservés • $evicted évincés (capacité 512).")
+                add("Agrégats automatiques : $aggregatedEndpoints endpoints distincts • compteurs cumulés sur toute la session (capacité 256).")
+                add("Mises à jour d'agrégats non comptabilisées après saturation : $droppedAggregateUpdates.")
+                add("Les heures de première et dernière observation sont calculées sur tous les événements agrégés, pas seulement sur le tampon détaillé.")
                 add("")
             }
 
@@ -3485,7 +3489,7 @@ class MainActivity : Activity() {
                 add(
                     when {
                         sessionEnded -> "Session terminée : les adresses et agrégats d'endpoints n'ont pas été conservés. Seul le résumé de session reste disponible."
-                        enabled -> "Aucun endpoint public admissible dans l'échantillon conservé."
+                        enabled -> "Aucun endpoint public admissible observé pour l'instant."
                         else -> "Aucune liste d'endpoints conservée pour cette session terminée."
                     }
                 )
@@ -3497,9 +3501,9 @@ class MainActivity : Activity() {
                     val address = item.optString("address")
                     val port = item.optInt("port")
                     val transport = item.optString("transport")
-                    val observations = item.optInt("observations")
-                    val outbound = item.optInt("outbound_packets")
-                    val inbound = item.optInt("inbound_packets")
+                    val observations = item.optLong("observations")
+                    val outbound = item.optLong("outbound_packets")
+                    val inbound = item.optLong("inbound_packets")
                     val totalBytes = item.optLong("total_observed_bytes")
                     val averageBytes = item.optDouble("average_packet_bytes")
                     val minBytes = item.optInt("min_packet_bytes")
@@ -3509,6 +3513,10 @@ class MainActivity : Activity() {
                     add("Paquets : $observations (sortants $outbound / entrants $inbound)")
                     add("Volume IP observé : " + totalBytes + " octets • taille moyenne : " + averageBytes + " octets")
                     add("Taille des paquets : min. $minBytes / max. $maxBytes octets")
+                    val firstSeen = item.optLong("first_observed_at_ms", 0L)
+                    val lastSeen = item.optLong("last_observed_at_ms", 0L)
+                    if (firstSeen > 0L) add("Première observation : ${dateFormat.format(Date(firstSeen))}")
+                    if (lastSeen > 0L) add("Dernière observation : ${dateFormat.format(Date(lastSeen))}")
                 }
                 if (candidates.length() > displayLimit) {
                     add("")

@@ -489,21 +489,41 @@ internal class NovaVpnService : VpnService() {
         val poller = Thread({
             while (metadataPolling.get()) {
                 try {
-                    val records = HevMetadataNative.drainAvailable().get(1, TimeUnit.SECONDS)
-                    records.forEach { record ->
-                        // The TUN is allow-listed to the selected game package. Keep
-                        // only validated public endpoint headers in the bounded,
-                        // in-memory session registry; never persist or log addresses.
-                        endpointObservationSession?.record(record, System.currentTimeMillis())
-                        VpnDiagnostics.tracker.recordHevPacket(
-                            transport = record.transport,
-                            direction = record.direction,
-                            packetLengthBytes = record.packetLengthBytes
-                        )
+                    var drainedThisCycle = 0
+                    // Each native call is capped at 64 records. Drain up to eight
+                    // batches per cycle so bursts are consumed promptly while keeping
+                    // the amount of work per poller iteration bounded.
+                    while (metadataPolling.get() &&
+                        drainedThisCycle < HevMetadataNative.MAX_DRAIN_CYCLE_RECORDS
+                    ) {
+                        val remaining = HevMetadataNative.MAX_DRAIN_CYCLE_RECORDS - drainedThisCycle
+                        val batchLimit = minOf(64, remaining)
+                        val records = HevMetadataNative.drainAvailable(batchLimit)
+                            .get(1, TimeUnit.SECONDS)
+                        if (records.isEmpty()) break
+                        records.forEach { record ->
+                            // The TUN is allow-listed to the selected game package. Keep
+                            // only validated public endpoint headers in the bounded,
+                            // in-memory session registry; never persist or log addresses.
+                            endpointObservationSession?.record(record, System.currentTimeMillis())
+                            VpnDiagnostics.tracker.recordHevPacket(
+                                transport = record.transport,
+                                direction = record.direction,
+                                packetLengthBytes = record.packetLengthBytes
+                            )
+                        }
+                        drainedThisCycle += records.size
+                        if (records.size < batchLimit) break
                     }
-                    val dropped = HevMetadataNative.droppedSamples().get(1, TimeUnit.SECONDS)
-                    VpnDiagnostics.tracker.setHevMetadataDroppedSamples(dropped)
-                    Thread.sleep(200L)
+                    val dropped = HevMetadataNative.droppedSamplesByQueue()
+                        .get(1, TimeUnit.SECONDS)
+                    VpnDiagnostics.tracker.setHevMetadataDroppedSamples(
+                        input = dropped.first,
+                        output = dropped.second
+                    )
+                    // A bounded burst cycle is followed by a short yield; idle polling
+                    // backs off to avoid waking continuously when no records exist.
+                    Thread.sleep(if (drainedThisCycle == 0) 50L else 10L)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     break
@@ -854,6 +874,8 @@ internal class NovaVpnService : VpnService() {
         put("total_recorded_observations", summary.totalRecordedObservations)
         put("retained_observations", summary.retainedObservations)
         put("evicted_observations", summary.evictedObservations)
+        put("aggregated_endpoint_count", summary.aggregatedEndpointCount)
+        put("dropped_aggregate_observations", summary.droppedAggregateObservations)
     }.toString()
 
     /**
@@ -896,7 +918,7 @@ internal class NovaVpnService : VpnService() {
         sessionJsonOverride: String? = null
     ) {
         val payload = JSONArray()
-        session?.candidates()?.forEach { candidate ->
+        session?.cumulativeCandidates()?.forEach { candidate ->
             payload.put(JSONObject().apply {
                 put("address", candidate.remoteAddress)
                 put("port", candidate.remotePort)
