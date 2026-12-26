@@ -21,3 +21,12 @@
 - First/last timestamps show when traffic was observed; they do not identify menu, matchmaking, or match phases.
 - This implementation does not calculate RTT, one-way delay, or packet loss to a game server.
 - Endpoint addresses and aggregates remain in memory while the tunnel is active and are cleared when the session ends. The persisted session summary contains counts only, not endpoint addresses.
+
+## HEV metadata queue behavior
+
+- Inbound and outbound metadata queues remain independent, bounded SPSC queues; each capacity is 256 records.
+- The Android consumer drains at most 512 records per poller cycle in batches of at most 64, then yields for 10 ms after activity or 50 ms when idle.
+- Queue overflow increments a telemetry-only counter for the affected direction. It does not reject, delay, or alter the original VPN packet.
+- Tunnel diagnostics expose inbound and outbound queue-drop totals separately, plus their sum.
+- These counters describe metadata samples that could not be queued. They are not network packet-loss or game-server packet-loss measurements.
+- The queue size and drain limits are safeguards, not a guarantee that no telemetry sample will ever be dropped. Device load testing is still required.
