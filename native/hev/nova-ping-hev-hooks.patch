@@ -182,6 +182,18 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +           np_metadata_tap_dropped (&nova_metadata_tap_output);
 +}
 +
++EXPORT_SYMBOL uint32_t
++hev_socks5_tunnel_metadata_dropped_input (void)
++{
++    return np_metadata_tap_dropped (&nova_metadata_tap_input);
++}
++
++EXPORT_SYMBOL uint32_t
++hev_socks5_tunnel_metadata_dropped_output (void)
++{
++    return np_metadata_tap_dropped (&nova_metadata_tap_output);
++}
++
 +EXPORT_SYMBOL int
 +hev_socks5_tunnel_is_running (void)
 +{
