@@ -3628,7 +3628,6 @@ class MainActivity : Activity() {
             if (bold) setTypeface(typeface, Typeface.BOLD)
             includeFontPadding = false
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                breakStrategy = android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY
                 hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
             }
         }
