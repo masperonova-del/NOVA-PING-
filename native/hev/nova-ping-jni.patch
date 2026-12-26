@@ -241,8 +241,8 @@ diff --git a/src/hev-socks5-tunnel.h b/src/hev-socks5-tunnel.h
 +/* One consumer polls both bounded metadata queues. */
 +int hev_socks5_tunnel_metadata_poll (np_packet_metadata_t *record);
 +uint32_t hev_socks5_tunnel_metadata_dropped (void);
-++uint32_t hev_socks5_tunnel_metadata_dropped_input (void);
-++uint32_t hev_socks5_tunnel_metadata_dropped_output (void);
++uint32_t hev_socks5_tunnel_metadata_dropped_input (void);
++uint32_t hev_socks5_tunnel_metadata_dropped_output (void);
 +int hev_socks5_tunnel_is_running (void);
 +void hev_socks5_tunnel_reset_stop_request (void);
 +
