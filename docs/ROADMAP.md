@@ -1,5 +1,8 @@
 # NOVA PING — Roadmap
 
+> **État documentaire — 26 décembre 2026 :** cette feuille de route conserve l'historique des incréments et décisions. Certaines cases décrivent les étapes au moment où elles ont été écrites et ne constituent pas un inventaire fiable du code actuel. Pour l'état présent des capacités, des tests automatisés et des validations appareil encore requises, consulter la [matrice de certification produit](PRODUCT-CERTIFICATION-MATRIX.md) et la section « État actuel du produit » du README.
+
+
 ## Version 1.0.0 — Diagnostic de base
 
 - [x] Application Android native en Kotlin.
