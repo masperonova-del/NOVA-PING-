@@ -233,32 +233,38 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(28))
+            setPadding(dp(16), dp(6), dp(16), dp(10))
+            clipChildren = false
+            clipToPadding = false
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
 
-        root.addView(NovaBrandMark(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)))
-        root.addView(label("NOVA PING", 30f, Color.WHITE, true, Gravity.CENTER))
         val installedVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "inconnue"
-        root.addView(label("VERSION $installedVersion", 10f, mutedColor, true, Gravity.START))
-        root.addView(label("COMPRENDRE. MESURER. OPTIMISER.", 11f, accentColor, true, Gravity.START).apply {
-            setPadding(0, dp(4), 0, dp(22))
+        val brandHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        brandHeader.addView(NovaBrandMark(this), LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+            marginEnd = dp(10)
         })
-
-        root.addView(Button(this).apply {
-            text = "CONFIGURER UN RELAIS NOVA"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = actionButtonBackground()
-            setOnClickListener {
-                startActivity(Intent(this@MainActivity, WireGuardRelayActivity::class.java))
-            }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
-            bottomMargin = dp(10)
+        val brandCopy = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        brandCopy.addView(label("NOVA PING", 19f, Color.WHITE, true, Gravity.START))
+        brandCopy.addView(label("NETWORK INTELLIGENCE", 9f, accentColor, true, Gravity.START).apply {
+            letterSpacing = 0.12f
+            setPadding(0, dp(2), 0, 0)
         })
+        brandCopy.addView(label("VERSION $installedVersion", 9f, mutedColor, false, Gravity.START).apply {
+            setPadding(0, dp(2), 0, 0)
+        })
+        brandHeader.addView(brandCopy, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(brandHeader)
 
         root.addView(sectionTitle("TABLEAU DE BORD"))
         val networkCard = card()
@@ -592,10 +598,12 @@ class MainActivity : Activity() {
             13f, mutedColor, false, Gravity.START
         ).apply { setPadding(0, dp(6), 0, dp(14)) })
         testButton = Button(this).apply {
-            text = "LANCER LES 5 CYCLES"
+            text = "LANCER LE DIAGNOSTIC"
             isAllCaps = false
+            textSize = 13f
+            minHeight = dp(44)
             setTextColor(Color.WHITE)
-            background = actionButtonBackground()
+            background = primaryActionButtonBackground()
             setOnClickListener { NovaMotion.pulse(it); runNetworkTest() }
         }
         testCard.addView(testButton)
@@ -651,8 +659,10 @@ class MainActivity : Activity() {
         comparisonDirectButton = Button(this).apply {
             text = "CAPTURER DIRECT"
             isAllCaps = false
+            textSize = 13f
+            minHeight = dp(44)
             setTextColor(Color.WHITE)
-            background = actionButtonBackground()
+            background = primaryActionButtonBackground()
             setOnClickListener {
                 NovaMotion.pulse(it)
                 captureRouteComparison(RouteComparisonPath.DIRECT)
@@ -761,8 +771,10 @@ class MainActivity : Activity() {
         vpnConsentButton = Button(this).apply {
             text = "DÉMARRER LE TUNNEL VPN"
             isAllCaps = false
+            textSize = 13f
+            minHeight = dp(44)
             setTextColor(Color.WHITE)
-            background = actionButtonBackground()
+            background = primaryActionButtonBackground()
             isEnabled = installedGameApps.isNotEmpty()
             setOnClickListener { if (vpnTunnelStartRequested) stopGameTunnel() else requestVpnConsent() }
         }
@@ -921,8 +933,8 @@ class MainActivity : Activity() {
         // Reorganize the existing feature cards into focused destinations.
         // Views and listeners are moved, not recreated: diagnostic state and callbacks stay intact.
         val originalChildren = (0 until root.childCount).map { root.getChildAt(it) }
-        val headerChildren = originalChildren.take(5)
-        val sectionChildren = originalChildren.drop(5)
+        val headerChildren = originalChildren.take(1)
+        val sectionChildren = originalChildren.drop(1)
         root.removeAllViews()
         headerChildren.forEach { root.addView(it) }
 
@@ -965,7 +977,7 @@ class MainActivity : Activity() {
         )
         pageIntros.forEach { (key, title, subtitle) ->
             val intro = card().apply {
-                setPadding(dp(15), dp(14), dp(15), dp(14))
+                setPadding(dp(15), dp(12), dp(15), dp(12))
                 background = GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
                     intArrayOf(Color.rgb(19, 43, 70), panelColor)
@@ -973,16 +985,32 @@ class MainActivity : Activity() {
                     cornerRadius = dp(15).toFloat()
                     setStroke(dp(1), Color.rgb(49, 82, 119))
                 }
-                elevation = dp(1).toFloat()
+                elevation = 0f
             }
-            intro.addView(label(title, 13f, Color.WHITE, true, Gravity.START).apply {
+            intro.addView(label(title, 12f, Color.WHITE, true, Gravity.START).apply {
                 letterSpacing = 0.08f
             })
             intro.addView(label(subtitle, 11f, mutedColor, false, Gravity.START).apply {
-                setPadding(0, dp(5), 0, 0)
+                setPadding(0, dp(4), 0, 0)
             })
             pageContainers.getValue(key).addView(intro, 0)
         }
+
+        val relayEntryCard = card().apply {
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        relayEntryCard.addView(Button(this).apply {
+            text = "CONFIGURER UN RELAIS NOVA"
+            isAllCaps = false
+            textSize = 13f
+            minHeight = dp(42)
+            setTextColor(Color.WHITE)
+            background = primaryActionButtonBackground()
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, WireGuardRelayActivity::class.java))
+            }
+        })
+        pageContainers.getValue("TUNNEL").addView(relayEntryCard, 1)
 
         val navigation = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -991,9 +1019,13 @@ class MainActivity : Activity() {
         }
         val pageHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
         }
         pageContainers.forEach { (key, page) ->
             page.visibility = if (key == "ACCUEIL") android.view.View.VISIBLE else android.view.View.GONE
+            page.clipChildren = false
+            page.clipToPadding = false
             pageHost.addView(page, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1003,6 +1035,9 @@ class MainActivity : Activity() {
         val pageScroll = ScrollView(this).apply {
             setBackgroundColor(backgroundColor)
             isFillViewport = true
+            clipToPadding = false
+            clipChildren = false
+            setPadding(0, 0, 0, dp(18))
             overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
         }
         fun updateNavigation(selectedKey: String) {
@@ -3548,8 +3583,15 @@ class MainActivity : Activity() {
 
     private fun actionButtonBackground(): GradientDrawable =
         GradientDrawable().apply {
+            setColor(Color.rgb(17, 29, 47))
+            cornerRadius = dp(10).toFloat()
+            setStroke(dp(1), Color.rgb(53, 78, 108))
+        }
+
+    private fun primaryActionButtonBackground(): GradientDrawable =
+        GradientDrawable().apply {
             setColor(accentColor)
-            cornerRadius = dp(12).toFloat()
+            cornerRadius = dp(11).toFloat()
             setStroke(dp(1), Color.rgb(94, 157, 255))
         }
 
@@ -3561,14 +3603,16 @@ class MainActivity : Activity() {
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(16), dp(16), dp(16))
+        clipChildren = false
+        clipToPadding = false
+        setPadding(dp(14), dp(14), dp(14), dp(14))
         background = GradientDrawable().apply {
             setColor(panelColor)
             cornerRadius = dp(16).toFloat()
             setStroke(dp(1), Color.rgb(37, 53, 76))
         }
-        elevation = dp(2).toFloat()
-        clipToOutline = true
+        elevation = dp(1).toFloat()
+        clipToOutline = false
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
@@ -3582,6 +3626,11 @@ class MainActivity : Activity() {
             setTextColor(color)
             gravity = gravityValue
             if (bold) setTypeface(typeface, Typeface.BOLD)
+            includeFontPadding = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                breakStrategy = android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY
+                hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+            }
         }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
