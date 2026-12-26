@@ -2,7 +2,8 @@
 
 Dernière revue du code : **26 décembre 2026**  
 Branche examinée : `ui/premium-dashboard-compact-v1`  
-Version Android déclarée : **1.23.0-dev** (versionCode 37)
+Version Android déclarée : **1.23.0-dev** (versionCode 37)  
+Protocole d'essais physiques : [DEVICE-NETWORK-CERTIFICATION-PROTOCOL.md](DEVICE-NETWORK-CERTIFICATION-PROTOCOL.md)
 
 ## Comment lire cette matrice
 
