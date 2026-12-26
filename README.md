@@ -225,6 +225,6 @@ La version Android déclarée dans `app/build.gradle.kts` sur la branche de dév
 
 ### Validation et publication
 
-La CI automatise les tests unitaires, les contrôles natifs, Android Lint et les compilations. Ces contrôles ne remplacent pas les essais sur appareils physiques. La certification des bascules Wi-Fi / données mobiles, de la continuité du tunnel, des jeux sélectionnés, du handshake WireGuard et de la performance en partie doit être consignée séparément dans la [matrice de certification](docs/PRODUCT-CERTIFICATION-MATRIX.md).
+La CI automatise les tests unitaires, les contrôles natifs, Android Lint et les compilations. Ces contrôles ne remplacent pas les essais sur appareils physiques. La certification des bascules Wi-Fi / données mobiles, de la continuité du tunnel, des jeux sélectionnés, du handshake WireGuard et de la performance en partie doit être consignée séparément dans la [matrice de certification](docs/PRODUCT-CERTIFICATION-MATRIX.md) et exécutée selon le [protocole de certification réseau sur appareil](docs/DEVICE-NETWORK-CERTIFICATION-PROTOCOL.md).
 
 Un APK Debug issu de la CI est un artefact de test. Une compilation Release réussie ne signifie pas qu'une publication signée, testée sur appareils réels et prête pour les utilisateurs a été effectuée.
