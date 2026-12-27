@@ -198,6 +198,37 @@ class GameEndpointObservationSessionTest {
     }
 
     @Test
+    fun pausingAutomaticSuggestionsKeepsCollectingAndManualMarkersWork() {
+        val session = GameEndpointObservationSession(
+            gameId = "codm",
+            gameAppPackage = "com.activision.callofduty.shooter",
+            endpointObservationOptInGranted = true,
+            startedAtEpochMs = 1_000L
+        )
+
+        assertTrue(session.setAutomaticSuggestionsEnabled(false))
+        assertTrue(session.record(metadata("1.1.1.1", port = 7001), 2_000L))
+        assertTrue(session.record(metadata("8.8.8.8", port = 7002), 33_000L))
+        assertTrue(session.markPhase("match_start", "manual", 34_000L))
+
+        val pausedSummary = session.summary()
+        assertEquals(2L, pausedSummary.totalRecordedObservations)
+        assertEquals(1, pausedSummary.phaseMarkers.size)
+        assertEquals("match_start", pausedSummary.phaseMarkers.single().phase)
+        assertFalse(pausedSummary.automaticSuggestionsEnabled)
+
+        assertTrue(session.setAutomaticSuggestionsEnabled(true))
+        // First packet after resume establishes a fresh baseline; the next endpoint
+        // change can then produce a suggestion after the normal quiet interval.
+        assertTrue(session.record(metadata("9.9.9.9", port = 7003), 34_100L))
+        assertTrue(session.record(metadata("4.4.4.4", port = 7004), 64_200L))
+        val resumed = session.summary()
+        assertTrue(resumed.automaticSuggestionsEnabled)
+        assertEquals(2, resumed.phaseMarkers.size)
+        assertEquals("traffic_transition", resumed.phaseMarkers.last().phase)
+    }
+
+    @Test
     fun doesNotSuggestTransitionForTcpOrShortUdpGap() {
         val session = GameEndpointObservationSession(
             gameId = "codm",
