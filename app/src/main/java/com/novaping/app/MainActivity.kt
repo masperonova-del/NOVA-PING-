@@ -127,6 +127,7 @@ class MainActivity : Activity() {
     private lateinit var endpointObservationOptInCheckBox: CheckBox
     private lateinit var endpointObservationResults: TextView
     private lateinit var endpointObservationRefreshButton: Button
+    private lateinit var phaseMarkerButtons: List<Button>
     private var installedGameApps: List<InstalledLaunchableApp> = emptyList()
     private var selectedVpnGamePackage: String? = null
     private var vpnTunnelStartRequested = false
@@ -190,6 +191,11 @@ class MainActivity : Activity() {
         if (::endpointObservationRefreshButton.isInitialized) {
             endpointObservationRefreshButton.isEnabled =
                 state != "starting" && endpointObservationOptInCheckBox.isChecked
+        }
+        if (::phaseMarkerButtons.isInitialized) {
+            phaseMarkerButtons.forEach { button ->
+                button.isEnabled = state == "ready" && endpointObservationOptInCheckBox.isChecked
+            }
         }
     }
 
@@ -768,6 +774,44 @@ class MainActivity : Activity() {
             setOnClickListener { requestEndpointObservations() }
         }
         vpnConsentCard.addView(endpointObservationRefreshButton)
+        vpnConsentCard.addView(label(
+            "MARQUEURS DE PHASE — HORODATAGE MANUEL",
+            11f, accentColor, true, Gravity.START
+        ).apply { setPadding(0, dp(12), 0, dp(4)) })
+        vpnConsentCard.addView(label(
+            "Appuie au changement de phase. L'heure est enregistrée par Android ; ces marqueurs servent de référence pour vérifier les suggestions automatiques futures.",
+            11f, mutedColor, false, Gravity.START
+        ).apply { setPadding(0, 0, 0, dp(6)) })
+        val phaseRows = listOf(
+            listOf("LOBBY", "lobby"),
+            listOf("DÉBUT DE PARTIE", "match_start"),
+            listOf("FIN DE PARTIE", "match_end"),
+            listOf("RETOUR AU LOBBY", "return_lobby")
+        ).chunked(2)
+        phaseMarkerButtons = phaseRows.flatten().map { (title, phase) ->
+            Button(this).apply {
+                text = title
+                isAllCaps = false
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                background = actionButtonBackground()
+                isEnabled = false
+                setOnClickListener { markGamePhase(phase) }
+            }
+        }
+        phaseRows.forEachIndexed { rowIndex, row ->
+            val markerRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.forEachIndexed { columnIndex, _ ->
+                val buttonIndex = rowIndex * 2 + columnIndex
+                markerRow.addView(phaseMarkerButtons[buttonIndex], LinearLayout.LayoutParams(
+                    0, dp(44), 1f
+                ).apply { if (columnIndex == 0) marginEnd = dp(6) else marginStart = dp(6) })
+            }
+            vpnConsentCard.addView(markerRow)
+        }
         vpnConsentButton = Button(this).apply {
             text = "DÉMARRER LE TUNNEL VPN"
             isAllCaps = false
@@ -3413,6 +3457,25 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun markGamePhase(phase: String) {
+        if (!::endpointObservationOptInCheckBox.isInitialized ||
+            !endpointObservationOptInCheckBox.isChecked || !vpnTunnelStartRequested
+        ) return
+        runCatching {
+            startService(
+                Intent(this, NovaVpnService::class.java)
+                    .setAction(NovaVpnService.ACTION_MARK_GAME_PHASE)
+                    .putExtra(NovaVpnService.EXTRA_GAME_PHASE, phase)
+            )
+        }.onFailure { error ->
+            Toast.makeText(
+                this,
+                "Impossible d'enregistrer le marqueur : ${error.message ?: "erreur Android"}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     private fun requestEndpointObservations() {
         if (!::endpointObservationOptInCheckBox.isInitialized ||
             !endpointObservationOptInCheckBox.isChecked
@@ -3481,6 +3544,26 @@ class MainActivity : Activity() {
                 add("Agrégats automatiques : $aggregatedEndpoints endpoints distincts • compteurs cumulés sur toute la session (capacité 256).")
                 add("Mises à jour d'agrégats non comptabilisées après saturation : $droppedAggregateUpdates.")
                 add("Les heures de première et dernière observation sont calculées sur tous les événements agrégés, pas seulement sur le tampon détaillé.")
+                val markers = session.optJSONArray("phase_markers") ?: JSONArray()
+                add("")
+                add("MARQUEURS DE PHASE")
+                if (markers.length() == 0) {
+                    add("Aucun marqueur enregistré.")
+                } else {
+                    for (markerIndex in 0 until markers.length()) {
+                        val marker = markers.optJSONObject(markerIndex) ?: continue
+                        val phaseLabel = when (marker.optString("phase")) {
+                            "lobby" -> "Entrée / présence dans le lobby"
+                            "match_start" -> "Début de partie"
+                            "match_end" -> "Fin de partie"
+                            "return_lobby" -> "Retour au lobby"
+                            else -> marker.optString("phase", "inconnu")
+                        }
+                        val sourceLabel = if (marker.optString("source") == "manual") "manuel" else "suggestion automatique"
+                        val at = marker.optLong("at_ms", 0L)
+                        add("${dateFormat.format(Date(at))} • $phaseLabel • $sourceLabel")
+                    }
+                }
                 add("")
             }
 
