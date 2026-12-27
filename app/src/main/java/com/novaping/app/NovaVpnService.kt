@@ -41,6 +41,7 @@ internal class NovaVpnService : VpnService() {
         const val ACTION_STOP = "com.novaping.app.action.STOP_GAME_TUNNEL"
         const val ACTION_STATE = "com.novaping.app.action.GAME_TUNNEL_STATE"
         const val ACTION_REQUEST_ENDPOINTS = "com.novaping.app.action.REQUEST_ENDPOINT_OBSERVATIONS"
+        const val ACTION_MARK_GAME_PHASE = "com.novaping.app.action.MARK_GAME_PHASE"
         const val ACTION_ENDPOINTS = "com.novaping.app.action.ENDPOINT_OBSERVATIONS"
         const val EXTRA_STATE = "state"
         const val EXTRA_ERROR = "error"
@@ -50,6 +51,7 @@ internal class NovaVpnService : VpnService() {
         const val EXTRA_ENDPOINTS_JSON = "endpoint_observations_json"
         const val EXTRA_ENDPOINTS_ENABLED = "endpoint_observations_enabled"
         const val EXTRA_ENDPOINT_SESSION_JSON = "endpoint_observation_session_json"
+        const val EXTRA_GAME_PHASE = "game_phase"
         internal const val VPN_PREFERENCES = "nova_ping_vpn"
         internal const val KEY_MOBILE_TRANSPORT_STATUS = "mobile_transport_status"
         private const val CHANNEL_ID = "nova_ping_vpn"
@@ -184,6 +186,14 @@ internal class NovaVpnService : VpnService() {
                 } else {
                     stopTunnel()
                 }
+                return START_NOT_STICKY
+            }
+            ACTION_MARK_GAME_PHASE -> {
+                val phase = intent.getStringExtra(EXTRA_GAME_PHASE).orEmpty()
+                val recorded = endpointObservationSession?.markPhase(phase, "manual") == true
+                publishEndpointObservations()
+                if (!recorded) publishState("phase_marker_rejected", "Marqueur invalide ou session inactive")
+                if (!tunnelEstablished && engineThread?.isAlive != true) stopSelf(startId)
                 return START_NOT_STICKY
             }
             ACTION_REQUEST_ENDPOINTS -> {
@@ -877,6 +887,15 @@ internal class NovaVpnService : VpnService() {
         put("evicted_observations", summary.evictedObservations)
         put("aggregated_endpoint_count", summary.aggregatedEndpointCount)
         put("dropped_aggregate_observations", summary.droppedAggregateObservations)
+        put("phase_markers", JSONArray().apply {
+            summary.phaseMarkers.forEach { marker ->
+                put(JSONObject().apply {
+                    put("phase", marker.phase)
+                    put("source", marker.source)
+                    put("at_ms", marker.atEpochMs)
+                })
+            }
+        })
     }.toString()
 
     /**
