@@ -3557,6 +3557,7 @@ class MainActivity : Activity() {
                             "match_start" -> "Début de partie"
                             "match_end" -> "Fin de partie"
                             "return_lobby" -> "Retour au lobby"
+                            "traffic_transition" -> "Changement de flux UDP détecté (à vérifier)"
                             else -> marker.optString("phase", "inconnu")
                         }
                         val sourceLabel = if (marker.optString("source") == "manual") "manuel" else "suggestion automatique"
