@@ -245,11 +245,11 @@ internal class LocalSocks5Bridge(
     private fun relayBidirectionally(client: Socket, upstream: Socket) {
         val finished = CountDownLatch(2)
         workers.execute {
-            copyStream(client, upstream)
+            copyStream(client, upstream, clientToUpstream = true)
             finished.countDown()
         }
         workers.execute {
-            copyStream(upstream, client)
+            copyStream(upstream, client, clientToUpstream = false)
             finished.countDown()
         }
         try {
@@ -259,7 +259,7 @@ internal class LocalSocks5Bridge(
         }
     }
 
-    private fun copyStream(source: Socket, destination: Socket) {
+    private fun copyStream(source: Socket, destination: Socket, clientToUpstream: Boolean) {
         try {
             val buffer = ByteArray(16 * 1024)
             val input = source.getInputStream()
@@ -269,6 +269,7 @@ internal class LocalSocks5Bridge(
                 if (count < 0) break
                 output.write(buffer, 0, count)
                 output.flush()
+                TunnelDataPathMetrics.recordTcpBytes(clientToUpstream, count)
             }
         } catch (_: Exception) {
             TunnelDataPathMetrics.recordTcpCopyError()
