@@ -37,7 +37,8 @@ internal data class GameEndpointObservationSessionSummary(
     val evictedObservations: Long,
     val aggregatedEndpointCount: Int,
     val droppedAggregateObservations: Long,
-    val phaseMarkers: List<GamePhaseMarker>
+    val phaseMarkers: List<GamePhaseMarker>,
+    val automaticSuggestionsEnabled: Boolean
 )
 
 private data class MutableGameEndpointTrafficAggregate(
@@ -123,6 +124,7 @@ internal class GameEndpointObservationSession(
     private var endedAtEpochMs: Long? = null
     private var endReason: String? = null
     private val phaseMarkers = ArrayList<GamePhaseMarker>()
+    private var automaticSuggestionsEnabled = true
     private var lastUdpEndpointKey: String? = null
     private var lastUdpObservedAtEpochMs: Long = 0L
     private var lastAutomaticSuggestionAtEpochMs: Long = 0L
@@ -177,6 +179,21 @@ internal class GameEndpointObservationSession(
         return true
     }
 
+    /** Enables or pauses heuristic hints without pausing endpoint collection. */
+    @Synchronized
+    fun setAutomaticSuggestionsEnabled(enabled: Boolean): Boolean {
+        if (endedAtEpochMs != null) return false
+        if (automaticSuggestionsEnabled != enabled) {
+            automaticSuggestionsEnabled = enabled
+            // Require a fresh UDP baseline after resuming; never infer a transition
+            // from a long interval during which suggestions were paused.
+            lastUdpEndpointKey = null
+            lastUdpObservedAtEpochMs = 0L
+            lastAutomaticSuggestionAtEpochMs = 0L
+        }
+        return true
+    }
+
     /**
      * Emits only a traffic-transition suggestion: a different UDP endpoint appears
      * after the previous UDP flow has been quiet for a bounded interval. This is
@@ -188,6 +205,7 @@ internal class GameEndpointObservationSession(
         val previousKey = lastUdpEndpointKey
         val gapMs = observation.observedAtEpochMs - lastUdpObservedAtEpochMs
         if (previousKey != null && key != previousKey &&
+            automaticSuggestionsEnabled &&
             gapMs >= UDP_TRANSITION_GAP_MS &&
             observation.observedAtEpochMs - lastAutomaticSuggestionAtEpochMs >= UDP_TRANSITION_GAP_MS &&
             phaseMarkers.size < MAX_PHASE_MARKERS
@@ -265,7 +283,8 @@ internal class GameEndpointObservationSession(
             evictedObservations = evictedObservations,
             aggregatedEndpointCount = trafficAggregates.size,
             droppedAggregateObservations = droppedAggregateObservations,
-            phaseMarkers = phaseMarkers.toList()
+            phaseMarkers = phaseMarkers.toList(),
+            automaticSuggestionsEnabled = automaticSuggestionsEnabled
         )
 
     /** Marks the session ended once; subsequent calls preserve the original end marker. */
