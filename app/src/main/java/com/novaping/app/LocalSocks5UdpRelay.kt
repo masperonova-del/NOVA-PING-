@@ -155,12 +155,12 @@ internal class LocalSocks5UdpRelay(
             try {
                 val packet = DatagramPacket(buffer, buffer.size)
                 upstreamSocket?.receive(packet) ?: break
-                TunnelDataPathMetrics.recordUdpUpstreamReceive()
                 val remote = InetSocketAddress(packet.address, packet.port)
                 if (!allowedDestinations.contains(remote)) {
                     VpnDiagnostics.tracker.recordUdpDrop()
                     continue
                 }
+                TunnelDataPathMetrics.recordUdpUpstreamReceive()
                 val endpoint = clientEndpoint
                 if (endpoint == null) {
                     VpnDiagnostics.tracker.recordUdpDrop()
