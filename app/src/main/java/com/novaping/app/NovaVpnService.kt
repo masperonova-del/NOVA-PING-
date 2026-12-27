@@ -190,9 +190,8 @@ internal class NovaVpnService : VpnService() {
             }
             ACTION_MARK_GAME_PHASE -> {
                 val phase = intent.getStringExtra(EXTRA_GAME_PHASE).orEmpty()
-                val recorded = endpointObservationSession?.markPhase(phase, "manual") == true
+                endpointObservationSession?.markPhase(phase, "manual")
                 publishEndpointObservations()
-                if (!recorded) publishState("phase_marker_rejected", "Marqueur invalide ou session inactive")
                 if (!tunnelEstablished && engineThread?.isAlive != true) stopSelf(startId)
                 return START_NOT_STICKY
             }
