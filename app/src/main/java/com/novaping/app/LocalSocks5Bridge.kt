@@ -196,27 +196,33 @@ internal class LocalSocks5Bridge(
                 return
             }
             VpnDiagnostics.tracker.recordUpstreamSocketConnectAttempt()
+            TunnelDataPathMetrics.recordTcpConnectAttempt()
             try {
                 upstream.connect(java.net.InetSocketAddress(host, destinationPort), connectTimeoutMillis)
                 upstream.tcpNoDelay = true
                 VpnDiagnostics.tracker.recordUpstreamSocketConnectSuccess()
+                TunnelDataPathMetrics.recordTcpConnectSuccess()
                 VpnDiagnostics.tracker.recordTcpSuccess()
             } catch (_: java.net.ConnectException) {
+                TunnelDataPathMetrics.recordTcpConnectFailure()
                 VpnDiagnostics.tracker.recordUpstreamSocketConnectFailure("connect_refused")
                 VpnDiagnostics.tracker.recordTcpFailure("connect_refused")
                 writeReply(output, 0x05)
                 return
             } catch (_: java.net.UnknownHostException) {
+                TunnelDataPathMetrics.recordTcpConnectFailure()
                 VpnDiagnostics.tracker.recordUpstreamSocketConnectFailure("unknown_host")
                 VpnDiagnostics.tracker.recordTcpFailure("unknown_host")
                 writeReply(output, 0x04)
                 return
             } catch (_: java.net.SocketTimeoutException) {
+                TunnelDataPathMetrics.recordTcpConnectFailure()
                 VpnDiagnostics.tracker.recordUpstreamSocketConnectFailure("connect_timeout")
                 VpnDiagnostics.tracker.recordTcpFailure("connect_timeout")
                 writeReply(output, 0x04)
                 return
             } catch (_: Exception) {
+                TunnelDataPathMetrics.recordTcpConnectFailure()
                 VpnDiagnostics.tracker.recordUpstreamSocketConnectFailure("connect_io_error")
                 VpnDiagnostics.tracker.recordTcpFailure("connect_io_error")
                 writeReply(output, 0x03)
@@ -265,8 +271,10 @@ internal class LocalSocks5Bridge(
                 output.flush()
             }
         } catch (_: Exception) {
+            TunnelDataPathMetrics.recordTcpCopyError()
             // Socket shutdown is the normal cancellation path.
         } finally {
+            TunnelDataPathMetrics.recordTcpHalfClose()
             try { destination.shutdownOutput() } catch (_: Exception) { }
         }
     }
