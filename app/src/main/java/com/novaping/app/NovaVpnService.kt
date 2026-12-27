@@ -161,6 +161,7 @@ internal class NovaVpnService : VpnService() {
     @Volatile private var connectivityManager: ConnectivityManager? = null
     @Volatile private var endpointObservationSession: GameEndpointObservationSession? = null
     @Volatile private var endpointObservationOptInForStart = false
+    @Volatile private var gniSourceSessionId: String? = null
 
     private fun publishMobileTransportStatus(status: String) {
         getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE).edit()
@@ -211,6 +212,7 @@ internal class NovaVpnService : VpnService() {
             }
             ACTION_START -> {
                 if (tunnelEstablished || engineThread?.isAlive == true) return START_NOT_STICKY
+                gniSourceSessionId = UUID.randomUUID().toString()
                 endpointObservationOptInForStart =
                     intent.getBooleanExtra(EXTRA_ENDPOINT_OBSERVATION_OPT_IN, false)
                 VpnDiagnostics.tracker.beginSession()
@@ -902,6 +904,7 @@ internal class NovaVpnService : VpnService() {
                     put("phase", marker.phase)
                     put("source", marker.source)
                     put("at_ms", marker.atEpochMs)
+                    put("marker_id", marker.markerId)
                 })
             }
         })
@@ -946,6 +949,21 @@ internal class NovaVpnService : VpnService() {
         session: GameEndpointObservationSession? = endpointObservationSession,
         sessionJsonOverride: String? = null
     ) {
+        if (session != null) {
+            val receivedAtElapsedMs = SystemClock.elapsedRealtime()
+            session.summary().phaseMarkers.forEach { marker ->
+                GniEventRepository.record(
+                    this,
+                    GniSourceAdapters.phase(marker, session.sessionId, receivedAtElapsedMs)
+                )
+            }
+            session.cumulativeCandidates().forEach { flow ->
+                GniEventRepository.record(
+                    this,
+                    GniSourceAdapters.flow(flow, session.sessionId, receivedAtElapsedMs)
+                )
+            }
+        }
         val payload = JSONArray()
         session?.cumulativeCandidates()?.forEach { candidate ->
             payload.put(JSONObject().apply {
@@ -981,6 +999,16 @@ internal class NovaVpnService : VpnService() {
     }
 
     private fun publishState(state: String, error: String?, stopRequestId: String? = null) {
+        GniEventRepository.record(
+            this,
+            GniSourceAdapters.tunnel(
+                state = state,
+                error = error,
+                sourceSessionId = gniSourceSessionId ?: endpointObservationSession?.sessionId,
+                occurredAtEpochMs = System.currentTimeMillis(),
+                receivedAtElapsedRealtimeMs = SystemClock.elapsedRealtime()
+            )
+        )
         getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE).edit()
             .putString(KEY_LAST_TUNNEL_STATE, state)
             .putString(KEY_LAST_TUNNEL_ERROR, error)

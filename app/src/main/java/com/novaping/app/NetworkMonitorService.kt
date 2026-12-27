@@ -52,6 +52,7 @@ class NetworkMonitorService : Service() {
     private val mobileNetworks = NetworkPresenceRegistry()
     @Volatile private var defaultNetwork: Network? = null
     private var monitoring = false
+    private var gniSourceSessionId: String? = null
 
     private val sampleRunnable = object : Runnable {
         override fun run() {
@@ -115,6 +116,7 @@ class NetworkMonitorService : Service() {
     }
 
     private fun startMonitoring() {
+        gniSourceSessionId = java.util.UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val wifi = wifiNetworks.synchronize(networksForTransport(NetworkCapabilities.TRANSPORT_WIFI))
         tracker.synchronizeWifiState(
@@ -396,6 +398,10 @@ class NetworkMonitorService : Service() {
 
     private fun recordEvent(event: NetworkStabilityEvent?) {
         if (event == null) return
+        GniEventRepository.record(
+            this,
+            GniSourceAdapters.network(event, gniSourceSessionId, SystemClock.elapsedRealtime())
+        )
         val history = try {
             JSONArray(preferences.getString("stability_events", "[]"))
         } catch (_: Exception) {
@@ -416,6 +422,7 @@ class NetworkMonitorService : Service() {
 
     private fun stopMonitoring() {
         monitoring = false
+        gniSourceSessionId = null
         handler.removeCallbacks(sampleRunnable)
         defaultCallback?.let { runCatching { connectivityManager.unregisterNetworkCallback(it) } }
         wifiCallback?.let { runCatching { connectivityManager.unregisterNetworkCallback(it) } }
