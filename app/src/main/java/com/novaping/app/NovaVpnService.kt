@@ -781,8 +781,9 @@ internal class NovaVpnService : VpnService() {
     private fun stopTunnel() {
         if (!tunnelEstablished && engineThread == null && bridge == null && tunDescriptor == null) return
         if (!stopping.compareAndSet(false, true)) return
-        bridge?.close()
-        bridge = null
+        // Keep SOCKS5 available while HEV drains and exits. Closing the bridge
+        // before requestStop() leaves the TUN active with no upstream during the
+        // native shutdown window. finishTunnel() closes the bridge after HEV exits.
         if (engineStarted || engineThread?.isAlive == true) {
             HevTunnelNative.requestStop()
         } else {
