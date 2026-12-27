@@ -106,7 +106,8 @@ internal class GameEndpointObservationSession(
         const val DEFAULT_MAX_OBSERVATIONS = 512
         const val DEFAULT_MAX_AGGREGATED_ENDPOINTS = 256
         const val MAX_PHASE_MARKERS = 128
-        val ALLOWED_PHASES = setOf("lobby", "match_start", "match_end", "return_lobby")
+        val ALLOWED_PHASES = setOf("lobby", "match_start", "match_end", "return_lobby", "traffic_transition")
+        const val UDP_TRANSITION_GAP_MS = 30_000L
         val ALLOWED_MARKER_SOURCES = setOf("manual", "automatic_suggestion")
     }
 
@@ -122,6 +123,9 @@ internal class GameEndpointObservationSession(
     private var endedAtEpochMs: Long? = null
     private var endReason: String? = null
     private val phaseMarkers = ArrayList<GamePhaseMarker>()
+    private var lastUdpEndpointKey: String? = null
+    private var lastUdpObservedAtEpochMs: Long = 0L
+    private var lastAutomaticSuggestionAtEpochMs: Long = 0L
 
     init {
         require(gameId.isNotBlank())
@@ -162,6 +166,7 @@ internal class GameEndpointObservationSession(
             return false
         }
 
+        recordAutomaticTrafficTransition(observation)
         recordCumulativeAggregate(observation)
         if (observations.size == maxObservations) {
             observations.removeFirst()
@@ -170,6 +175,30 @@ internal class GameEndpointObservationSession(
         observations.addLast(observation)
         totalRecordedObservations = saturatedAdd(totalRecordedObservations, 1L)
         return true
+    }
+
+    /**
+     * Emits only a traffic-transition suggestion: a different UDP endpoint appears
+     * after the previous UDP flow has been quiet for a bounded interval. This is
+     * not a lobby/match classifier and must never be displayed as a confirmed phase.
+     */
+    private fun recordAutomaticTrafficTransition(observation: GameEndpointObservation) {
+        if (observation.transport != GameEndpointTransport.UDP) return
+        val key = "${observation.remoteAddress}|${observation.remotePort}|UDP"
+        val previousKey = lastUdpEndpointKey
+        val gapMs = observation.observedAtEpochMs - lastUdpObservedAtEpochMs
+        if (previousKey != null && key != previousKey &&
+            gapMs >= UDP_TRANSITION_GAP_MS &&
+            observation.observedAtEpochMs - lastAutomaticSuggestionAtEpochMs >= UDP_TRANSITION_GAP_MS &&
+            phaseMarkers.size < MAX_PHASE_MARKERS
+        ) {
+            phaseMarkers.add(
+                GamePhaseMarker("traffic_transition", "automatic_suggestion", observation.observedAtEpochMs)
+            )
+            lastAutomaticSuggestionAtEpochMs = observation.observedAtEpochMs
+        }
+        lastUdpEndpointKey = key
+        lastUdpObservedAtEpochMs = observation.observedAtEpochMs
     }
 
     private fun recordCumulativeAggregate(observation: GameEndpointObservation) {
@@ -259,6 +288,9 @@ internal class GameEndpointObservationSession(
         observations.clear()
         trafficAggregates.clear()
         phaseMarkers.clear()
+        lastUdpEndpointKey = null
+        lastUdpObservedAtEpochMs = 0L
+        lastAutomaticSuggestionAtEpochMs = 0L
         droppedAggregateObservations = 0L
     }
 
