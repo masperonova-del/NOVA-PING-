@@ -158,4 +158,105 @@ class GameEndpointObservationSessionTest {
         assertEquals(3L, repeatedFinish.totalRecordedObservations)
     }
 
+    @Test
+    fun recordsManualPhaseMarkersWithBoundedTimestamps() {
+        val session = GameEndpointObservationSession(
+            gameId = "codm",
+            gameAppPackage = "com.activision.callofduty.shooter",
+            endpointObservationOptInGranted = true,
+            startedAtEpochMs = 1_000L
+        )
+
+        assertTrue(session.markPhase("lobby", "manual", 900L))
+        assertTrue(session.markPhase("match_start", "manual", 2_000L))
+        assertFalse(session.markPhase("unknown_phase", "manual", 3_000L))
+
+        val markers = session.summary().phaseMarkers
+        assertEquals(2, markers.size)
+        assertEquals("lobby", markers[0].phase)
+        assertEquals(1_000L, markers[0].atEpochMs)
+        assertEquals("manual", markers[0].source)
+        assertEquals("match_start", markers[1].phase)
+    }
+
+    @Test
+    fun suggestsTrafficTransitionWithoutClaimingMatchPhase() {
+        val session = GameEndpointObservationSession(
+            gameId = "codm",
+            gameAppPackage = "com.activision.callofduty.shooter",
+            endpointObservationOptInGranted = true,
+            startedAtEpochMs = 1_000L
+        )
+
+        assertTrue(session.record(metadata("1.1.1.1", port = 7001), 2_000L))
+        assertTrue(session.record(metadata("8.8.8.8", port = 7002), 33_000L))
+
+        val suggestion = session.summary().phaseMarkers.single()
+        assertEquals("traffic_transition", suggestion.phase)
+        assertEquals("automatic_suggestion", suggestion.source)
+        assertEquals(33_000L, suggestion.atEpochMs)
+    }
+
+    @Test
+    fun pausingAutomaticSuggestionsKeepsCollectingAndManualMarkersWork() {
+        val session = GameEndpointObservationSession(
+            gameId = "codm",
+            gameAppPackage = "com.activision.callofduty.shooter",
+            endpointObservationOptInGranted = true,
+            startedAtEpochMs = 1_000L
+        )
+
+        assertTrue(session.setAutomaticSuggestionsEnabled(false))
+        assertTrue(session.record(metadata("1.1.1.1", port = 7001), 2_000L))
+        assertTrue(session.record(metadata("8.8.8.8", port = 7002), 33_000L))
+        assertTrue(session.markPhase("match_start", "manual", 34_000L))
+
+        val pausedSummary = session.summary()
+        assertEquals(2L, pausedSummary.totalRecordedObservations)
+        assertEquals(1, pausedSummary.phaseMarkers.size)
+        assertEquals("match_start", pausedSummary.phaseMarkers.single().phase)
+        assertFalse(pausedSummary.automaticSuggestionsEnabled)
+
+        assertTrue(session.setAutomaticSuggestionsEnabled(true))
+        // First packet after resume establishes a fresh baseline; the next endpoint
+        // change can then produce a suggestion after the normal quiet interval.
+        assertTrue(session.record(metadata("9.9.9.9", port = 7003), 34_100L))
+        assertTrue(session.record(metadata("4.4.4.4", port = 7004), 64_200L))
+        val resumed = session.summary()
+        assertTrue(resumed.automaticSuggestionsEnabled)
+        assertEquals(2, resumed.phaseMarkers.size)
+        assertEquals("traffic_transition", resumed.phaseMarkers.last().phase)
+    }
+
+    @Test
+    fun doesNotSuggestTransitionForTcpOrShortUdpGap() {
+        val session = GameEndpointObservationSession(
+            gameId = "codm",
+            gameAppPackage = "com.activision.callofduty.shooter",
+            endpointObservationOptInGranted = true,
+            startedAtEpochMs = 1_000L
+        )
+
+        assertTrue(session.record(metadata("1.1.1.1", port = 7001), 2_000L))
+        assertTrue(session.record(metadata("8.8.8.8", port = 7002), 20_000L))
+        assertTrue(session.record(metadata("9.9.9.9", port = 7003, transport = 6), 60_000L))
+
+        assertTrue(session.summary().phaseMarkers.isEmpty())
+    }
+
+    @Test
+    fun doesNotAcceptManualMarkersAfterSessionFinish() {
+        val session = GameEndpointObservationSession(
+            gameId = "codm",
+            gameAppPackage = "com.activision.callofduty.shooter",
+            endpointObservationOptInGranted = true,
+            startedAtEpochMs = 1_000L
+        )
+        session.finish("vpn_stopped", 2_000L)
+
+        assertFalse(session.markPhase("match_end", "manual", 3_000L))
+        assertTrue(session.summary().phaseMarkers.isEmpty())
+    }
+
+
 }

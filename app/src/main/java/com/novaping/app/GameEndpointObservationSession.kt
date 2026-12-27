@@ -21,6 +21,12 @@ internal data class GameEndpointTrafficSnapshot(
     val lastObservedAtEpochMs: Long
 )
 
+internal data class GamePhaseMarker(
+    val phase: String,
+    val source: String,
+    val atEpochMs: Long
+)
+
 internal data class GameEndpointObservationSessionSummary(
     val sessionId: String,
     val startedAtEpochMs: Long,
@@ -30,7 +36,9 @@ internal data class GameEndpointObservationSessionSummary(
     val retainedObservations: Int,
     val evictedObservations: Long,
     val aggregatedEndpointCount: Int,
-    val droppedAggregateObservations: Long
+    val droppedAggregateObservations: Long,
+    val phaseMarkers: List<GamePhaseMarker>,
+    val automaticSuggestionsEnabled: Boolean
 )
 
 private data class MutableGameEndpointTrafficAggregate(
@@ -98,6 +106,10 @@ internal class GameEndpointObservationSession(
     companion object {
         const val DEFAULT_MAX_OBSERVATIONS = 512
         const val DEFAULT_MAX_AGGREGATED_ENDPOINTS = 256
+        const val MAX_PHASE_MARKERS = 128
+        val ALLOWED_PHASES = setOf("lobby", "match_start", "match_end", "return_lobby", "traffic_transition")
+        const val UDP_TRANSITION_GAP_MS = 30_000L
+        val ALLOWED_MARKER_SOURCES = setOf("manual", "automatic_suggestion")
     }
 
     private val observations = ArrayDeque<GameEndpointObservation>()
@@ -111,6 +123,11 @@ internal class GameEndpointObservationSession(
     private var evictedObservations = 0L
     private var endedAtEpochMs: Long? = null
     private var endReason: String? = null
+    private val phaseMarkers = ArrayList<GamePhaseMarker>()
+    private var automaticSuggestionsEnabled = true
+    private var lastUdpEndpointKey: String? = null
+    private var lastUdpObservedAtEpochMs: Long = 0L
+    private var lastAutomaticSuggestionAtEpochMs: Long = 0L
 
     init {
         require(gameId.isNotBlank())
@@ -151,6 +168,7 @@ internal class GameEndpointObservationSession(
             return false
         }
 
+        recordAutomaticTrafficTransition(observation)
         recordCumulativeAggregate(observation)
         if (observations.size == maxObservations) {
             observations.removeFirst()
@@ -159,6 +177,46 @@ internal class GameEndpointObservationSession(
         observations.addLast(observation)
         totalRecordedObservations = saturatedAdd(totalRecordedObservations, 1L)
         return true
+    }
+
+    /** Enables or pauses heuristic hints without pausing endpoint collection. */
+    @Synchronized
+    fun setAutomaticSuggestionsEnabled(enabled: Boolean): Boolean {
+        if (endedAtEpochMs != null) return false
+        if (automaticSuggestionsEnabled != enabled) {
+            automaticSuggestionsEnabled = enabled
+            // Require a fresh UDP baseline after resuming; never infer a transition
+            // from a long interval during which suggestions were paused.
+            lastUdpEndpointKey = null
+            lastUdpObservedAtEpochMs = 0L
+            lastAutomaticSuggestionAtEpochMs = 0L
+        }
+        return true
+    }
+
+    /**
+     * Emits only a traffic-transition suggestion: a different UDP endpoint appears
+     * after the previous UDP flow has been quiet for a bounded interval. This is
+     * not a lobby/match classifier and must never be displayed as a confirmed phase.
+     */
+    private fun recordAutomaticTrafficTransition(observation: GameEndpointObservation) {
+        if (observation.transport != GameEndpointTransport.UDP) return
+        val key = "${observation.remoteAddress}|${observation.remotePort}|UDP"
+        val previousKey = lastUdpEndpointKey
+        val gapMs = observation.observedAtEpochMs - lastUdpObservedAtEpochMs
+        if (previousKey != null && key != previousKey &&
+            automaticSuggestionsEnabled &&
+            gapMs >= UDP_TRANSITION_GAP_MS &&
+            observation.observedAtEpochMs - lastAutomaticSuggestionAtEpochMs >= UDP_TRANSITION_GAP_MS &&
+            phaseMarkers.size < MAX_PHASE_MARKERS
+        ) {
+            phaseMarkers.add(
+                GamePhaseMarker("traffic_transition", "automatic_suggestion", observation.observedAtEpochMs)
+            )
+            lastAutomaticSuggestionAtEpochMs = observation.observedAtEpochMs
+        }
+        lastUdpEndpointKey = key
+        lastUdpObservedAtEpochMs = observation.observedAtEpochMs
     }
 
     private fun recordCumulativeAggregate(observation: GameEndpointObservation) {
@@ -177,6 +235,21 @@ internal class GameEndpointObservationSession(
             trafficAggregates[key] = aggregate
         }
         aggregate.record(observation)
+    }
+
+    /** Records an explicit user marker or a conservative automatic suggestion. */
+    @Synchronized
+    fun markPhase(
+        phase: String,
+        source: String = "manual",
+        atEpochMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (endedAtEpochMs != null || phase !in ALLOWED_PHASES ||
+            source !in ALLOWED_MARKER_SOURCES || atEpochMs <= 0L
+        ) return false
+        if (phaseMarkers.size >= MAX_PHASE_MARKERS) return false
+        phaseMarkers.add(GamePhaseMarker(phase, source, atEpochMs.coerceAtLeast(startedAtEpochMs)))
+        return true
     }
 
     @Synchronized
@@ -209,7 +282,9 @@ internal class GameEndpointObservationSession(
             retainedObservations = observations.size,
             evictedObservations = evictedObservations,
             aggregatedEndpointCount = trafficAggregates.size,
-            droppedAggregateObservations = droppedAggregateObservations
+            droppedAggregateObservations = droppedAggregateObservations,
+            phaseMarkers = phaseMarkers.toList(),
+            automaticSuggestionsEnabled = automaticSuggestionsEnabled
         )
 
     /** Marks the session ended once; subsequent calls preserve the original end marker. */
@@ -231,6 +306,10 @@ internal class GameEndpointObservationSession(
     fun clear() {
         observations.clear()
         trafficAggregates.clear()
+        phaseMarkers.clear()
+        lastUdpEndpointKey = null
+        lastUdpObservedAtEpochMs = 0L
+        lastAutomaticSuggestionAtEpochMs = 0L
         droppedAggregateObservations = 0L
     }
 
