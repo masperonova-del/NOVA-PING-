@@ -128,6 +128,8 @@ class MainActivity : Activity() {
     private lateinit var endpointObservationResults: TextView
     private lateinit var endpointObservationRefreshButton: Button
     private lateinit var phaseMarkerButtons: List<Button>
+    private lateinit var automaticSuggestionsToggleButton: Button
+    private var automaticSuggestionsEnabled = true
     private var installedGameApps: List<InstalledLaunchableApp> = emptyList()
     private var selectedVpnGamePackage: String? = null
     private var vpnTunnelStartRequested = false
@@ -196,6 +198,10 @@ class MainActivity : Activity() {
             phaseMarkerButtons.forEach { button ->
                 button.isEnabled = state == "ready" && endpointObservationOptInCheckBox.isChecked
             }
+        }
+        if (::automaticSuggestionsToggleButton.isInitialized) {
+            automaticSuggestionsToggleButton.isEnabled =
+                state == "ready" && endpointObservationOptInCheckBox.isChecked
         }
     }
 
@@ -799,6 +805,16 @@ class MainActivity : Activity() {
                 setOnClickListener { markGamePhase(phase) }
             }
         }
+        automaticSuggestionsToggleButton = Button(this).apply {
+            text = "SUGGESTIONS AUTOMATIQUES : ACTIVES"
+            isAllCaps = false
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            isEnabled = false
+            setOnClickListener { setAutomaticSuggestionsEnabled(!automaticSuggestionsEnabled) }
+        }
+        vpnConsentCard.addView(automaticSuggestionsToggleButton)
         phaseRows.forEachIndexed { rowIndex, row ->
             val markerRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -3457,6 +3473,33 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun setAutomaticSuggestionsEnabled(enabled: Boolean) {
+        if (!::endpointObservationOptInCheckBox.isInitialized ||
+            !endpointObservationOptInCheckBox.isChecked || !vpnTunnelStartRequested
+        ) return
+        automaticSuggestionsToggleButton.isEnabled = false
+        automaticSuggestionsToggleButton.text = "MISE À JOUR…"
+        runCatching {
+            startService(
+                Intent(this, NovaVpnService::class.java)
+                    .setAction(NovaVpnService.ACTION_SET_AUTOMATIC_SUGGESTIONS)
+                    .putExtra(NovaVpnService.EXTRA_AUTOMATIC_SUGGESTIONS_ENABLED, enabled)
+            )
+        }.onFailure { error ->
+            automaticSuggestionsToggleButton.isEnabled = true
+            automaticSuggestionsToggleButton.text = if (automaticSuggestionsEnabled) {
+                "SUGGESTIONS AUTOMATIQUES : ACTIVES"
+            } else {
+                "SUGGESTIONS AUTOMATIQUES : EN PAUSE"
+            }
+            Toast.makeText(
+                this,
+                "Impossible de modifier les suggestions : ${error.message ?: "erreur Android"}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     private fun markGamePhase(phase: String) {
         if (!::endpointObservationOptInCheckBox.isInitialized ||
             !endpointObservationOptInCheckBox.isChecked || !vpnTunnelStartRequested
@@ -3521,6 +3564,16 @@ class MainActivity : Activity() {
                 val evicted = session.optLong("evicted_observations", 0L)
                 val aggregatedEndpoints = session.optInt("aggregated_endpoint_count", 0)
                 val droppedAggregateUpdates = session.optLong("dropped_aggregate_observations", 0L)
+                automaticSuggestionsEnabled = session.optBoolean("automatic_suggestions_enabled", true)
+                if (::automaticSuggestionsToggleButton.isInitialized) {
+                    automaticSuggestionsToggleButton.text = if (automaticSuggestionsEnabled) {
+                        "SUGGESTIONS AUTOMATIQUES : ACTIVES"
+                    } else {
+                        "SUGGESTIONS AUTOMATIQUES : EN PAUSE"
+                    }
+                    automaticSuggestionsToggleButton.isEnabled =
+                        session.optLong("ended_at_ms", 0L) == 0L && vpnTunnelStartRequested
+                }
                 add("SESSION D'OBSERVATION")
                 add("ID : $sessionId")
                 if (startedAt > 0L) add("Début : ${dateFormat.format(Date(startedAt))}")
