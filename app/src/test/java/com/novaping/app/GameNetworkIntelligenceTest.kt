@@ -76,6 +76,31 @@ class GameNetworkIntelligenceTest {
         assertNotNull(timeline.append(first))
         assertNull(timeline.append(duplicate))
         assertEquals(1, timeline.snapshot().events.size)
+
+        val secondTapAtSameMillisecond = GniSourceAdapters.phase(
+            GamePhaseMarker("match_start", "manual", 5_000L),
+            "game-session-a",
+            300L
+        )
+        assertNotNull(timeline.append(secondTapAtSameMillisecond))
+        assertEquals(2, timeline.snapshot().events.size)
+    }
+
+    @Test
+    fun repeatedNetworkEventsAreNotCollapsedAsDuplicateEvidence() {
+        val timeline = GameNetworkIntelligenceTimeline()
+        val sourceEvent = NetworkStabilityEvent(
+            NetworkStabilityEventType.WIFI_CONNECTED,
+            1_000L,
+            "Wi-Fi détecté"
+        )
+
+        val first = GniSourceAdapters.network(sourceEvent, "monitor-a", 10L)
+        val second = GniSourceAdapters.network(sourceEvent, "monitor-a", 11L)
+
+        assertNotNull(timeline.append(first))
+        assertNotNull(timeline.append(second))
+        assertEquals(2, timeline.snapshot().events.size)
     }
 
     @Test

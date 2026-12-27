@@ -904,6 +904,7 @@ internal class NovaVpnService : VpnService() {
                     put("phase", marker.phase)
                     put("source", marker.source)
                     put("at_ms", marker.atEpochMs)
+                    put("marker_id", marker.markerId)
                 })
             }
         })

@@ -21,7 +21,7 @@ enum class GniEventType {
 }
 
 /**
- * Immutable, payload-free event envelope. Payload values are bounded metadata only.
+ * Immutable event envelope. Packet and application payload bytes are never retained.
  * Session IDs identify the source session; null means the source could not provide one.
  */
 data class GniEventEnvelope(
@@ -177,8 +177,10 @@ internal object GniSourceAdapters {
         receivedAtElapsedRealtimeMs = receivedAtElapsedRealtimeMs,
         payload = mapOf(
             "phase" to marker.phase,
-            "marker_source" to marker.source
-        )
+            "marker_source" to marker.source,
+            "marker_id" to marker.markerId
+        ),
+        dedupeKey = marker.markerId
     )
 
     fun flow(
@@ -204,7 +206,18 @@ internal object GniSourceAdapters {
             "max_packet_length_bytes" to snapshot.maxPacketLengthBytes.toString(),
             "first_observed_at_epoch_ms" to snapshot.firstObservedAtEpochMs.toString(),
             "last_observed_at_epoch_ms" to snapshot.lastObservedAtEpochMs.toString()
-        )
+        ),
+        dedupeKey = listOf(
+            sourceSessionId,
+            snapshot.remoteAddress,
+            snapshot.remotePort.toString(),
+            snapshot.transport.name,
+            snapshot.lastObservedAtEpochMs.toString(),
+            snapshot.observationCount.toString(),
+            snapshot.outboundPacketCount.toString(),
+            snapshot.inboundPacketCount.toString(),
+            snapshot.totalObservedBytes.toString()
+        ).joinToString("|")
     )
 
     fun measurement(
@@ -250,19 +263,14 @@ internal object GniSourceAdapters {
         type: GniEventType,
         occurredAtEpochMs: Long,
         receivedAtElapsedRealtimeMs: Long,
-        payload: Map<String, String>
+        payload: Map<String, String>,
+        dedupeKey: String? = null
     ): GniEventEnvelope {
-        val stablePayload = payload.toSortedMap().entries.joinToString(";") {
-            it.key + "=" + it.value
+        val eventId = if (dedupeKey == null) {
+            UUID.randomUUID().toString()
+        } else {
+            UUID.nameUUIDFromBytes(dedupeKey.toByteArray(StandardCharsets.UTF_8)).toString()
         }
-        val identity = listOf(
-            sessionId.orEmpty(),
-            source.name,
-            type.name,
-            occurredAtEpochMs.toString(),
-            stablePayload
-        ).joinToString("|")
-        val eventId = UUID.nameUUIDFromBytes(identity.toByteArray(StandardCharsets.UTF_8)).toString()
         return GniEventEnvelope(
             eventId = eventId,
             sessionId = sessionId,

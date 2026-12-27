@@ -24,7 +24,8 @@ internal data class GameEndpointTrafficSnapshot(
 internal data class GamePhaseMarker(
     val phase: String,
     val source: String,
-    val atEpochMs: Long
+    val atEpochMs: Long,
+    val markerId: String = UUID.randomUUID().toString()
 )
 
 internal data class GameEndpointObservationSessionSummary(
