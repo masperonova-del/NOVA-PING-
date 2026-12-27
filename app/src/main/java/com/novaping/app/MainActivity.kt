@@ -3550,6 +3550,15 @@ class MainActivity : Activity() {
             add("ÉVÉNEMENTS ÉVINCÉS : ${snapshot.droppedEvents}")
             add("DERNIÈRE SÉQUENCE : ${snapshot.lastSequence} • GÉNÉRATION RÉSEAU : ${snapshot.networkGeneration}")
             add("")
+            val path = TunnelDataPathMetrics.snapshot()
+            add("PREUVES DU CHEMIN SOCKS5 — COMPTEURS CUMULATIFS DU PROCESSUS")
+            add("TCP CONNECT : ${path.tcpConnectSuccesses} réussis / ${path.tcpConnectAttempts} tentatives • ${path.tcpConnectFailures} échecs")
+            add("TCP OCTETS COPIÉS : client → amont ${path.tcpClientToUpstreamBytes} • amont → client ${path.tcpUpstreamToClientBytes}")
+            add("TCP : ${path.tcpCopyErrors} erreurs de copie • ${path.tcpHalfCloses} demi-fermetures")
+            add("UDP client accepté : ${path.udpClientDatagramsAccepted} • envois amont réussis : ${path.udpUpstreamSendSuccesses} • échecs : ${path.udpUpstreamSendFailures}")
+            add("UDP réponses amont reçues : ${path.udpUpstreamDatagramsReceived} • renvois client réussis : ${path.udpClientResponseForwards} • échecs : ${path.udpClientResponseForwardFailures}")
+            add("Ces compteurs décrivent les étapes du relais SOCKS5, pas la livraison jusqu'au serveur de jeu. Valeurs cumulatives depuis le démarrage du processus.")
+            add("")
             if (events.isEmpty()) {
                 add("Aucun événement GNI enregistré.")
             } else {
