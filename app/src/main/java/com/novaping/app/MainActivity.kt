@@ -42,6 +42,9 @@ import java.util.concurrent.Executors
 
 private const val MAX_STABILITY_EVENTS = 15
 private const val ACTION_STABILITY_HISTORY_UPDATED = "com.novaping.app.action.STABILITY_HISTORY_UPDATED"
+private const val VPN_UI_PREFERENCES = "nova_ping_vpn_ui"
+private const val KEY_VPN_UI_SELECTED_GAME_PACKAGE = "selected_game_package"
+private const val KEY_VPN_UI_ENDPOINT_OBSERVATION_OPT_IN = "endpoint_observation_opt_in"
 
 private data class ProbeTarget(val name: String, val endpoint: String)
 private data class InstalledLaunchableApp(val label: String, val packageName: String)
@@ -133,6 +136,8 @@ class MainActivity : Activity() {
     private var installedGameApps: List<InstalledLaunchableApp> = emptyList()
     private var selectedVpnGamePackage: String? = null
     private var vpnTunnelStartRequested = false
+    private var endpointObservationSessionActive = false
+    private val vpnUiPreferences by lazy { getSharedPreferences(VPN_UI_PREFERENCES, Context.MODE_PRIVATE) }
     private var vpnStateReceiverRegistered = false
     private val vpnStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -194,14 +199,18 @@ class MainActivity : Activity() {
             endpointObservationRefreshButton.isEnabled =
                 state != "starting" && endpointObservationOptInCheckBox.isChecked
         }
-        if (::phaseMarkerButtons.isInitialized) {
-            phaseMarkerButtons.forEach { button ->
-                button.isEnabled = state == "ready" && endpointObservationOptInCheckBox.isChecked
-            }
+        refreshObservationControls()
+    }
+
+    private fun refreshObservationControls() {
+        if (!::endpointObservationOptInCheckBox.isInitialized) return
+        val canMark = vpnTunnelStartRequested && endpointObservationSessionActive
+        if (::endpointObservationRefreshButton.isInitialized) {
+            endpointObservationRefreshButton.isEnabled = vpnTunnelStartRequested
         }
+        if (::phaseMarkerButtons.isInitialized) phaseMarkerButtons.forEach { it.isEnabled = canMark }
         if (::automaticSuggestionsToggleButton.isInitialized) {
-            automaticSuggestionsToggleButton.isEnabled =
-                state == "ready" && endpointObservationOptInCheckBox.isChecked
+            automaticSuggestionsToggleButton.isEnabled = canMark
         }
     }
 
@@ -734,12 +743,18 @@ class MainActivity : Activity() {
                     position: Int, id: Long
                 ) {
                     selectedVpnGamePackage = installedGameApps.getOrNull(position)?.packageName
+                    selectedVpnGamePackage?.let { packageName ->
+                        vpnUiPreferences.edit().putString(KEY_VPN_UI_SELECTED_GAME_PACKAGE, packageName).apply()
+                    }
                 }
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {
                     selectedVpnGamePackage = null
                 }
             }
         }
+        val savedGamePackage = vpnUiPreferences.getString(KEY_VPN_UI_SELECTED_GAME_PACKAGE, null)
+        val savedGameIndex = installedGameApps.indexOfFirst { it.packageName == savedGamePackage }
+        if (savedGameIndex >= 0) vpnGameSpinner.setSelection(savedGameIndex)
         vpnConsentCard.addView(vpnGameSpinner)
         vpnConsentCard.addView(label(
             "OBSERVATION DES ENDPOINTS — OPTIONNELLE",
@@ -749,8 +764,11 @@ class MainActivity : Activity() {
             text = "Activer le relevé automatique des adresses IP et ports distants du jeu pendant cette session"
             textSize = 13f
             setTextColor(Color.WHITE)
-            isChecked = false
+            isChecked = vpnUiPreferences.getBoolean(KEY_VPN_UI_ENDPOINT_OBSERVATION_OPT_IN, false)
             isEnabled = installedGameApps.isNotEmpty()
+            setOnCheckedChangeListener { _, checked ->
+                vpnUiPreferences.edit().putBoolean(KEY_VPN_UI_ENDPOINT_OBSERVATION_OPT_IN, checked).apply()
+            }
         }
         vpnConsentCard.addView(endpointObservationOptInCheckBox)
         vpnConsentCard.addView(label(
@@ -1439,9 +1457,9 @@ class MainActivity : Activity() {
         // Broadcasts are not sticky: reconcile persisted service state whenever the
         // activity returns, including after another VPN has replaced NOVA PING.
         refreshVpnUiState()
-        if (vpnTunnelStartRequested && ::endpointObservationOptInCheckBox.isInitialized &&
-            endpointObservationOptInCheckBox.isChecked
-        ) requestEndpointObservations()
+        // The foreground VPN service owns the live session. Reconcile it on every
+        // Activity return instead of trusting transient checkbox/view state.
+        if (vpnTunnelStartRequested) requestEndpointObservations()
     }
 
     override fun onPause() {
@@ -3474,9 +3492,7 @@ class MainActivity : Activity() {
     }
 
     private fun setAutomaticSuggestionsEnabled(enabled: Boolean) {
-        if (!::endpointObservationOptInCheckBox.isInitialized ||
-            !endpointObservationOptInCheckBox.isChecked || !vpnTunnelStartRequested
-        ) return
+        if (!vpnTunnelStartRequested || !endpointObservationSessionActive) return
         automaticSuggestionsToggleButton.isEnabled = false
         automaticSuggestionsToggleButton.text = "MISE À JOUR…"
         runCatching {
@@ -3501,9 +3517,7 @@ class MainActivity : Activity() {
     }
 
     private fun markGamePhase(phase: String) {
-        if (!::endpointObservationOptInCheckBox.isInitialized ||
-            !endpointObservationOptInCheckBox.isChecked || !vpnTunnelStartRequested
-        ) return
+        if (!vpnTunnelStartRequested || !endpointObservationSessionActive) return
         runCatching {
             startService(
                 Intent(this, NovaVpnService::class.java)
@@ -3520,9 +3534,7 @@ class MainActivity : Activity() {
     }
 
     private fun requestEndpointObservations() {
-        if (!::endpointObservationOptInCheckBox.isInitialized ||
-            !endpointObservationOptInCheckBox.isChecked
-        ) return
+        if (!::endpointObservationOptInCheckBox.isInitialized) return
         endpointObservationRefreshButton.isEnabled = false
         endpointObservationResults.text = "Récupération des observations en mémoire…"
         runCatching {
@@ -3541,10 +3553,17 @@ class MainActivity : Activity() {
         val enabled = intent.getBooleanExtra(NovaVpnService.EXTRA_ENDPOINTS_ENABLED, false)
         val sessionJson = intent.getStringExtra(NovaVpnService.EXTRA_ENDPOINT_SESSION_JSON)
         val session = sessionJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+        endpointObservationSessionActive = enabled && session != null &&
+            session.optLong("ended_at_ms", 0L) == 0L
+        if (endpointObservationSessionActive && !endpointObservationOptInCheckBox.isChecked) {
+            // The running service session is authoritative after Activity recreation.
+            endpointObservationOptInCheckBox.isChecked = true
+        }
+        refreshObservationControls()
         if (!enabled && session == null) {
             endpointObservationResults.text =
                 "Observation désactivée. Active l'autorisation dédiée avant de démarrer le tunnel."
-            endpointObservationRefreshButton.isEnabled = false
+            endpointObservationRefreshButton.isEnabled = vpnTunnelStartRequested
             return
         }
 
