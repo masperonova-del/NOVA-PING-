@@ -21,6 +21,12 @@ internal data class GameEndpointTrafficSnapshot(
     val lastObservedAtEpochMs: Long
 )
 
+internal data class GamePhaseMarker(
+    val phase: String,
+    val source: String,
+    val atEpochMs: Long
+)
+
 internal data class GameEndpointObservationSessionSummary(
     val sessionId: String,
     val startedAtEpochMs: Long,
@@ -30,7 +36,8 @@ internal data class GameEndpointObservationSessionSummary(
     val retainedObservations: Int,
     val evictedObservations: Long,
     val aggregatedEndpointCount: Int,
-    val droppedAggregateObservations: Long
+    val droppedAggregateObservations: Long,
+    val phaseMarkers: List<GamePhaseMarker>
 )
 
 private data class MutableGameEndpointTrafficAggregate(
@@ -98,6 +105,9 @@ internal class GameEndpointObservationSession(
     companion object {
         const val DEFAULT_MAX_OBSERVATIONS = 512
         const val DEFAULT_MAX_AGGREGATED_ENDPOINTS = 256
+        const val MAX_PHASE_MARKERS = 128
+        val ALLOWED_PHASES = setOf("lobby", "match_start", "match_end", "return_lobby")
+        val ALLOWED_MARKER_SOURCES = setOf("manual", "automatic_suggestion")
     }
 
     private val observations = ArrayDeque<GameEndpointObservation>()
@@ -111,6 +121,7 @@ internal class GameEndpointObservationSession(
     private var evictedObservations = 0L
     private var endedAtEpochMs: Long? = null
     private var endReason: String? = null
+    private val phaseMarkers = ArrayList<GamePhaseMarker>()
 
     init {
         require(gameId.isNotBlank())
@@ -179,6 +190,21 @@ internal class GameEndpointObservationSession(
         aggregate.record(observation)
     }
 
+    /** Records an explicit user marker or a conservative automatic suggestion. */
+    @Synchronized
+    fun markPhase(
+        phase: String,
+        source: String = "manual",
+        atEpochMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (endedAtEpochMs != null || phase !in ALLOWED_PHASES ||
+            source !in ALLOWED_MARKER_SOURCES || atEpochMs <= 0L
+        ) return false
+        if (phaseMarkers.size >= MAX_PHASE_MARKERS) return false
+        phaseMarkers.add(GamePhaseMarker(phase, source, atEpochMs.coerceAtLeast(startedAtEpochMs)))
+        return true
+    }
+
     @Synchronized
     fun candidates(): List<GameEndpointCandidate> =
         GameEndpointObservationRegistry.candidatesForGame(
@@ -209,7 +235,8 @@ internal class GameEndpointObservationSession(
             retainedObservations = observations.size,
             evictedObservations = evictedObservations,
             aggregatedEndpointCount = trafficAggregates.size,
-            droppedAggregateObservations = droppedAggregateObservations
+            droppedAggregateObservations = droppedAggregateObservations,
+            phaseMarkers = phaseMarkers.toList()
         )
 
     /** Marks the session ended once; subsequent calls preserve the original end marker. */
@@ -231,6 +258,7 @@ internal class GameEndpointObservationSession(
     fun clear() {
         observations.clear()
         trafficAggregates.clear()
+        phaseMarkers.clear()
         droppedAggregateObservations = 0L
     }
 
