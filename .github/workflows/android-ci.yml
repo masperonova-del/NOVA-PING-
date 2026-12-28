@@ -13,7 +13,6 @@ on:
       - "gradlew"
       - "gradlew.bat"
       - "buildSrc/**"
-      - ".github/workflows/android-ci.yml"
   pull_request:
     branches: [ "main" ]
     paths:
@@ -27,7 +26,6 @@ on:
       - "gradlew"
       - "gradlew.bat"
       - "buildSrc/**"
-      - ".github/workflows/android-ci.yml"
   workflow_dispatch:
 jobs:
   build:
