@@ -98,7 +98,7 @@ class NormalizeMeasurementsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = self.write_csv(
                 directory,
-                "HTTPS,2026-12-28 10:00:00.123456,Google Connectivity,1,1,HTTPS,100,204,\\n",
+                "HTTPS,2026-12-28 10:00:00.123456,Google Connectivity,1,1,HTTPS,100,204,\n",
             )
             with self.assertRaisesRegex(ValueError, "timestamp"):
                 load_rows(path)
@@ -108,7 +108,7 @@ class NormalizeMeasurementsTests(unittest.TestCase):
             with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
                 path = self.write_csv(
                     directory,
-                    f"HTTPS,2026-12-28 10:00:00,Google Connectivity,1,1,HTTPS,{value},204,\\n",
+                    f"HTTPS,2026-12-28 10:00:00,Google Connectivity,1,1,HTTPS,{value},204,\n",
                 )
                 with self.assertRaisesRegex(ValueError, "cycle/attempt/elapsed_ms"):
                     load_rows(path)
