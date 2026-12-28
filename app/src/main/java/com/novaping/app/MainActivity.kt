@@ -3359,7 +3359,10 @@ class MainActivity : Activity() {
                         phase = phase,
                         elapsedMs = if (item.isNull(key)) null else item.optLong(key).toString(),
                         httpStatus = if (phase == "HTTP_STATUS_LINE" && !item.isNull("httpStatus")) item.optInt("httpStatus").toString() else null,
-                        failure = if (item.isNull("failure")) null else item.optString("failure")
+                        failure = if (item.isNull("failure")) null else item.optString("failure"),
+                        tcpAttemptCount = if (phase.startsWith("TCP_")) {
+                            item.optJSONArray("tcpAttempts")?.length()?.toString()
+                        } else null
                     ))
                 }
             }
