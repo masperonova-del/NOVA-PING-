@@ -1,7 +1,7 @@
 diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 --- a/src/hev-socks5-tunnel.c
 +++ b/src/hev-socks5-tunnel.c
-@@ -84,6 +84,11 @@
+@@ -84,6 +84,10 @@
  static HevTask *task_lwip_timer;
  static HevList session_set;
  static atomic_int nova_tunnel_running;
@@ -12,7 +12,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
  
  
  /*
-@@ -173,6 +178,11 @@
+@@ -173,18 +178,24 @@
  {
      ssize_t s;
  
@@ -45,7 +45,7 @@ diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
          nova_metadata_observe (buf, &nova_metadata_tap_input);
  
          buf = tunnel_compact_pbuf (buf);
-@@ -1085,3 +1096,36 @@
+@@ -1085,4 +1096,20 @@
  hev_socks5_tunnel_reset_stop_request (void)
  {
      atomic_fetch_and (&tsync, ~SYNC_STOP);
@@ -81,7 +81,7 @@ diff --git a/src/hev-socks5-tunnel.h b/src/hev-socks5-tunnel.h
 diff --git a/src/hev-jni.c b/src/hev-jni.c
 --- a/src/hev-jni.c
 +++ b/src/hev-jni.c
-@@ -250,6 +250,32 @@
+@@ -250,6 +250,30 @@
  Java_com_novaping_app_HevMetadataNative_nativeDroppedOutput (JNIEnv *env, jobject thiz)
  {
      return (jlong)hev_socks5_tunnel_metadata_dropped_output ();
