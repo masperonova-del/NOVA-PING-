@@ -21,8 +21,8 @@ class MeasurementCsvTest {
             )
         ))
         val lines = csv.trimEnd().lines()
-        assertEquals("dataset,timestamp,destination,cycle,attempt,phase,elapsed_ms,http_status,failure", lines[0])
-        assertEquals("HTTPS,2026-11-08 18:08:01,Google Connectivity,1,2,HTTPS,125,204,", lines[1])
+        assertEquals("dataset,timestamp,destination,cycle,attempt,phase,elapsed_ms,http_status,failure,tcp_attempt_count", lines[0])
+        assertEquals("HTTPS,2026-11-08 18:08:01,Google Connectivity,1,2,HTTPS,125,204,,", lines[1])
     }
 
     @Test
