@@ -120,13 +120,15 @@ internal class LocalSocks5UdpRelay(
                     VpnDiagnostics.tracker.recordUdpDrop()
                     continue
                 }
-                TunnelDataPathMetrics.recordUdpClientDatagramAccepted()
                 val remote = InetSocketAddress(destination, datagram.destination.port)
                 if (!allowedDestinations.contains(remote) && allowedDestinations.size >= MAX_DESTINATIONS) {
+                    // This datagram passed parsing but was not admitted to the relay.
                     VpnDiagnostics.tracker.recordUdpDrop()
                     continue
                 }
                 allowedDestinations.add(remote)
+                // Count admission only after all validation and capacity checks succeed.
+                TunnelDataPathMetrics.recordUdpClientDatagramAdmitted()
                 try {
                     val socket = upstreamSocket
                     if (socket == null) {
