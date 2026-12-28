@@ -110,7 +110,7 @@ class NormalizeMeasurementsTests(unittest.TestCase):
                     directory,
                     f"HTTPS,2026-12-28 10:00:00,Google Connectivity,1,1,HTTPS,{value},204,\n",
                 )
-                with self.assertRaisesRegex(ValueError, "cycle/attempt/elapsed_ms"):
+                with self.assertRaisesRegex(ValueError, "valeur numérique hors limites"):
                     load_rows(path)
 
     def test_invalid_timestamp_is_rejected(self):
