@@ -218,10 +218,15 @@ def main() -> int:
     by_phase_cycle = grouped(phases, ("destination", "cycle"))
     tcp_equal_groups = []
     for key, members in by_phase_cycle.items():
-        tcp = {row["phase_name"]: row["elapsed_ms"] for row in members}
-        a, b = tcp.get("TCP_CONNECTED_ADDRESS"), tcp.get("TCP_ADDRESS_ATTEMPTS_TOTAL")
-        if a != "" and b != "" and a == b:
-            tcp_equal_groups.append((key, a))
+        tcp = defaultdict(list)
+        for row in members:
+            if row["elapsed_ms"] != "":
+                tcp[row["phase_name"]].append(row["elapsed_ms"])
+        connected = tcp.get("TCP_CONNECTED_ADDRESS", [])
+        attempts_total = tcp.get("TCP_ADDRESS_ATTEMPTS_TOTAL", [])
+        # Compare only an unambiguous pair: exactly one recorded value per phase.
+        if len(connected) == 1 and len(attempts_total) == 1 and connected[0] == attempts_total[0]:
+            tcp_equal_groups.append((key, connected[0]))
 
     report = [
         f"input_rows={len(rows)}",
