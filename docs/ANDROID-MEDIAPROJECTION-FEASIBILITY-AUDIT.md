@@ -34,25 +34,42 @@ File: `app/build.gradle.kts`
 - The existing endpoint observer is coupled to the VPN session and explicit endpoint-observation opt-in.
 - The screen-ping observer should be a separate service/controller and should not depend on VPN being active.
 
-## Android 14+ implementation implications
+## Android 14+ requirements verified against official documentation
 
-For an app targeting Android 14 or later, MediaProjection requires the dedicated foreground-service permission and a foreground service declared with the `mediaProjection` service type. The app must obtain user consent through the system projection-consent flow before starting each capture session, and must use the consent result/token according to the platform lifecycle. A projection session cannot be silently restarted or reused as if consent were permanent.
+For an app targeting Android 14 or later:
 
-The implementation must verify the exact SDK/API behavior against the Android platform documentation and compile-time APIs before coding. It must also handle projection stop callbacks, service teardown, notification visibility, and revocation.
+1. Declare `android.permission.FOREGROUND_SERVICE` and `android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION`.
+2. Declare a dedicated service with `android:foregroundServiceType="mediaProjection"`.
+3. From an explicit foreground user action, launch the system consent flow using `MediaProjectionManager.createScreenCaptureIntent()`.
+4. Only after the user grants consent, start the foreground service with the media-projection foreground-service type.
+5. From that foreground service, obtain the `MediaProjection` using the one-time consent result.
+6. Register `MediaProjection.Callback` before creating the virtual display.
+7. Call `createVirtualDisplay()` once for that projection instance. Android 14+ treats a projection token as single-use for a capture session; a fresh user consent is required for a new session.
+8. On `onStop()`, explicit stop, or service failure, release the virtual display, image reader/surface, frame buffers, and service resources immediately.
+
+For display rotation or size changes, use `VirtualDisplay.resize()` and `VirtualDisplay.setSurface()` rather than attempting a second `createVirtualDisplay()` on the same projection.
+
+The service must display an ongoing notification while active. Capture must never start silently, resume after consent revocation, or reuse an old consent result.
+
+Official references:
+- https://developer.android.com/media/grow/media-projection
+- https://developer.android.com/develop/background-work/services/fgs/service-types#media-projection
+- https://developer.android.com/about/versions/14/behavior-changes-14#media-projection
 
 ## Recommended isolated design
 
 1. Add a dedicated `GamePingCaptureService` with the `mediaProjection` foreground-service type; do not modify `NovaVpnService` for capture.
-2. Initiate capture only from an explicit user action in `MainActivity` and pass the fresh consent result to the service.
-3. Capture frames in memory only, crop the HUD region, run OCR locally, then discard each frame.
-4. Publish only validated ping samples to a bounded local session collector.
-5. Stop capture immediately on projection revocation, explicit stop, or service failure.
-6. Keep capture optional and independent of endpoint observation; correlation is enabled only when the user has separately opted into endpoint observation.
-7. Avoid adding OCR dependencies until the original recording validates the target HUD area, text scale, color/contrast, and update cadence.
+2. Initiate capture only from an explicit user action in `MainActivity` and obtain fresh system consent for every new capture session.
+3. Start the correctly typed foreground service only after consent, then obtain the projection token once.
+4. Register the projection stop callback before creating one virtual display.
+5. Capture frames in memory only, crop the HUD region, run OCR locally, then discard each frame.
+6. Publish only validated ping samples to a bounded local session collector.
+7. Stop capture immediately on projection revocation, explicit stop, or service failure; release all capture resources.
+8. Keep capture optional and independent of endpoint observation; correlation is enabled only when the user has separately opted into endpoint observation.
+9. Avoid adding OCR dependencies until the original recording validates the target HUD area, text scale, color/contrast, and update cadence.
 
 ## Outstanding feasibility checks
 
-- Confirm Android 14/15 projection consent flow and service lifecycle against the exact app target SDK.
 - Verify behavior on TECNO CK6 / Android 14, including OEM background restrictions.
 - Measure OCR accuracy and CPU/battery cost using the original recording and live device frames.
 - Decide OCR engine only after the visual benchmark; no OCR library is selected by this audit.
