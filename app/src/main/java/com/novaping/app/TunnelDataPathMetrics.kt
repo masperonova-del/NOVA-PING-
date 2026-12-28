@@ -16,8 +16,8 @@ internal object TunnelDataPathMetrics {
         val tcpClientToUpstreamBytes: Long,
         val tcpUpstreamToClientBytes: Long,
         val tcpCopyErrors: Long,
-        val tcpHalfCloses: Long,
-        val udpClientDatagramsAccepted: Long,
+        val tcpHalfCloseSuccesses: Long,
+        val udpClientDatagramsAdmitted: Long,
         val udpUpstreamSendSuccesses: Long,
         val udpUpstreamSendFailures: Long,
         val udpUpstreamDatagramsReceived: Long,
@@ -31,8 +31,8 @@ internal object TunnelDataPathMetrics {
     private val tcpClientToUpstreamBytes = AtomicLong()
     private val tcpUpstreamToClientBytes = AtomicLong()
     private val tcpCopyErrors = AtomicLong()
-    private val tcpHalfCloses = AtomicLong()
-    private val udpClientDatagramsAccepted = AtomicLong()
+    private val tcpHalfCloseSuccesses = AtomicLong()
+    private val udpClientDatagramsAdmitted = AtomicLong()
     private val udpUpstreamSendSuccesses = AtomicLong()
     private val udpUpstreamSendFailures = AtomicLong()
     private val udpUpstreamDatagramsReceived = AtomicLong()
@@ -42,7 +42,7 @@ internal object TunnelDataPathMetrics {
     fun snapshot() = Snapshot(
         tcpConnectAttempts.get(), tcpConnectSuccesses.get(), tcpConnectFailures.get(),
         tcpClientToUpstreamBytes.get(), tcpUpstreamToClientBytes.get(),
-        tcpCopyErrors.get(), tcpHalfCloses.get(), udpClientDatagramsAccepted.get(),
+        tcpCopyErrors.get(), tcpHalfCloseSuccesses.get(), udpClientDatagramsAdmitted.get(),
         udpUpstreamSendSuccesses.get(), udpUpstreamSendFailures.get(),
         udpUpstreamDatagramsReceived.get(), udpClientResponseForwards.get(),
         udpClientResponseForwardFailures.get()
@@ -57,8 +57,8 @@ internal object TunnelDataPathMetrics {
             .addAndGet(count.toLong())
     }
     internal fun recordTcpCopyError() { tcpCopyErrors.incrementAndGet() }
-    internal fun recordTcpHalfClose() { tcpHalfCloses.incrementAndGet() }
-    internal fun recordUdpClientDatagramAccepted() { udpClientDatagramsAccepted.incrementAndGet() }
+    internal fun recordTcpHalfCloseSuccess() { tcpHalfCloseSuccesses.incrementAndGet() }
+    internal fun recordUdpClientDatagramAdmitted() { udpClientDatagramsAdmitted.incrementAndGet() }
     internal fun recordUdpUpstreamSendSuccess() { udpUpstreamSendSuccesses.incrementAndGet() }
     internal fun recordUdpUpstreamSendFailure() { udpUpstreamSendFailures.incrementAndGet() }
     internal fun recordUdpUpstreamReceive() { udpUpstreamDatagramsReceived.incrementAndGet() }
