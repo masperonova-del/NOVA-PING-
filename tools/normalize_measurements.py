@@ -34,7 +34,7 @@ PHASE_ORDER = {
 OUTPUT_FIELDS = [
     "row_id", "dataset", "timestamp_raw", "timestamp_precision",
     "destination", "cycle", "source_attempt", "phase_name",
-    "phase_sequence", "elapsed_ms", "http_status", "failure",
+    "phase_sequence", "elapsed_ms", "http_status", "failure", "tcp_attempt_count",
 ]
 
 
@@ -145,6 +145,7 @@ def load_rows(source: Path) -> list[dict]:
                 "elapsed_ms": elapsed,
                 "http_status": (raw.get("http_status") or "").strip(),
                 "failure": (raw.get("failure") or "").strip(),
+                "tcp_attempt_count": (raw.get("tcp_attempt_count") or "").strip(),
             })
     return rows
 
@@ -201,6 +202,7 @@ def main() -> int:
         (key, members) for key, members in collisions.items() if len(members) > 1
     ]
     timestamp_counts = Counter(row["timestamp_precision"] for row in rows)
+    tcp_attempt_counts = Counter(row["tcp_attempt_count"] for row in phases if row["tcp_attempt_count"])
     by_phase_cycle = grouped(phases, ("destination", "cycle"))
     tcp_equal_groups = []
     for key, members in by_phase_cycle.items():
@@ -219,6 +221,8 @@ def main() -> int:
         f"blank_failure_rows={sum(not row['failure'] for row in rows)}",
         f"source_key_collision_groups={len(collision_groups)}",
         f"tcp_identical_pair_groups={len(tcp_equal_groups)}",
+        f"tcp_attempt_count_rows={sum(tcp_attempt_counts.values())}",
+        "tcp_attempt_count_distribution=" + ";".join(f"{key}:{count}" for key, count in sorted(tcp_attempt_counts.items())),
         "",
         "INTERPRETATION:",
         "- P50/P95 are calculated independently for each dataset/destination/phase.",
@@ -226,6 +230,7 @@ def main() -> int:
         "- ROUTE_PHASE elapsed_ms values are not combined across different phases.",
         "- mean_abs_successive_delta_ms describes adjacent recorded durations; it is not network packet jitter.",
         "- Identical TCP phase values are flagged, never deleted or silently deduplicated.",
+        "- tcp_attempt_count is preserved when present; older exports without it remain valid.",
         "- Second-precision timestamps are preserved as supplied; no milliseconds are fabricated.",
         "- Blank failure values are reported, not assumed to prove success.",
         "",
