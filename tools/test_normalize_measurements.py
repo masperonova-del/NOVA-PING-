@@ -68,6 +68,32 @@ class NormalizeMeasurementsTests(unittest.TestCase):
         self.assertEqual(rows[0]["dataset"], "HTTPS")
         self.assertEqual(rows[0]["tcp_attempt_count"], "")
 
+    def test_tcp_identical_pair_audit_ignores_absent_or_ambiguous_phases(self):
+        # Missing phases must not compare as equal None values; duplicate rows
+        # must not be silently collapsed by a dictionary comprehension.
+        phases = [
+            {"destination": "Google", "cycle": 1, "phase_name": "DNS", "elapsed_ms": "8"},
+            {"destination": "Google", "cycle": 2, "phase_name": "TCP_CONNECTED_ADDRESS", "elapsed_ms": "12"},
+            {"destination": "Google", "cycle": 2, "phase_name": "TCP_ADDRESS_ATTEMPTS_TOTAL", "elapsed_ms": "12"},
+            {"destination": "Google", "cycle": 3, "phase_name": "TCP_CONNECTED_ADDRESS", "elapsed_ms": "12"},
+            {"destination": "Google", "cycle": 3, "phase_name": "TCP_CONNECTED_ADDRESS", "elapsed_ms": "12"},
+            {"destination": "Google", "cycle": 3, "phase_name": "TCP_ADDRESS_ATTEMPTS_TOTAL", "elapsed_ms": "12"},
+            {"destination": "Google", "cycle": 4, "phase_name": "TCP_CONNECTED_ADDRESS", "elapsed_ms": ""},
+            {"destination": "Google", "cycle": 4, "phase_name": "TCP_ADDRESS_ATTEMPTS_TOTAL", "elapsed_ms": ""},
+        ]
+        by_phase_cycle = grouped(phases, ("destination", "cycle"))
+        tcp_equal_groups = []
+        for key, members in by_phase_cycle.items():
+            tcp = {}
+            for row in members:
+                if row["elapsed_ms"] != "":
+                    tcp.setdefault(row["phase_name"], []).append(row["elapsed_ms"])
+            connected = tcp.get("TCP_CONNECTED_ADDRESS", [])
+            attempts_total = tcp.get("TCP_ADDRESS_ATTEMPTS_TOTAL", [])
+            if len(connected) == 1 and len(attempts_total) == 1 and connected[0] == attempts_total[0]:
+                tcp_equal_groups.append((key, connected[0]))
+        self.assertEqual(tcp_equal_groups, [(("Google", 2), "12")])
+
     def test_invalid_timestamp_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = self.write_csv(
