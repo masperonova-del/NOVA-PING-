@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import re
 import statistics
 import sys
 from collections import Counter, defaultdict
@@ -42,16 +43,20 @@ def parse_timestamp_precision(value: str) -> str:
     value = value.strip()
     if not value:
         return "MISSING"
-    try:
-        datetime.strptime(value, "%Y-%m-%d %H:%M:%S.%f")
-        return "MILLISECOND"
-    except ValueError:
-        pass
-    try:
-        datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
-        return "SECOND"
-    except ValueError:
-        return "INVALID"
+    # The export contract supports whole seconds or exactly three fractional
+    # digits. Do not label microsecond/partial fractions as milliseconds.
+    formats = (
+        (r"\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}", "%Y-%m-%d %H:%M:%S.%f", "MILLISECOND"),
+        (r"\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}", "%Y-%m-%d %H:%M:%S", "SECOND"),
+    )
+    for pattern, timestamp_format, precision in formats:
+        if re.fullmatch(pattern, value):
+            try:
+                datetime.strptime(value, timestamp_format)
+                return precision
+            except ValueError:
+                return "INVALID"
+    return "INVALID"
 
 
 def percentile(values: list[float], p: float) -> float:
@@ -133,7 +138,7 @@ def load_rows(source: Path) -> list[dict]:
                 elapsed = float(raw["elapsed_ms"]) if raw["elapsed_ms"].strip() else ""
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"Ligne {line_number} : cycle/attempt/elapsed_ms invalide") from exc
-            if cycle < 1 or attempt < 1 or (elapsed != "" and elapsed < 0):
+            if cycle < 1 or attempt < 1 or (elapsed != "" and (not math.isfinite(elapsed) or elapsed < 0)):
                 raise ValueError(f"Ligne {line_number} : valeur numérique hors limites")
             phase = (raw.get("phase") or "").strip()
             if dataset == "HTTPS" and phase != "HTTPS":
