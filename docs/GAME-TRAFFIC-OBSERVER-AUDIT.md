@@ -154,3 +154,54 @@ Les API système restantes permettent le suivi de l'état réseau et, sous accè
 Un tunnel NOVA PING remplaçant le VPN externe pourra être évalué ultérieurement comme un chantier séparé, uniquement après validation de son routage complet et consentement explicite. Aucun code de service VPN ni capture n'est autorisé dans ce jalon.
 
 Aucun changement n'est apporté à `main`. Cette branche est basée sur le commit de la PR #111 afin de garder le contexte SOCKS5/DNS auditable ; elle ne fusionne ni ne modifie la PR #111.
+
+
+## 9. Capacités réellement observables sans TUN — audit complémentaire
+
+Les fichiers applicatifs examinés sur cette branche confirment trois familles de mesures distinctes. Elles peuvent caractériser l'environnement réseau et les propres requêtes de NOVA PING, mais aucune ne constitue une lecture directe du trafic CODM.
+
+### A. État réseau Android
+
+| Source | Donnée réellement disponible | Limite |
+|---|---|---|
+| `NetworkStabilityTracker` + callbacks `ConnectivityManager` | Disponibilité Wi-Fi, validation Internet Android, changement du transport réseau par défaut, événements horodatés pendant la surveillance | Aucun paquet, aucune destination applicative, aucune latence de match |
+| Synchronisation à la reprise au premier plan | État Wi-Fi et transport courant au moment de la reprise | L'heure d'un changement survenu en arrière-plan reste inconnue ; aucune durée de coupure ne doit être inventée |
+| `NetworkContext` | Transport, Internet/validation, réseau mesuré, itinérance si déterminable, débits descendant/montant annoncés par Android | Les débits sont des capacités annoncées, pas un débit réellement mesuré ni une garantie de performance en jeu |
+
+La surveillance de stabilité est enregistrée dans le cycle de vie de l'activité : inscription à `onStart()`, désinscription à `onStop()`. Il s'agit donc d'une observation au premier plan, pas d'un moniteur permanent en arrière-plan.
+
+### B. Sondes initiées par NOVA PING
+
+| Source | Mesure défendable | Libellé à conserver |
+|---|---|---|
+| `HttpsProbe` | Durée de la requête HTTPS jusqu'à la réception du code de réponse, et catégorie d'échec | Temps de réponse HTTPS de l'endpoint |
+| `RouteProbe` | Résolution DNS, établissement TCP, négociation TLS, lecture de la première ligne de statut HTTP | Analyse des phases HTTPS vers l'endpoint |
+| `PingMetrics` | Médiane, P95 observé, variation absolue moyenne entre échantillons réussis, nombre d'échecs/requêtes | Statistiques des requêtes de contrôle |
+| `DiagnosticEngine` | Régularité/variabilité et proportion d'échecs des requêtes HTTPS | Régularité des mesures HTTPS |
+
+**Point de vigilance :** `HttpsProbe` mesure une transaction HTTPS complète depuis l'appel de lecture du code de réponse ; sa durée peut inclure les étapes réseau et le comportement du serveur. `RouteProbe` sépare les phases mais n'est pas un traceroute. Les échecs comptés par `PingMetrics` sont des requêtes HTTPS sans réponse exploitable, pas des paquets IP perdus. Le P95 calculé sur un petit nombre d'échantillons reste descriptif.
+
+### C. Ce qui reste indisponible dans la configuration actuelle
+
+- RTT du serveur de match CODM.
+- Perte de paquets du flux CODM.
+- Jitter du flux CODM.
+- IP/port du serveur de match vérifiés par une preuve reproductible.
+- Débit réellement consommé par CODM en temps réel.
+- Attribution d'une dégradation à un opérateur, au routeur, au répéteur ou au serveur de jeu.
+
+Aucune donnée de ces catégories ne doit être extrapolée à partir d'une sonde HTTPS, du signalement Android « Internet validé », d'un débit annoncé ou d'un événement Wi-Fi.
+
+### D. Proposition de présentation produit sans TUN
+
+La version actuelle peut présenter un panneau **Observation de la connexion** composé de trois blocs clairement séparés :
+
+1. **État réseau Android** — transport actif, Wi-Fi disponible, Internet validé/non validé, changements observés et périodes où la surveillance était suspendue.
+2. **Qualité des endpoints de contrôle** — DNS/TCP/TLS/HTTP, temps de réponse HTTPS, médiane/P95/variation et taux d'échec des requêtes, toujours par destination.
+3. **Données de partie CODM** — afficher « Non mesuré par NOVA PING » tant qu'une source de RTT de match fiable n'est pas disponible.
+
+Ne pas fusionner ces trois blocs dans un score appelé « ping CODM ». Un éventuel indicateur synthétique doit être nommé « état de connexion observé » et exposer les sources qui le composent ; il ne doit pas prétendre prédire ou représenter le RTT du match.
+
+### E. Décision de périmètre
+
+Pour le jalon compatible avec un VPN externe, conserver les fonctions de diagnostic existantes et améliorer uniquement leur clarté, leur traçabilité et leur historique. Ne pas ajouter de capture de paquets, de faux compteur de perte CODM ni de calcul RTT supposé. Toute évolution UI ou code doit être proposée dans une branche dédiée et validée séparément avant implémentation.
