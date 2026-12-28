@@ -88,10 +88,22 @@ def metric_row(rows: list[dict], group_fields: dict) -> dict:
         "http_status_counts": ";".join(f"{key}:{count}" for key, count in sorted(Counter(statuses).items())),
         "failure_count": failures,
     }
+    # Sort by the source timestamp before comparing adjacent observations.
+    # Stable tie-breakers preserve deterministic order when timestamps have second precision.
+    ordered_rows = sorted(
+        (row for row in rows if row["elapsed_ms"] != ""),
+        key=lambda row: (
+            row.get("timestamp_raw", row.get("timestamp", "")),
+            int(row.get("cycle", 0) or 0),
+            int(row.get("source_attempt", row.get("attempt", 0)) or 0),
+            int(row.get("row_id", 0) or 0),
+        ),
+    )
+    ordered_values = [float(row["elapsed_ms"]) for row in ordered_rows]
     # This is descriptive variation between recorded durations, not packet jitter.
-    if len(values) > 1:
+    if len(ordered_values) > 1:
         result["mean_abs_successive_delta_ms"] = round(
-            statistics.mean(abs(b - a) for a, b in zip(values, values[1:])), 3
+            statistics.mean(abs(b - a) for a, b in zip(ordered_values, ordered_values[1:])), 3
         )
     return result
 
