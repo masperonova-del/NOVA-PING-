@@ -3551,11 +3551,12 @@ class MainActivity : Activity() {
             add("DERNIÈRE SÉQUENCE : ${snapshot.lastSequence} • GÉNÉRATION RÉSEAU : ${snapshot.networkGeneration}")
             add("")
             val path = TunnelDataPathMetrics.snapshot()
-            add("PREUVES DU CHEMIN SOCKS5 — COMPTEURS CUMULATIFS DU PROCESSUS")
+            add("PREUVES SOCKS5 — COMPTEURS CUMULATIFS DU PROCESSUS")
+            add("Les compteurs natifs TUN/HEV apparaissent séparément dans la chronologie avec leurs deltas par intervalle.")
             add("TCP CONNECT : ${path.tcpConnectSuccesses} réussis / ${path.tcpConnectAttempts} tentatives • ${path.tcpConnectFailures} échecs")
             add("TCP OCTETS COPIÉS : client → amont ${path.tcpClientToUpstreamBytes} • amont → client ${path.tcpUpstreamToClientBytes}")
-            add("TCP : ${path.tcpCopyErrors} erreurs de copie • ${path.tcpHalfCloses} demi-fermetures")
-            add("UDP client accepté : ${path.udpClientDatagramsAccepted} • envois amont réussis : ${path.udpUpstreamSendSuccesses} • échecs : ${path.udpUpstreamSendFailures}")
+            add("TCP : ${path.tcpCopyErrors} erreurs inattendues de copie • ${path.tcpHalfCloseSuccesses} demi-fermetures confirmées")
+            add("UDP client admis : ${path.udpClientDatagramsAdmitted} • envois amont réussis : ${path.udpUpstreamSendSuccesses} • échecs : ${path.udpUpstreamSendFailures}")
             add("UDP réponses amont reçues : ${path.udpUpstreamDatagramsReceived} • renvois client réussis : ${path.udpClientResponseForwards} • échecs : ${path.udpClientResponseForwardFailures}")
             add("Ces compteurs décrivent les étapes du relais SOCKS5, pas la livraison jusqu'au serveur de jeu. Valeurs cumulatives depuis le démarrage du processus.")
             add("")
@@ -3567,6 +3568,7 @@ class MainActivity : Activity() {
                         GniEventType.NETWORK_STATUS -> "ÉTAT RÉSEAU"
                         GniEventType.NETWORK_TRANSITION -> "TRANSITION RÉSEAU"
                         GniEventType.TUNNEL_STATE -> "ÉTAT TUNNEL"
+                        GniEventType.TUNNEL_DATA_PATH_METRICS -> "COMPTEURS NATIFS TUN / HEV"
                         GniEventType.FLOW_AGGREGATE -> "AGRÉGAT DE FLUX"
                         GniEventType.GAME_PHASE_MARKER -> when (event.payload["phase"]) {
                             "lobby" -> "LOBBY"
@@ -3581,6 +3583,15 @@ class MainActivity : Activity() {
                     val detail = when (event.type) {
                         GniEventType.GAME_PHASE_MARKER -> event.payload["marker_source"] ?: "source inconnue"
                         GniEventType.TUNNEL_STATE -> event.payload["state"] ?: "état non précisé"
+                        GniEventType.TUNNEL_DATA_PATH_METRICS -> {
+                            val p = event.payload
+                            "Δ lecture TUN ${p["tun_read_success_delta"] ?: "0"} • " +
+                                "Δ écriture TUN ${p["tun_write_success_delta"] ?: "0"} • " +
+                                "blocages ${p["tun_write_would_block_delta"] ?: "0"} • " +
+                                "erreurs ${p["tun_write_error_delta"] ?: "0"} " +
+                                "(cumul lecture ${p["tun_read_success_total"] ?: "0"}, " +
+                                "écriture ${p["tun_write_success_total"] ?: "0"})"
+                        }
                         GniEventType.NETWORK_STATUS, GniEventType.NETWORK_TRANSITION ->
                             event.payload["source_event_type"] ?: "événement réseau"
                         GniEventType.FLOW_AGGREGATE -> {
