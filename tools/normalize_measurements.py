@@ -46,8 +46,8 @@ def parse_timestamp_precision(value: str) -> str:
     # The export contract supports whole seconds or exactly three fractional
     # digits. Do not label microsecond/partial fractions as milliseconds.
     formats = (
-        (r"\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}", "%Y-%m-%d %H:%M:%S.%f", "MILLISECOND"),
-        (r"\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}", "%Y-%m-%d %H:%M:%S", "SECOND"),
+        (r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}", "%Y-%m-%d %H:%M:%S.%f", "MILLISECOND"),
+        (r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", "%Y-%m-%d %H:%M:%S", "SECOND"),
     )
     for pattern, timestamp_format, precision in formats:
         if re.fullmatch(pattern, value):
