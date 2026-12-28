@@ -272,11 +272,28 @@ internal class LocalSocks5Bridge(
                 TunnelDataPathMetrics.recordTcpBytes(clientToUpstream, count)
             }
         } catch (_: Exception) {
-            TunnelDataPathMetrics.recordTcpCopyError()
-            // Socket shutdown is the normal cancellation path.
+            // Closing either side is the expected cancellation path during VPN shutdown
+            // and after the peer has half-closed. Count only unexpected copy failures.
+            val expectedShutdown = !running.get() ||
+                source.isClosed || destination.isClosed ||
+                source.isInputShutdown || destination.isOutputShutdown
+            if (!expectedShutdown) {
+                TunnelDataPathMetrics.recordTcpCopyError()
+            }
         } finally {
-            TunnelDataPathMetrics.recordTcpHalfClose()
-            try { destination.shutdownOutput() } catch (_: Exception) { }
+            // This counter means shutdownOutput() completed successfully, not merely
+            // that a copy worker reached its finally block.
+            val halfCloseSucceeded = runCatching {
+                if (destination.isClosed || destination.isOutputShutdown) {
+                    false
+                } else {
+                    destination.shutdownOutput()
+                    true
+                }
+            }.getOrDefault(false)
+            if (halfCloseSucceeded) {
+                TunnelDataPathMetrics.recordTcpHalfCloseSuccess()
+            }
         }
     }
 
