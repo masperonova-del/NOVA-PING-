@@ -85,7 +85,7 @@ internal class LocalSocks5UdpRelay(
                 val destination = when (val address = datagram.destination.address) {
                     is Socks5Address.Ipv4 -> InetAddress.getByAddress(address.bytes)
                     is Socks5Address.Ipv6 -> InetAddress.getByAddress(address.bytes)
-                    is Socks5Address.Domain -> protectedDnsResolver?.resolveAddress(address.name) ?: continue
+                    is Socks5Address.Domain -> protectedDnsResolver?.resolveAddress(address.asciiName) ?: continue
                 }
                 if (datagram.destination.port !in 1..65535 || !permits.tryAcquire()) continue
                 workers.execute {
