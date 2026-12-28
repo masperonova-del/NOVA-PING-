@@ -6,7 +6,7 @@ from pathlib import Path
 from normalize_measurements import load_rows, metric_row, grouped
 
 
-HEADER = "dataset,timestamp,destination,cycle,attempt,phase,elapsed_ms,http_status,failure\n"
+HEADER = "dataset,timestamp,destination,cycle,attempt,phase,elapsed_ms,http_status,failure,tcp_attempt_count\n"
 
 
 class NormalizeMeasurementsTests(unittest.TestCase):
@@ -19,9 +19,9 @@ class NormalizeMeasurementsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = self.write_csv(
                 directory,
-                "ROUTE_PHASE,2026-12-28 14:36:38,Google Connectivity,1,1,DNS,8,,\n"
-                "ROUTE_PHASE,2026-12-28 14:36:38,Google Connectivity,1,1,TCP_CONNECTED_ADDRESS,128,,\n"
-                "HTTPS,2026-12-28 14:36:38.271,Google Connectivity,1,1,HTTPS,781,204,\n",
+                "ROUTE_PHASE,2026-12-28 14:36:38,Google Connectivity,1,1,DNS,8,,,\n"
+                "ROUTE_PHASE,2026-12-28 14:36:38,Google Connectivity,1,1,TCP_CONNECTED_ADDRESS,128,,,2\n"
+                "HTTPS,2026-12-28 14:36:38.271,Google Connectivity,1,1,HTTPS,781,204,,\n",
             )
             rows = load_rows(path)
 
