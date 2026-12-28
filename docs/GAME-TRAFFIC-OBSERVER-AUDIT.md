@@ -1,7 +1,7 @@
 # NOVA PING — Game Traffic Observer
 ## Audit technique et critères de conception (v1)
 
-**Base d'audit :** commit `6be4bd932d7c310a7ac47ce7a3954dff406bb1f7`  
+**Base d'audit initiale :** commit `6be4bd932d7c310a7ac47ce7a3954dff406bb1f7`  
 **Branche :** `design/game-traffic-observer-audit-v1`  
 **Statut :** conception uniquement — aucun service VPN ni moteur RTT ajouté.
 
@@ -10,6 +10,17 @@
 Le dépôt contient des sondes HTTPS de contrôle, un pont SOCKS5 TCP, un relais SOCKS5 UDP et un résolveur DNS protégé. Il ne contient pas encore de service Android `VpnService`, de TUN actif, de capture des métadonnées des flux du jeu, d'identification vérifiée du serveur de match, ni de calcul RTT attribuable à CODM.
 
 Le manifeste actuel déclare seulement `INTERNET` et `ACCESS_NETWORK_STATE`. Il ne déclare aucun service `android.net.VpnService`.
+
+### Résultat complémentaire G0 — inspection du projet et règle Android VPN
+
+- `app/build.gradle.kts` : `minSdk 26`, `targetSdk 35`, `compileSdk 35`, Java/Kotlin JVM 17 ; le projet couvre donc Android 14 (API 34) au niveau de configuration.
+- Plugin Android Gradle : `8.7.3` ; Kotlin Android : `2.0.21`.
+- `MainActivity` observe actuellement les changements réseau avec `ConnectivityManager.NetworkCallback` et suspend cette surveillance dans `onStop()`. Ce mécanisme observe l'état des réseaux, pas les paquets ni les flux applicatifs.
+- Aucun `VpnService` n'est déclaré dans le manifeste et aucun cycle de vie VPN n'est présent dans `MainActivity`.
+- La documentation Android indique qu'un seul VPN peut être actif par utilisateur/profil ; démarrer le VPN d'une autre application arrête le service existant. `VpnService.prepare()` demande l'autorisation et peut révoquer celle d'une autre application VPN. Sources : [guide Android VPN](https://developer.android.com/develop/connectivity/vpn) et [référence VpnService.Builder](https://developer.android.com/reference/android/net/VpnService.Builder).
+- `addAllowedApplication()` limite les applications dont le trafic entre dans le VPN NOVA PING ; les autres applications utilisent le réseau comme si ce VPN n'était pas actif. Cela ne permet pas de conserver un VPN externe distinct en parallèle.
+
+**Conséquence ferme :** un mode d'observation par `VpnService` NOVA PING est incompatible avec le maintien simultané d'un VPN externe distinct comme tunnel Android actif. Le critère G0 initial « ne perturbe pas le VPN externe » n'est donc pas un critère réalisable pour cette architecture ; il est remplacé ci-dessous par une décision explicite de compatibilité et de non-interférence. Ne jamais lancer `prepare()` ou établir un TUN sans avertissement clair et consentement explicite, car cela peut arrêter le VPN actuellement actif.
 
 Le catalogue CODM porte explicitement `ServerEvidence.NOT_VERIFIED`. Il ne faut donc pas afficher de ping serveur CODM aujourd'hui.
 
@@ -34,8 +45,11 @@ Le relais UDP reçoit des datagrammes SOCKS5 qui lui sont explicitement envoyés
 - Demander l'autorisation système explicite avec le flux Android prévu à cet effet.
 - Afficher clairement quand l'observation est active et fournir un arrêt immédiat.
 - Utiliser une liste d'applications autorisées pour limiter le périmètre à l'application de jeu sélectionnée, si l'environnement Android le permet.
-- Préserver le routage normal : pas de changement silencieux de DNS, de route, de VPN externe ou de réseau physique.
-- Ne jamais démarrer le service automatiquement sans consentement.
+- Définir explicitement le modèle de routage avant tout prototype : un VPN NOVA PING actif remplace le VPN Android externe ; il ne peut pas être présenté comme un observateur transparent qui coexiste avec lui.
+- Si le maintien d'un VPN externe est une exigence, exclure le mode `VpnService` simultané et rechercher une méthode d'observation limitée aux API système disponibles, sans prétendre obtenir une capture de paquets.
+- `addAllowedApplication()` peut limiter le VPN NOVA PING au package du jeu, mais ne résout pas la coexistence avec un autre VPN. Le trafic des autres applications contourne alors le VPN NOVA PING.
+- Préserver le routage normal : pas de changement silencieux de DNS, de route ou de réseau physique.
+- Ne jamais appeler `VpnService.prepare()` ni établir le service automatiquement ; afficher l'impact sur le VPN existant et demander une action explicite.
 
 ### B. Métadonnées minimales
 
@@ -88,11 +102,13 @@ Ce module reste séparé de Route Engine et de NOUA BOOST. Aucune décision d'op
 
 ## 6. Jalons et portes de validation
 
-### G0 — Faisabilité Android
-- Vérifier le niveau SDK, les contraintes Android ciblées et le cycle de vie `VpnService`.
-- Définir le traitement du TUN, les routes, DNS et exclusions avant toute implémentation.
-- Démontrer qu'une session d'observation ne perturbe pas le VPN externe ni la connectivité normale.
-- Critère : prototype de service autorisé, démarrable/arrêtable, sans fuite ni routage inattendu.
+### G0 — Faisabilité Android (audit documentaire : résultat partiel, porte non franchie)
+- Configuration vérifiée : `minSdk 26`, `targetSdk 35`, `compileSdk 35`, Android 14/API 34 inclus.
+- Cycle de vie actuel vérifié : callbacks `ConnectivityManager` limités au premier plan ; aucun `VpnService` ni TUN dans le manifeste ou l'activité.
+- Contrainte système confirmée : un seul VPN Android actif par utilisateur/profil. Un `VpnService` NOVA PING ne peut donc pas coexister comme second VPN avec le VPN externe utilisé pour les essais CANDIDATE.
+- Décision produit obligatoire avant prototype : (A) mode observation NOVA PING qui prend la place du VPN externe, avec avertissement et consentement ; ou (B) compatibilité avec VPN externe, mais sans promettre de capture TUN/paquets via un second `VpnService`.
+- Définir le traitement TUN, les routes, DNS, exclusions et la stratégie de transfert avant toute implémentation ; le simple filtrage `addAllowedApplication()` n'est pas une solution de coexistence.
+- Critère de sortie : choix produit explicite, puis prototype de laboratoire autorisé, démarrable/arrêtable, avec connectivité vérifiée et aucun routage inattendu. Aucun test sur CODM avant cette validation.
 
 ### G1 — Observation sans payload
 - Instrumenter uniquement les métadonnées et les horodatages.
@@ -126,8 +142,8 @@ Ce module reste séparé de Route Engine et de NOUA BOOST. Aucune décision d'op
 
 ## 8. Décision
 
-**Décision : audit et conception validés comme base de travail, implémentation bloquée jusqu'à validation G0.**
+**Décision : audit et conception validés comme base de travail, implémentation bloquée. G0 documentaire est partiellement exécuté, mais la porte G0 reste fermée.**
 
-La priorité est de prouver qu'une capture Android consentie et non intrusive est réalisable sur les appareils cibles, tout en préservant les VPN/réseaux existants. Ensuite seulement, développer le classificateur et tester la corrélation RTT.
+La contrainte Android invalide l'hypothèse d'une observation TUN NOVA PING en parallèle du VPN externe distinct. Il faut choisir entre remplacer temporairement ce VPN pour une session d'observation NOVA PING, ou conserver la compatibilité VPN externe et renoncer à présenter une capture TUN simultanée. Aucun code de service, capture ou routage n'est autorisé avant cette décision et un plan de laboratoire vérifiable.
 
 Aucun changement n'est apporté à `main`. Cette branche est basée sur le commit de la PR #111 afin de garder le contexte SOCKS5/DNS auditable ; elle ne fusionne ni ne modifie la PR #111.
