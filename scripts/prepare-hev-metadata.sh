@@ -26,6 +26,8 @@ git -C "${DEST}" apply --check "${ROOT}/native/hev/nova-ping-hev-hooks.patch"
 git -C "${DEST}" apply "${ROOT}/native/hev/nova-ping-hev-hooks.patch"
 git -C "${DEST}" apply --check "${ROOT}/native/hev/nova-ping-jni.patch"
 git -C "${DEST}" apply "${ROOT}/native/hev/nova-ping-jni.patch"
+git -C "${DEST}" apply --check "${ROOT}/native/hev/nova-ping-hev-transfer-metrics.patch"
+git -C "${DEST}" apply "${ROOT}/native/hev/nova-ping-hev-transfer-metrics.patch"
 
 grep -q 'nova_metadata_observe (buf, &nova_metadata_tap_input)' "${DEST}/src/hev-socks5-tunnel.c"
 grep -q 'nova_metadata_observe (p, &nova_metadata_tap_output)' "${DEST}/src/hev-socks5-tunnel.c"
@@ -36,6 +38,8 @@ grep -q 'hev_socks5_tunnel_metadata_dropped_input' "${DEST}/src/hev-socks5-tunne
 grep -q 'hev_socks5_tunnel_metadata_dropped_output' "${DEST}/src/hev-socks5-tunnel.h"
 grep -q 'Java_com_novaping_app_HevMetadataNative_nativeDroppedInput' "${DEST}/src/hev-jni.c"
 grep -q 'Java_com_novaping_app_HevMetadataNative_nativeDroppedOutput' "${DEST}/src/hev-jni.c"
+grep -q 'Java_com_novaping_app_HevMetadataNative_nativeTransferMetrics' "${DEST}/src/hev-jni.c"
+grep -q 'hev_socks5_tunnel_transfer_metrics' "${DEST}/src/hev-socks5-tunnel.c"
 grep -q 'hev_socks5_tunnel_reset_stop_request' "${DEST}/src/hev-socks5-tunnel.c"
 
 printf 'HEV metadata patch applied at %s\n' "${HEV_REV}"

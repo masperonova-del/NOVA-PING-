@@ -1,0 +1,114 @@
+diff --git a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
+--- a/src/hev-socks5-tunnel.c
++++ b/src/hev-socks5-tunnel.c
+@@ -84,6 +84,10 @@
+ static HevTask *task_lwip_timer;
+ static HevList session_set;
+ static atomic_int nova_tunnel_running;
++static atomic_uint_fast64_t nova_tun_read_success;
++static atomic_uint_fast64_t nova_tun_write_success;
++static atomic_uint_fast64_t nova_tun_write_would_block;
++static atomic_uint_fast64_t nova_tun_write_error;
+ 
+ 
+ /*
+@@ -173,18 +178,24 @@
+ {
+     ssize_t s;
+ 
+     nova_metadata_observe (p, &nova_metadata_tap_output);
+ 
+     s = hev_tunnel_write (tun_fd, p);
+     if (s <= 0) {
+         if (errno == EAGAIN)
++            atomic_fetch_add (&nova_tun_write_would_block, 1);
++        if (errno == EAGAIN)
+             return ERR_WOULDBLOCK;
+         /* Large packets may not fit, lwIP sends smaller ones then. */
+         if ((errno == ENOBUFS) || (errno == ENOMEM))
++            atomic_fetch_add (&nova_tun_write_error, 1);
++        if ((errno == ENOBUFS) || (errno == ENOMEM))
+             return ERR_MEM;
+         LOG_W ("socks5 tunnel write");
++        atomic_fetch_add (&nova_tun_write_error, 1);
+         return ERR_IF;
+     }
+ 
++    atomic_fetch_add (&nova_tun_write_success, 1);
+     stat_rx_packets++;
+     stat_rx_bytes += s;
+@@ -525,6 +535,7 @@
+         stat_tx_packets++;
+         stat_tx_bytes += buf->tot_len;
+ 
++        atomic_fetch_add (&nova_tun_read_success, 1);
+         nova_metadata_observe (buf, &nova_metadata_tap_input);
+ 
+         buf = tunnel_compact_pbuf (buf);
+@@ -1085,4 +1096,20 @@
+ hev_socks5_tunnel_reset_stop_request (void)
+ {
+     atomic_fetch_and (&tsync, ~SYNC_STOP);
+ }
++
++EXPORT_SYMBOL void
++hev_socks5_tunnel_transfer_metrics (uint64_t *read_success,
++                                    uint64_t *write_success,
++                                    uint64_t *write_would_block,
++                                    uint64_t *write_error)
++{
++    if (read_success)
++        *read_success = atomic_load (&nova_tun_read_success);
++    if (write_success)
++        *write_success = atomic_load (&nova_tun_write_success);
++    if (write_would_block)
++        *write_would_block = atomic_load (&nova_tun_write_would_block);
++    if (write_error)
++        *write_error = atomic_load (&nova_tun_write_error);
++}
+diff --git a/src/hev-socks5-tunnel.h b/src/hev-socks5-tunnel.h
+--- a/src/hev-socks5-tunnel.h
++++ b/src/hev-socks5-tunnel.h
+@@ -35,4 +35,8 @@
+ int hev_socks5_tunnel_is_running (void);
+ void hev_socks5_tunnel_reset_stop_request (void);
++void hev_socks5_tunnel_transfer_metrics (uint64_t *read_success,
++                                         uint64_t *write_success,
++                                         uint64_t *write_would_block,
++                                         uint64_t *write_error);
+ 
+ #endif /* __HEV_SOCKS5_TUNNEL_H__ */
+diff --git a/src/hev-jni.c b/src/hev-jni.c
+--- a/src/hev-jni.c
++++ b/src/hev-jni.c
+@@ -250,6 +250,30 @@
+ Java_com_novaping_app_HevMetadataNative_nativeDroppedOutput (JNIEnv *env, jobject thiz)
+ {
+     return (jlong)hev_socks5_tunnel_metadata_dropped_output ();
+ }
++
++JNIEXPORT jlongArray JNICALL
++Java_com_novaping_app_HevMetadataNative_nativeTransferMetrics (JNIEnv *env,
++                                                                jobject thiz)
++{
++    uint64_t read_success = 0;
++    uint64_t write_success = 0;
++    uint64_t write_would_block = 0;
++    uint64_t write_error = 0;
++    jlong values[4];
++    jlongArray result;
++
++    hev_socks5_tunnel_transfer_metrics (&read_success, &write_success,
++                                       &write_would_block, &write_error);
++    values[0] = (jlong)read_success;
++    values[1] = (jlong)write_success;
++    values[2] = (jlong)write_would_block;
++    values[3] = (jlong)write_error;
++    result = (*env)->NewLongArray (env, 4);
++    if (!result)
++        return NULL;
++    (*env)->SetLongArrayRegion (env, result, 0, 4, values);
++    return result;
++}
+ 
+ /* Direct NOVA PING lifecycle: IDLE -> RESERVED -> RUNNING. */

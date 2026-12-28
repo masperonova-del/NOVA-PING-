@@ -120,6 +120,7 @@ internal class LocalSocks5UdpRelay(
                     VpnDiagnostics.tracker.recordUdpDrop()
                     continue
                 }
+                TunnelDataPathMetrics.recordUdpClientDatagramAccepted()
                 val remote = InetSocketAddress(destination, datagram.destination.port)
                 if (!allowedDestinations.contains(remote) && allowedDestinations.size >= MAX_DESTINATIONS) {
                     VpnDiagnostics.tracker.recordUdpDrop()
@@ -129,12 +130,15 @@ internal class LocalSocks5UdpRelay(
                 try {
                     val socket = upstreamSocket
                     if (socket == null) {
+                        TunnelDataPathMetrics.recordUdpUpstreamSendFailure()
                         VpnDiagnostics.tracker.recordUdpSendFailure()
                     } else {
                         socket.send(DatagramPacket(datagram.payload, datagram.payload.size, remote))
+                        TunnelDataPathMetrics.recordUdpUpstreamSendSuccess()
                         VpnDiagnostics.tracker.recordUdpOutbound()
                     }
                 } catch (_: Exception) {
+                    TunnelDataPathMetrics.recordUdpUpstreamSendFailure()
                     VpnDiagnostics.tracker.recordUdpSendFailure()
                 }
             } catch (_: SocketException) {
@@ -156,6 +160,7 @@ internal class LocalSocks5UdpRelay(
                     VpnDiagnostics.tracker.recordUdpDrop()
                     continue
                 }
+                TunnelDataPathMetrics.recordUdpUpstreamReceive()
                 val endpoint = clientEndpoint
                 if (endpoint == null) {
                     VpnDiagnostics.tracker.recordUdpDrop()
@@ -176,8 +181,14 @@ internal class LocalSocks5UdpRelay(
                 if (clientSocket == null) {
                     VpnDiagnostics.tracker.recordUdpDrop()
                 } else {
-                    clientSocket.send(DatagramPacket(encoded, encoded.size, endpoint))
-                    VpnDiagnostics.tracker.recordUdpInbound()
+                    try {
+                        clientSocket.send(DatagramPacket(encoded, encoded.size, endpoint))
+                        TunnelDataPathMetrics.recordUdpClientResponseForwarded()
+                        VpnDiagnostics.tracker.recordUdpInbound()
+                    } catch (_: Exception) {
+                        TunnelDataPathMetrics.recordUdpClientResponseForwardFailure()
+                        VpnDiagnostics.tracker.recordUdpDrop()
+                    }
                 }
             } catch (_: SocketException) {
                 if (running.get()) close()

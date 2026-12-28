@@ -196,27 +196,33 @@ internal class LocalSocks5Bridge(
                 return
             }
             VpnDiagnostics.tracker.recordUpstreamSocketConnectAttempt()
+            TunnelDataPathMetrics.recordTcpConnectAttempt()
             try {
                 upstream.connect(java.net.InetSocketAddress(host, destinationPort), connectTimeoutMillis)
                 upstream.tcpNoDelay = true
                 VpnDiagnostics.tracker.recordUpstreamSocketConnectSuccess()
+                TunnelDataPathMetrics.recordTcpConnectSuccess()
                 VpnDiagnostics.tracker.recordTcpSuccess()
             } catch (_: java.net.ConnectException) {
+                TunnelDataPathMetrics.recordTcpConnectFailure()
                 VpnDiagnostics.tracker.recordUpstreamSocketConnectFailure("connect_refused")
                 VpnDiagnostics.tracker.recordTcpFailure("connect_refused")
                 writeReply(output, 0x05)
                 return
             } catch (_: java.net.UnknownHostException) {
+                TunnelDataPathMetrics.recordTcpConnectFailure()
                 VpnDiagnostics.tracker.recordUpstreamSocketConnectFailure("unknown_host")
                 VpnDiagnostics.tracker.recordTcpFailure("unknown_host")
                 writeReply(output, 0x04)
                 return
             } catch (_: java.net.SocketTimeoutException) {
+                TunnelDataPathMetrics.recordTcpConnectFailure()
                 VpnDiagnostics.tracker.recordUpstreamSocketConnectFailure("connect_timeout")
                 VpnDiagnostics.tracker.recordTcpFailure("connect_timeout")
                 writeReply(output, 0x04)
                 return
             } catch (_: Exception) {
+                TunnelDataPathMetrics.recordTcpConnectFailure()
                 VpnDiagnostics.tracker.recordUpstreamSocketConnectFailure("connect_io_error")
                 VpnDiagnostics.tracker.recordTcpFailure("connect_io_error")
                 writeReply(output, 0x03)
@@ -239,11 +245,11 @@ internal class LocalSocks5Bridge(
     private fun relayBidirectionally(client: Socket, upstream: Socket) {
         val finished = CountDownLatch(2)
         workers.execute {
-            copyStream(client, upstream)
+            copyStream(client, upstream, clientToUpstream = true)
             finished.countDown()
         }
         workers.execute {
-            copyStream(upstream, client)
+            copyStream(upstream, client, clientToUpstream = false)
             finished.countDown()
         }
         try {
@@ -253,7 +259,7 @@ internal class LocalSocks5Bridge(
         }
     }
 
-    private fun copyStream(source: Socket, destination: Socket) {
+    private fun copyStream(source: Socket, destination: Socket, clientToUpstream: Boolean) {
         try {
             val buffer = ByteArray(16 * 1024)
             val input = source.getInputStream()
@@ -263,10 +269,13 @@ internal class LocalSocks5Bridge(
                 if (count < 0) break
                 output.write(buffer, 0, count)
                 output.flush()
+                TunnelDataPathMetrics.recordTcpBytes(clientToUpstream, count)
             }
         } catch (_: Exception) {
+            TunnelDataPathMetrics.recordTcpCopyError()
             // Socket shutdown is the normal cancellation path.
         } finally {
+            TunnelDataPathMetrics.recordTcpHalfClose()
             try { destination.shutdownOutput() } catch (_: Exception) { }
         }
     }
