@@ -59,8 +59,8 @@ class NormalizeMeasurementsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "legacy.csv"
             path.write_text(
-                "dataset,timestamp,destination,cycle,attempt,phase,elapsed_ms,http_status,failure\\n"
-                "HTTPS,2026-12-28 10:00:00,Google Connectivity,1,1,HTTPS,100,204,\\n",
+                "dataset,timestamp,destination,cycle,attempt,phase,elapsed_ms,http_status,failure\n"
+                "HTTPS,2026-12-28 10:00:00,Google Connectivity,1,1,HTTPS,100,204,\n",
                 encoding="utf-8",
             )
             rows = load_rows(path)
