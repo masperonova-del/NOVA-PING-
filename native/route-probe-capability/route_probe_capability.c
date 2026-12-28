@@ -51,9 +51,14 @@ Java_com_novaping_app_RouteProbeCapabilityNative_nativeProbe(
     if (sent != (ssize_t)sizeof(payload)) {
         out[1] = sent < 0 ? errno : EIO; close(fd); goto done;
     }
+    const int64_t deadline = started + 1000;
     struct pollfd pfd = { .fd = fd, .events = POLLERR | POLLIN };
     int pr;
-    do { pr = poll(&pfd, 1, 1000); } while (pr < 0 && errno == EINTR);
+    do {
+        int64_t now = monotonic_ms();
+        int remaining = (now < 0 || now >= deadline) ? 0 : (int)(deadline - now);
+        pr = poll(&pfd, 1, remaining);
+    } while (pr < 0 && errno == EINTR && monotonic_ms() < deadline);
     if (pr == 0) {
         out[0] = RESULT_NO_RESPONSE;
     } else if (pr < 0) {
@@ -89,16 +94,19 @@ Java_com_novaping_app_RouteProbeCapabilityNative_nativeProbe(
             }
         }
         if (!handled && (pfd.revents & POLLIN)) {
-            uint8_t packet[256];
-            ssize_t n = recv(fd, packet, sizeof(packet), MSG_DONTWAIT);
-            if (n >= (ssize_t)sizeof(struct icmphdr)) {
-                struct icmphdr *icmp = (struct icmphdr *)packet;
-                if (icmp->type == ICMP_ECHOREPLY) out[0] = RESULT_ECHO_REPLY;
-                else { out[0] = RESULT_LOCAL_ERROR; out[1] = EPROTO; }
-            } else { out[0] = RESULT_LOCAL_ERROR; out[1] = EPROTO; }
-            struct sockaddr_in peer; socklen_t plen = sizeof(peer);
-            if (getpeername(fd, (struct sockaddr *)&peer, &plen) == 0)
-                out[3] = ntohl(peer.sin_addr.s_addr);
+            uint8_t payload_reply[256];
+            struct sockaddr_in peer;
+            socklen_t plen = sizeof(peer);
+            ssize_t n = recvfrom(fd, payload_reply, sizeof(payload_reply), MSG_DONTWAIT,
+                                 (struct sockaddr *)&peer, &plen);
+            /* Linux ping datagram sockets deliver the echo payload, not the ICMP header. */
+            if (n >= 0) {
+                out[0] = RESULT_ECHO_REPLY;
+                if (peer.sin_family == AF_INET) out[3] = ntohl(peer.sin_addr.s_addr);
+            } else {
+                out[0] = RESULT_LOCAL_ERROR;
+                out[1] = errno;
+            }
             handled = 1;
         }
         if (!handled) out[0] = RESULT_NO_RESPONSE;
