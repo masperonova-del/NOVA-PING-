@@ -28,6 +28,7 @@ class NormalizeMeasurementsTests(unittest.TestCase):
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[0]["timestamp_precision"], "SECOND")
         self.assertEqual(rows[1]["phase_sequence"], 2)
+        self.assertEqual(rows[1]["tcp_attempt_count"], "2")
         self.assertEqual(rows[2]["timestamp_precision"], "MILLISECOND")
         collisions = grouped(rows[:2], ("dataset", "destination", "cycle", "source_attempt"))
         self.assertEqual(len(collisions), 1)
