@@ -11,7 +11,23 @@ data class HevTunnelTransferMetrics(
     val tunWriteSuccess: Long,
     val tunWriteWouldBlock: Long,
     val tunWriteError: Long
-)
+) {
+    /**
+     * Returns counter deltas for one observed interval. If the native engine restarts
+     * and a process-local counter decreases, the current value is treated as the new
+     * interval contribution rather than producing a negative delta.
+     */
+    internal fun deltaFrom(previous: HevTunnelTransferMetrics): HevTunnelTransferMetrics =
+        HevTunnelTransferMetrics(
+            tunReadSuccess = counterDelta(tunReadSuccess, previous.tunReadSuccess),
+            tunWriteSuccess = counterDelta(tunWriteSuccess, previous.tunWriteSuccess),
+            tunWriteWouldBlock = counterDelta(tunWriteWouldBlock, previous.tunWriteWouldBlock),
+            tunWriteError = counterDelta(tunWriteError, previous.tunWriteError)
+        )
+
+    private fun counterDelta(current: Long, previous: Long): Long =
+        if (current >= previous) current - previous else current
+}
 
 /** Header-only packet metadata returned by the native HEV observer. */
 data class HevPacketMetadata(
