@@ -14,8 +14,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Loopback SOCKS5 UDP relay for one authenticated TCP control connection.
  *
- * Only the first UDP source endpoint from the TCP peer's IP is pinned.
- * Domain destinations are resolved only by the injected protected DNS resolver.
+ * One protected upstream socket is retained for the lifetime of the association.
+ * Requests are serialized while that socket is connected to each destination,
+ * preserving its source port and letting the OS filter replies from other peers.
  */
 internal class LocalSocks5UdpRelay(
     private val protectUpstreamDatagramSocket: (DatagramSocket) -> Boolean,
@@ -29,7 +30,9 @@ internal class LocalSocks5UdpRelay(
     }
     private val permits = Semaphore(16)
     private val endpointLock = Any()
+    private val upstreamLock = Any()
     @Volatile private var relaySocket: DatagramSocket? = null
+    @Volatile private var upstreamSocket: DatagramSocket? = null
     @Volatile private var allowedClientAddress: InetAddress? = null
     @Volatile private var expectedClientPort: Int? = null
     @Volatile private var clientEndpoint: InetSocketAddress? = null
@@ -46,16 +49,29 @@ internal class LocalSocks5UdpRelay(
         allowedClientAddress = tcpPeerAddress
         this.expectedClientPort = expectedClientPort
         try {
-            val socket = DatagramSocket(null)
-            socket.reuseAddress = false
-            socket.bind(InetSocketAddress(bindAddress, 0))
-            relaySocket = socket
+            // Protect once, before this socket can send traffic through the VPN.
+            val upstream = DatagramSocket(null)
+            upstream.reuseAddress = false
+            upstream.bind(InetSocketAddress(bindAddress, 0))
+            if (!protectUpstreamDatagramSocket(upstream)) {
+                upstream.close()
+                throw IllegalStateException("Impossible de protéger le socket UDP amont")
+            }
+            upstream.soTimeout = responseTimeoutMillis
+            upstreamSocket = upstream
+
+            val local = DatagramSocket(null)
+            local.reuseAddress = false
+            local.bind(InetSocketAddress(bindAddress, 0))
+            relaySocket = local
             receiver.start()
-            return socket.localPort
+            return local.localPort
         } catch (error: Exception) {
             running.set(false)
             relaySocket?.close()
             relaySocket = null
+            upstreamSocket?.close()
+            upstreamSocket = null
             throw error
         }
     }
@@ -110,22 +126,23 @@ internal class LocalSocks5UdpRelay(
         client: InetSocketAddress
     ) {
         if (!running.get() || payload.isEmpty()) return
-        try {
-            DatagramSocket(null).use { upstream ->
-                upstream.bind(InetSocketAddress(0))
-                if (!protectUpstreamDatagramSocket(upstream)) return
-                // Connecting the UDP socket pins replies to the requested peer and filters spoofed sources.
-                upstream.connect(InetSocketAddress(destination, destinationPort))
-                upstream.soTimeout = responseTimeoutMillis
+        synchronized(upstreamLock) {
+            if (!running.get()) return
+            val upstream = upstreamSocket ?: return
+            try {
+                // A single socket is reused; serialize connect/send/receive so replies
+                // cannot be attributed to another in-flight destination.
+                upstream.connect(destination, destinationPort)
                 upstream.send(DatagramPacket(payload, payload.size))
                 val responseBytes = ByteArray(65_507)
                 val response = DatagramPacket(responseBytes, responseBytes.size)
                 upstream.receive(response)
                 if (!running.get()) return
 
-                val sourceAddress = when (val bytes = response.address.address) {
-                    else -> if (bytes.size == 4) Socks5Address.Ipv4(bytes)
-                    else Socks5Address.Ipv6(bytes)
+                val sourceAddress = if (response.address.address.size == 4) {
+                    Socks5Address.Ipv4(response.address.address)
+                } else {
+                    Socks5Address.Ipv6(response.address.address)
                 }
                 val encoded = Socks5Codec.encodeUdpDatagram(
                     Socks5UdpDatagram(
@@ -134,9 +151,11 @@ internal class LocalSocks5UdpRelay(
                     )
                 )
                 relaySocket?.send(DatagramPacket(encoded, encoded.size, client))
+            } catch (_: Exception) {
+                // UDP is best-effort; a failed request must not stop the relay.
+            } finally {
+                runCatching { upstream.disconnect() }
             }
-        } catch (_: Exception) {
-            // UDP is best-effort; a failed request must not stop the relay.
         }
     }
 
@@ -145,6 +164,8 @@ internal class LocalSocks5UdpRelay(
         if (!running.getAndSet(false)) return
         relaySocket?.close()
         relaySocket = null
+        upstreamSocket?.close()
+        upstreamSocket = null
         workers.shutdownNow()
         try {
             workers.awaitTermination(1, TimeUnit.SECONDS)
