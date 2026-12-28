@@ -41,3 +41,16 @@ These counters prove only that a particular relay operation reached its instrume
 ## Validation still required
 
 Run Android unit tests, native metadata tests, lint, and the CI build. Then inspect the generated APK and perform a controlled TECNO CK6 test. CI success alone does not establish real-device tunnel behavior or CODM match-server identity.
+
+## Native HEV TUN boundary counters
+
+The native HEV patch adds four process-local atomic counters:
+
+- Successful TUN reads: incremented only when `hev_tunnel_read()` returns a non-null packet.
+- Successful TUN writes: incremented only when `hev_tunnel_write()` returns a positive byte count.
+- TUN writes temporarily blocked: incremented for `EAGAIN` / `EWOULDBLOCK` at the write boundary.
+- TUN write errors: incremented for non-retryable write failures, including buffer/memory pressure and other interface errors.
+
+The JNI snapshot exposes these four cumulative counters. They are not per-session, are not packet-correlated with SOCKS5 relay counters, and do not prove that an application or remote server consumed a packet. A successful TUN write means only that the local TUN write call returned a positive byte count. A successful TUN read means only that the local read call returned a packet.
+
+Metadata queue drops remain separate counters and are not classified as transfer failures. These counters reset with the native process/library lifecycle; they are not persisted.
