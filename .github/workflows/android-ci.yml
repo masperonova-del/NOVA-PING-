@@ -1,10 +1,10 @@
 name: Android CI
 on:
   push:
-    branches: [ "feat/gni-timeline-visibility-v1", "feat/gni-tunnel-data-path-evidence-v1", "feat/game-network-intelligence-v2-milestone-a", "fix/restore-observation-state-on-app-return-v1", "feat/game-phase-markers-hybrid-v1", "fix/graceful-tunnel-transition-drain-v1", "feat/automatic-endpoint-observation-ui-preserving-v1", "ui/premium-dashboard-compact-v1", "fix/restore-game-only-main-vpn-selection-v1", "main", "nova-boost-foundation", "fix/session-network-provenance", "feature/nova-ping-1.11-session-compare", "feature/nova-ping-1.12-diagnostic-reliability", "feature/nova-ping-1.13-animated-ui-optimizer-bridge", "feature/nova-ping-1.14-dashboard-experience", "feature/nova-ping-1.15-reliability-engine", "feature/nova-ping-1.16-measurement-integrity", "audit/nova-ping-1.16-certification", "feature/nova-boost-ui-1.17", "feature/nova-ping-1.18-evidence-gating", "feature/nova-ping-1.19-comparison-integrity", "feature/nova-ping-1.20-game-evidence-registry", "feature/nova-ping-1.21-game-discovery", "feature/nova-ping-1.22-public-network-intelligence", "fix/game-evidence-endpoint-validation", "feature/nova-ping-hev-metadata-hooks", "fix/nova-ping-socket-protection-diagnostics", "feature/route-comparison-v1", "feature/wifi-lock-v2-android-api", "feature/mobile-data-lock-v1", "fix/socket-protection-preconditions-v1", "fix/mobile-network-capability-monitor-v2", "fix/hev-engine-unexpected-exit-v1", "fix/hev-start-stop-handshake-v1", "fix/hev-metadata-readiness-ci-v1", "feat/endpoint-observation-ui-v1", "feat/endpoint-intelligence-v2", "feat/endpoint-session-integrity-v3", "feature/measurement-repeatability-v1", "feature/adaptive-optimization-engine-v1", "feature/nova-relay-contract-v1", "feature/wireguard-relay-config-v1", "feature/wireguard-exclusive-lifecycle-v1", "feat/wireguard-client-identity-v1", "fix/relay-app-selection-fallback-v1", "fix/gni-tunnel-data-path-evidence-v2" ]
+    branches: [ "feat/gni-timeline-visibility-v1", "feat/gni-tunnel-data-path-evidence-v1", "feat/game-network-intelligence-v2-milestone-a", "fix/restore-observation-state-on-app-return-v1", "feat/game-phase-markers-hybrid-v1", "fix/graceful-tunnel-transition-drain-v1", "feat/automatic-endpoint-observation-ui-preserving-v1", "ui/premium-dashboard-compact-v1", "fix/restore-game-only-main-vpn-selection-v1", "main", "nova-boost-foundation", "fix/session-network-provenance", "feature/nova-ping-1.11-session-compare", "feature/nova-ping-1.12-diagnostic-reliability", "feature/nova-ping-1.13-animated-ui-optimizer-bridge", "feature/nova-ping-1.14-dashboard-experience", "feature/nova-ping-1.15-reliability-engine", "feature/nova-ping-1.16-measurement-integrity", "audit/nova-ping-1.16-certification", "feature/nova-boost-ui-1.17", "feature/nova-ping-1.18-evidence-gating", "feature/nova-ping-1.19-comparison-integrity", "feature/nova-ping-1.20-game-evidence-registry", "feature/nova-ping-1.21-game-discovery", "feature/nova-ping-1.22-public-network-intelligence", "fix/game-evidence-endpoint-validation", "feature/nova-ping-hev-metadata-hooks", "fix/nova-ping-socket-protection-diagnostics", "feature/route-comparison-v1", "feature/wifi-lock-v2-android-api", "feature/mobile-data-lock-v1", "fix/socket-protection-preconditions-v1", "fix/mobile-network-capability-monitor-v2", "fix/hev-engine-unexpected-exit-v1", "fix/hev-start-stop-handshake-v1", "fix/hev-metadata-readiness-ci-v1", "feat/endpoint-observation-ui-v1", "feat/endpoint-intelligence-v2", "feat/endpoint-session-integrity-v3", "feature/measurement-repeatability-v1", "feature/adaptive-optimization-engine-v1", "feature/nova-relay-contract-v1", "feature/wireguard-relay-config-v1", "feature/wireguard-exclusive-lifecycle-v1", "feat/wireguard-client-identity-v1", "fix/relay-app-selection-fallback-v1", "fix/gni-tunnel-data-path-evidence-v2", "feat/tecno-ck6-icmp-jni-capability-v1" ]
   # Keep the PR target branch in this list on the target branch itself; PR workflow changes alone cannot enable their own trigger.
   pull_request:
-    branches: [ "feat/game-network-intelligence-v2-milestone-a", "ui/premium-dashboard-compact-v1", "fix/restore-game-only-main-vpn-selection-v1", "fix/relay-app-selection-fallback-v1", "main", "fix/game-evidence-endpoint-validation", "fix/hev-engine-unexpected-exit-v1", "fix/hev-start-stop-handshake-v1", "fix/hev-metadata-readiness-ci-v1", "feat/hev-game-endpoint-observation-v1", "fix/explicit-endpoint-observation-optin-v1", "feat/endpoint-observation-ui-v1", "feat/endpoint-intelligence-v2", "feat/endpoint-session-integrity-v3", "feature/measurement-repeatability-v1", "feature/adaptive-optimization-engine-v1", "feature/nova-relay-contract-v1", "feature/wireguard-relay-config-v1", "feature/wireguard-exclusive-lifecycle-v1", "feat/wireguard-client-identity-v1" ]
+    branches: [ "feat/game-network-intelligence-v2-milestone-a", "design/game-reported-ping-observer-v1", "ui/premium-dashboard-compact-v1", "fix/restore-game-only-main-vpn-selection-v1", "fix/relay-app-selection-fallback-v1", "main", "fix/game-evidence-endpoint-validation", "fix/hev-engine-unexpected-exit-v1", "fix/hev-start-stop-handshake-v1", "fix/hev-metadata-readiness-ci-v1", "feat/hev-game-endpoint-observation-v1", "fix/explicit-endpoint-observation-optin-v1", "feat/endpoint-observation-ui-v1", "feat/endpoint-intelligence-v2", "feat/endpoint-session-integrity-v3", "feature/measurement-repeatability-v1", "feature/adaptive-optimization-engine-v1", "feature/nova-relay-contract-v1", "feature/wireguard-relay-config-v1", "feature/wireguard-exclusive-lifecycle-v1", "feat/wireguard-client-identity-v1" ]
   workflow_dispatch:
 jobs:
   build:
@@ -77,6 +77,31 @@ jobs:
             grep -q 'hev_socks5_tunnel_metadata_dropped_output' <<< "$symbols"
             grep -q 'hev_socks5_tunnel_transfer_metrics' <<< "$symbols"
             grep -q 'hev_socks5_tunnel_is_running' <<< "$symbols"
+          done
+
+      - name: Build debug-only ICMP capability JNI library for Android ABIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p app/src/debug/jniLibs
+          for target in \
+            aarch64-linux-android26 \
+            armv7a-linux-androideabi26 \
+            i686-linux-android26 \
+            x86_64-linux-android26; do
+            case "$target" in
+              aarch64-linux-android26) abi="arm64-v8a" ;;
+              armv7a-linux-androideabi26) abi="armeabi-v7a" ;;
+              i686-linux-android26) abi="x86" ;;
+              x86_64-linux-android26) abi="x86_64" ;;
+            esac
+            mkdir -p "app/src/debug/jniLibs/$abi"
+            "$TOOLCHAIN/clang" --target="$target" -std=c11 -Wall -Wextra -Werror \
+              -fPIC -shared -Wl,-z,relro -Wl,-z,now \
+              native/route-probe-capability/route_probe_capability.c \
+              -o "app/src/debug/jniLibs/$abi/libnova-route-probe-capability.so"
           done
 
       - name: Run native packet metadata tests
