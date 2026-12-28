@@ -9,13 +9,14 @@ data class MeasurementCsvRow(
     val phase: String,
     val elapsedMs: String?,
     val httpStatus: String?,
-    val failure: String?
+    val failure: String?,
+    val tcpAttemptCount: String? = null
 )
 
 object MeasurementCsv {
     private val header = listOf(
         "dataset", "timestamp", "destination", "cycle", "attempt",
-        "phase", "elapsed_ms", "http_status", "failure"
+        "phase", "elapsed_ms", "http_status", "failure", "tcp_attempt_count"
     )
 
     fun toCsv(rows: List<MeasurementCsvRow>): String = buildString {
@@ -23,7 +24,7 @@ object MeasurementCsv {
         rows.forEach { row ->
             appendLine(listOf(
                 row.dataset, row.timestamp, row.target, row.cycle, row.attempt,
-                row.phase, row.elapsedMs, row.httpStatus, row.failure
+                row.phase, row.elapsedMs, row.httpStatus, row.failure, row.tcpAttemptCount
             ).joinToString(",") { escape(it.orEmpty()) })
         }
     }
