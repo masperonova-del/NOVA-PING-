@@ -106,9 +106,11 @@ Ce module reste séparé de Route Engine et de NOUA BOOST. Aucune décision d'op
 - Configuration vérifiée : `minSdk 26`, `targetSdk 35`, `compileSdk 35`, Android 14/API 34 inclus.
 - Cycle de vie actuel vérifié : callbacks `ConnectivityManager` limités au premier plan ; aucun `VpnService` ni TUN dans le manifeste ou l'activité.
 - Contrainte système confirmée : un seul VPN Android actif par utilisateur/profil. Un `VpnService` NOVA PING ne peut donc pas coexister comme second VPN avec le VPN externe utilisé pour les essais CANDIDATE.
-- Décision produit obligatoire avant prototype : (A) mode observation NOVA PING qui prend la place du VPN externe, avec avertissement et consentement ; ou (B) compatibilité avec VPN externe, mais sans promettre de capture TUN/paquets via un second `VpnService`.
-- Définir le traitement TUN, les routes, DNS, exclusions et la stratégie de transfert avant toute implémentation ; le simple filtrage `addAllowedApplication()` n'est pas une solution de coexistence.
-- Critère de sortie : choix produit explicite, puis prototype de laboratoire autorisé, démarrable/arrêtable, avec connectivité vérifiée et aucun routage inattendu. Aucun test sur CODM avant cette validation.
+- **Décision d'architecture recommandée pour la version actuelle : option B.** NOVA PING conserve la compatibilité avec le VPN externe utilisé en mode CANDIDATE et n'active pas de second `VpnService`. En conséquence, aucune capture TUN ni observation paquet-par-paquet du trafic CODM ne sera annoncée dans cette configuration.
+- Les API Android accessibles sans devenir le VPN actif ne remplacent pas une capture de paquets : `ConnectivityManager.NetworkCallback` informe des changements d'état/capacités réseau, pas des échanges du jeu. `NetworkStatsManager` fournit des statistiques d'usage agrégées par fenêtres/buckets ; l'accès aux statistiques d'autres applications nécessite l'accès spécial `PACKAGE_USAGE_STATS` accordé par l'utilisateur, et ne fournit ni horodatages de chaque paquet, ni destination/ports, ni RTT.
+- Les sondes initiées par NOVA PING vers des endpoints contrôlés peuvent continuer à mesurer leurs propres temps de réponse. Elles doivent rester étiquetées comme mesures de ces endpoints, jamais comme RTT CODM.
+- Une future option A (NOVA PING remplace temporairement le VPN externe) est une piste distincte, non retenue pour le flux actuel. Elle exigerait un tunnel complet et validé, un avertissement système clair, une autorisation explicite et des tests de routage/fuite avant tout usage. Ce n'est pas une simple fonction d'observation.
+- **Critère de sortie G0 pour la version actuelle :** documenter la limite, conserver le VPN externe et les mesures applicatives existantes, ne pas développer de capture TUN concurrente. Une étude séparée d'un tunnel NOVA PING propriétaire nécessitera une décision produit et un plan de test dédiés. Aucun test CODM ne doit être présenté comme mesure RTT réelle sans preuve d'aller-retour et d'attribution.
 
 ### G1 — Observation sans payload
 - Instrumenter uniquement les métadonnées et les horodatages.
@@ -142,8 +144,13 @@ Ce module reste séparé de Route Engine et de NOUA BOOST. Aucune décision d'op
 
 ## 8. Décision
 
-**Décision : audit et conception validés comme base de travail, implémentation bloquée. G0 documentaire est partiellement exécuté, mais la porte G0 reste fermée.**
+Références Android officielles consultées : [guide VPN Android](https://developer.android.com/develop/connectivity/vpn), [API VpnService](https://developer.android.com/reference/android/net/VpnService), [API NetworkStatsManager](https://developer.android.com/reference/android/app/usage/NetworkStatsManager), [API ConnectivityManager](https://developer.android.com/reference/android/net/ConnectivityManager).
 
-La contrainte Android invalide l'hypothèse d'une observation TUN NOVA PING en parallèle du VPN externe distinct. Il faut choisir entre remplacer temporairement ce VPN pour une session d'observation NOVA PING, ou conserver la compatibilité VPN externe et renoncer à présenter une capture TUN simultanée. Aucun code de service, capture ou routage n'est autorisé avant cette décision et un plan de laboratoire vérifiable.
+
+**Décision : conserver le VPN externe comme priorité pour le flux actuel de NOVA PING.** L'option retenue est donc de ne pas lancer un second `VpnService` et de ne pas prétendre capturer le trafic CODM au niveau paquet lorsque le VPN externe est actif.
+
+Les API système restantes permettent le suivi de l'état réseau et, sous accès spécial, des volumes d'usage agrégés ; elles ne donnent pas le RTT de match. Les sondes NOVA PING restent utiles pour caractériser les endpoints qu'elles interrogent, sans être renommées ping CODM.
+
+Un tunnel NOVA PING remplaçant le VPN externe pourra être évalué ultérieurement comme un chantier séparé, uniquement après validation de son routage complet et consentement explicite. Aucun code de service VPN ni capture n'est autorisé dans ce jalon.
 
 Aucun changement n'est apporté à `main`. Cette branche est basée sur le commit de la PR #111 afin de garder le contexte SOCKS5/DNS auditable ; elle ne fusionne ni ne modifie la PR #111.
