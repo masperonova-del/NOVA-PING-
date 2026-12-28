@@ -94,6 +94,25 @@ class NormalizeMeasurementsTests(unittest.TestCase):
                 tcp_equal_groups.append((key, connected[0]))
         self.assertEqual(tcp_equal_groups, [(("Google", 2), "12")])
 
+    def test_fractional_timestamp_must_have_millisecond_precision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_csv(
+                directory,
+                "HTTPS,2026-12-28 10:00:00.123456,Google Connectivity,1,1,HTTPS,100,204,\\n",
+            )
+            with self.assertRaisesRegex(ValueError, "timestamp"):
+                load_rows(path)
+
+    def test_non_finite_elapsed_values_are_rejected(self):
+        for value in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
+                path = self.write_csv(
+                    directory,
+                    f"HTTPS,2026-12-28 10:00:00,Google Connectivity,1,1,HTTPS,{value},204,\\n",
+                )
+                with self.assertRaisesRegex(ValueError, "cycle/attempt/elapsed_ms"):
+                    load_rows(path)
+
     def test_invalid_timestamp_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = self.write_csv(
