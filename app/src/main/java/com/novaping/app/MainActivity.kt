@@ -418,6 +418,11 @@ class MainActivity : Activity() {
                 samplesByTarget.getValue(target).takeIf { it.isNotEmpty() }
                     ?.let { RouteStatistics.aggregate(it) }
             }
+            val health = ConnectionHealthEvaluator.evaluate(
+                context = context,
+                aggregates = aggregates,
+                monitoringActive = true
+            )
             val recommendations = DecisionEngine.recommend(context, aggregates)
 
             runOnUiThread {
@@ -429,6 +434,38 @@ class MainActivity : Activity() {
                         12f, Color.rgb(255, 150, 130), false, Gravity.START
                     ))
                 }
+                val healthCard = card()
+                val healthTitle = when (health.state) {
+                    ConnectionHealthState.NETWORK_NOT_READY -> "Réseau non prêt"
+                    ConnectionHealthState.INSUFFICIENT_DATA -> "Mesures insuffisantes"
+                    ConnectionHealthState.ANOMALIES_OBSERVED -> "Anomalies observées"
+                    ConnectionHealthState.REGULAR_OBSERVATIONS -> "Observations régulières"
+                    ConnectionHealthState.MONITORING_SUSPENDED -> "Surveillance suspendue"
+                }
+                healthCard.addView(label(
+                    "ÉTAT GLOBAL — $healthTitle",
+                    15f, Color.WHITE, true, Gravity.START
+                ))
+                healthCard.addView(label(
+                    health.explanation,
+                    12f, mutedColor, false, Gravity.START
+                ).apply { setPadding(0, dp(6), 0, dp(6)) })
+                healthCard.addView(label(
+                    "Réponses HTTPS complètes : ${health.successfulHttpsResponses}/${health.attemptedSamples} — seuil : ${health.requiredSuccessfulResponses}/9",
+                    12f, accentColor, true, Gravity.START
+                ))
+                health.endpoints.forEach { endpoint ->
+                    healthCard.addView(label(
+                        "${endpoint.host} : ${endpoint.completedHttpsResponses}/${endpoint.attempts} réponses complètes",
+                        12f, mutedColor, false, Gravity.START
+                    ).apply { setPadding(0, dp(4), 0, 0) })
+                }
+                healthCard.addView(label(
+                    health.gameMatchRttLabel,
+                    12f, Color.rgb(255, 190, 120), true, Gravity.START
+                ).apply { setPadding(0, dp(8), 0, 0) })
+                routeResults.addView(healthCard)
+
                 aggregates.forEach { aggregate ->
                     val detail = card()
                     detail.addView(label(
