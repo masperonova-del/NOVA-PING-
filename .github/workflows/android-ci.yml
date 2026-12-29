@@ -1,9 +1,9 @@
 name: Android CI
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "design/game-traffic-observer-audit-v1", "feat/connection-health-indicator-v1" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "design/game-traffic-observer-audit-v1", "fix/restore-socks5-dns-prerequisites-v1" ]
   workflow_dispatch:
 jobs:
   build:
