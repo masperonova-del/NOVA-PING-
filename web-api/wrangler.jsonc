@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nova-ping-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-20",
+  "workers_dev": true,
+  "vars": {
+    "SUPABASE_URL": "https://vhrmmtriijhaoxixaafp.supabase.co",
+    "ALLOWED_ORIGINS": "http://localhost:5173,https://nova-ping-web.pages.dev"
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": false
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1,
+      "persist": false
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "nova-ping-db",
+      "database_id": "d09e1405-770d-4708-9c3d-5d2d20c1378a",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+name: NOVA PING Web API CI
+
+on:
+  pull_request:
+    paths:
+      - "web-api/**"
+      - "web-prototype/**"
+      - ".github/workflows/web-api-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: nova-ping-web-api-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run check
+      - run: npm test
