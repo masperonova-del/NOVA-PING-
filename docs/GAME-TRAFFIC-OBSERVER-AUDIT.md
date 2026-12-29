@@ -205,3 +205,90 @@ Ne pas fusionner ces trois blocs dans un score appelé « ping CODM ». Un éven
 ### E. Décision de périmètre
 
 Pour le jalon compatible avec un VPN externe, conserver les fonctions de diagnostic existantes et améliorer uniquement leur clarté, leur traçabilité et leur historique. Ne pas ajouter de capture de paquets, de faux compteur de perte CODM ni de calcul RTT supposé. Toute évolution UI ou code doit être proposée dans une branche dédiée et validée séparément avant implémentation.
+
+
+## 10. Spécification de l'indicateur « État de connexion observé » (sans TUN)
+
+### 10.1 Principe : pas de score universel 0–100
+
+Ne pas calculer un score global prétendant représenter la qualité du réseau de jeu. Les mesures disponibles concernent des objets différents : état Android, transactions HTTPS vers des services déterminés et phases DNS/TCP/TLS/HTTP. Les additionner ou les pondérer donnerait une précision artificielle et pourrait masquer une destination défaillante derrière deux destinations rapides.
+
+L'écran doit donc afficher un **état multidimensionnel**, avec un verdict séparé par source. Aucun de ces états ne doit être appelé « ping CODM », « perte CODM » ou « qualité du serveur de match ».
+
+### 10.2 Ordre de décision de l'état général
+
+L'état général est une synthèse de disponibilité et de suffisance des observations, pas une note de performance :
+
+| Priorité | État affiché | Condition |
+|---|---|---|
+| 1 | **Réseau non prêt** | Android ne détecte pas de réseau actif, ne déclare pas la capacité Internet, ou ne valide pas l'accès Internet |
+| 2 | **Mesure incomplète** | Les sondes n'ont pas assez d'échantillons exploitables ou ont été interrompues |
+| 3 | **Anomalies observées** | Au moins une destination présente des échecs répétés, une réponse HTTP inattendue ou une variabilité classée élevée par les règles de diagnostic |
+| 4 | **Observations régulières** | Les critères minimaux de réussite sont remplis pour les trois destinations et aucune anomalie définie par les règles courantes n'est observée |
+| 5 | **Surveillance suspendue** | L'application est en arrière-plan ; l'état réseau et les événements de cette période ne sont pas observés en continu |
+
+Règles :
+- « Observations régulières » signifie uniquement que les contrôles exécutés ont été cohérents ; cela ne garantit pas une bonne expérience en jeu.
+- L'état de partie reste explicitement **« RTT CODM non mesuré »** dans tous les cas.
+- Une reprise au premier plan doit afficher l'heure de reprise et ne pas reconstruire des événements ou durées manquants.
+- Si une destination échoue mais les autres répondent, afficher l'anomalie sur cette destination sans conclure automatiquement à une panne générale.
+
+### 10.3 Fiche de qualité par destination
+
+Pour chaque endpoint, afficher les éléments séparément :
+
+1. **Disponibilité des requêtes** : nombre de réponses HTTP exploitables / nombre de requêtes tentées ; distinguer DNS, TCP, TLS, timeout et statut HTTP.
+2. **Temps de réponse HTTPS** : médiane et P95 observé, avec le nombre d'échantillons.
+3. **Variation observée** : variation absolue moyenne entre réponses réussies consécutives, en précisant qu'elle exclut les échecs.
+4. **Phases de connexion** : médianes DNS, TCP, TLS et délai jusqu'à la ligne de statut HTTP, avec leurs effectifs respectifs.
+5. **Contexte** : transport Android, état de validation, heure de mesure et présence éventuelle d'un VPN externe si le système peut l'identifier sans ambiguïté.
+
+Ne jamais fusionner les durées de phases avec la durée totale HTTPS dans une même moyenne. Une phase absente doit être « indisponible », jamais zéro.
+
+### 10.4 Qualité des données avant toute interprétation
+
+- Moins de 6 réponses réussies sur 9 : **échantillon insuffisant** pour le verdict de régularité actuel.
+- Une seule réponse réussie ou un seul cycle : ne pas calculer de stabilité inter-cycle.
+- P95 calculé sur 9 observations : le libeller **P95 observé (9 échantillons)** ; rappeler qu'il correspond au maximum observé avec cette taille d'échantillon.
+- Une requête échouée est un **échec de requête HTTPS**, jamais une perte de paquet IP.
+- Les seuils actuels de variabilité et de délai sont des heuristiques internes. Ils doivent être étiquetés « indicatifs », versionnés et validés par des campagnes de mesures avant d'être utilisés pour des recommandations fortes.
+- Les seuils DNS/TCP/TLS/HTTP de `DecisionEngine` (200/300/400/500 ms) ne constituent pas des normes universelles et ne permettent pas d'identifier à eux seuls la cause d'un ralentissement.
+
+### 10.5 Règles de recommandation
+
+Une recommandation doit contenir quatre champs visibles ou accessibles :
+- **Observation** : ce qui a été effectivement mesuré, avec destination et effectif.
+- **Interprétation limitée** : ce que cette observation permet de suspecter, sans désigner un responsable non prouvé.
+- **Action de vérification** : test comparatif ou répétition contrôlée, sans changement automatique de DNS/VPN.
+- **Confiance** : faible ou modérée selon répétition et cohérence ; aucune confiance élevée tant qu'il n'existe pas de validation indépendante.
+
+Exemples de formulation :
+- Correct : « Deux échecs DNS observés vers le point de contrôle Cloudflare ; répéter et comparer une autre destination. »
+- Incorrect : « Votre opérateur perd des paquets CODM. »
+- Correct : « Le délai HTTP après TLS est élevé sur cet endpoint ; le service distant peut contribuer au délai. »
+- Incorrect : « Le serveur CODM est saturé. »
+
+### 10.6 Contrat d'interface proposé
+
+Ordre de lecture de l'écran :
+
+1. **État de connexion observé** — un des états généraux du tableau 10.2.
+2. **Réseau Android** — transport, validation Internet, événements récents et statut de surveillance.
+3. **Points de contrôle** — trois cartes indépendantes, une par destination, contenant disponibilité, médiane, P95 observé, variation et phases.
+4. **Recommandations** — uniquement celles soutenues par des observations répétées.
+5. **Partie CODM** — mention fixe « RTT de match non mesuré par NOVA PING dans cette configuration ».
+
+Ne pas afficher de barre de progression « qualité gaming » ou de feu vert global qui pourrait être compris comme une validation du ping en match.
+
+### 10.7 Critères d'acceptation avant implémentation UI
+
+- Chaque valeur affiche sa destination, son protocole, son unité et son nombre d'échantillons.
+- Les échecs sont ventilés par cause ; aucune conversion en perte de paquets n'existe.
+- Les données réseau Android et les sondes HTTPS restent visuellement distinctes.
+- Les résultats incomplets ou interrompus ne peuvent pas produire le verdict « Observations régulières ».
+- Les événements survenus en arrière-plan restent explicitement inconnus.
+- Le libellé CODM demeure « RTT de match non mesuré ».
+- Aucune action automatique ne change le VPN, le DNS ou le réseau actif.
+- Les tests unitaires couvrent chaque branche d'état, les échantillons insuffisants, les échecs partiels et les réponses HTTP non-2xx.
+
+**Statut :** spécification de conception uniquement. Aucun score ni composant UI n'est implémenté par cette mise à jour.
