@@ -3,7 +3,7 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "design/game-traffic-observer-audit-v1" ]
   workflow_dispatch:
 jobs:
   build:
