@@ -96,6 +96,7 @@ class MainActivity : Activity() {
     }
     private lateinit var status: TextView
     private lateinit var networkIndicator: NetworkStatusIndicator
+    private lateinit var novaRadarView: NovaRadarView
     private lateinit var networkInfo: TextView
     private lateinit var networkTransportValue: TextView
     private lateinit var networkInternetValue: TextView
@@ -321,6 +322,19 @@ class MainActivity : Activity() {
             networkMetricsRow.addView(tile, tileParams)
         }
         networkCard.addView(networkMetricsRow)
+
+        networkCard.addView(label("RADAR DE CONNECTIVITÉ", 10f, mutedColor, true, Gravity.START).apply {
+            setPadding(0, dp(8), 0, dp(2))
+        })
+        networkCard.addView(label(
+            "Visualisation de l'état Android — ne mesure ni le ping ni les serveurs de jeu.",
+            10f, mutedColor, false, Gravity.START
+        ))
+        novaRadarView = NovaRadarView(this)
+        networkCard.addView(novaRadarView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(176)
+        ))
 
         networkInfo = label("", 12f, mutedColor, false, Gravity.START).apply {
             setPadding(0, dp(2), 0, 0)
@@ -2416,6 +2430,21 @@ class MainActivity : Activity() {
             }
             status.setTextColor(stateColor)
             if (::networkIndicator.isInitialized) networkIndicator.setState(stateColor)
+            if (::novaRadarView.isInitialized) {
+                novaRadarView.submitNodes(
+                    if (hasNetwork) listOf(
+                        NovaRadarView.Node(
+                            id = "android-default-network",
+                            x = 0f,
+                            y = 0f,
+                            state = if (validated) NovaRadarView.NodeState.ACTIVE
+                            else NovaRadarView.NodeState.OBSERVED
+                        )
+                    ) else emptyList()
+                )
+                // The sweep is purely decorative; it never starts a network probe.
+                novaRadarView.setScanning(hasNetwork)
+            }
             if (::networkTransportValue.isInitialized) {
                 networkTransportValue.text = transport
                 networkTransportValue.setTextColor(Color.WHITE)
