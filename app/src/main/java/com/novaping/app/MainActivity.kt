@@ -50,7 +50,7 @@ class MainActivity : Activity() {
     private val stabilityTracker = NetworkStabilityTracker()
     private var defaultNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
-    private var stabilityMonitorRegistered = false
+    @Volatile private var stabilityMonitorRegistered = false
 
     private val backgroundColor = Color.rgb(10, 15, 27)
     private val panelColor = Color.rgb(21, 29, 47)
@@ -421,7 +421,7 @@ class MainActivity : Activity() {
             val health = ConnectionHealthEvaluator.evaluate(
                 context = context,
                 aggregates = aggregates,
-                monitoringActive = true
+                monitoringActive = stabilityMonitorRegistered
             )
             val recommendations = DecisionEngine.recommend(context, aggregates)
 
