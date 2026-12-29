@@ -2,8 +2,32 @@ name: Android CI
 on:
   push:
     branches: [ "main" ]
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle"
+      - "build.gradle.kts"
+      - "settings.gradle"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "gradlew"
+      - "gradlew.bat"
+      - "buildSrc/**"
+      - ".github/workflows/android-ci.yml"
   pull_request:
     branches: [ "main" ]
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle"
+      - "build.gradle.kts"
+      - "settings.gradle"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "gradlew"
+      - "gradlew.bat"
+      - "buildSrc/**"
+      - ".github/workflows/android-ci.yml"
   workflow_dispatch:
 jobs:
   build:

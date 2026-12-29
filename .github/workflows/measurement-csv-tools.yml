@@ -1,0 +1,26 @@
+name: Measurement CSV tools
+on:
+  push:
+    paths:
+      - "tools/**"
+      - ".github/workflows/measurement-csv-tools.yml"
+  pull_request:
+    paths:
+      - "tools/**"
+      - ".github/workflows/measurement-csv-tools.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run normalizer tests
+        run: python -m unittest discover -s tools -p 'test_*.py' -v
+      - name: Check normalizer CLI
+        run: python tools/normalize_measurements.py --help
