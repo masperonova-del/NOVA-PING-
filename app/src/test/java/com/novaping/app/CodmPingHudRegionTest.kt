@@ -8,19 +8,19 @@ class CodmPingHudRegionTest {
     @Test
     fun mapsReferenceCropTo1600By720Frame() {
         val bounds = CodmPingHudRegion.boundsFor(1600, 720)!!
-        assertEquals(1532, bounds.left)
-        assertEquals(197, bounds.top)
-        assertEquals(1595, bounds.right)
-        assertEquals(226, bounds.bottom)
+        assertEquals("bounds=$bounds", 1532, bounds.left)
+        assertEquals("bounds=$bounds", 197, bounds.top)
+        assertEquals("bounds=$bounds", 1595, bounds.right)
+        assertEquals("bounds=$bounds", 226, bounds.bottom)
     }
 
     @Test
     fun scalesCropProportionally() {
         val bounds = CodmPingHudRegion.boundsFor(1280, 576)!!
-        assertEquals(1226, bounds.left)
-        assertEquals(158, bounds.top)
-        assertEquals(1276, bounds.right)
-        assertEquals(181, bounds.bottom)
+        assertEquals("bounds=$bounds", 1226, bounds.left)
+        assertEquals("bounds=$bounds", 158, bounds.top)
+        assertEquals("bounds=$bounds", 1276, bounds.right)
+        assertEquals("bounds=$bounds", 181, bounds.bottom)
     }
 
     @Test
