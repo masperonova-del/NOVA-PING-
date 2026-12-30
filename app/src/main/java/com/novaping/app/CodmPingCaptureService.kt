@@ -223,20 +223,20 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
     }
 
     private fun processLatestFrame(reader: ImageReader) {
-        val nowElapsed = SystemClock.elapsedRealtime()
-        if (processingFrame.get() || nowElapsed - lastFrameElapsedMs < FRAME_INTERVAL_MS) return
-        if (!processingFrame.compareAndSet(false, true)) return
-        lastFrameElapsedMs = nowElapsed
-
         val image = try {
             reader.acquireLatestImage()
         } catch (_: Exception) {
             null
-        }
-        if (image == null) {
-            processingFrame.set(false)
+        } ?: return
+
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (processingFrame.get() || nowElapsed - lastFrameElapsedMs < FRAME_INTERVAL_MS ||
+            !processingFrame.compareAndSet(false, true)
+        ) {
+            image.close()
             return
         }
+        lastFrameElapsedMs = nowElapsed
 
         val frame = try {
             imageToBitmap(image)
@@ -323,6 +323,7 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
         buffer.rewind()
         val padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
         padded.copyPixelsFromBuffer(buffer)
+        if (paddedWidth == image.width) return padded
         val result = Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
         padded.recycle()
         return result
