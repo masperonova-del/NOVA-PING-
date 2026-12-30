@@ -15,6 +15,7 @@ object CodmPingObservationStore {
     private const val KEY_STATE = "capture_state"
     private const val KEY_LATEST_VALUE = "latest_value_ms"
     private const val KEY_LATEST_WALL = "latest_wall_ms"
+    private const val KEY_DIAGNOSTIC = "capture_diagnostic"
     private const val MAX_SAMPLES = 300
 
     fun recordAccepted(
@@ -78,7 +79,7 @@ object CodmPingObservationStore {
 
     fun statusText(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return when (prefs.getString(KEY_STATE, "idle")) {
+        val stateText = when (prefs.getString(KEY_STATE, "idle")) {
             "active" -> {
                 val value = prefs.getInt(KEY_LATEST_VALUE, -1)
                 if (value in 10..999) "Ping CODM détecté : ${value} ms"
@@ -88,6 +89,16 @@ object CodmPingObservationStore {
             "error" -> "Capture indisponible : ${prefs.getString("error", "erreur Android")}"
             else -> "Capture inactive. Aucune valeur de ping en cours."
         }
+        val diagnostic = prefs.getString(KEY_DIAGNOSTIC, null)
+        return if (!diagnostic.isNullOrBlank() && prefs.getBoolean(KEY_RUNNING, false)) {
+            "$stateText\\nDiagnostic : $diagnostic"
+        } else stateText
+    }
+
+    fun setDiagnostic(context: Context, message: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_DIAGNOSTIC, message.take(220))
+            .apply()
     }
 
     fun setError(context: Context, message: String) {
