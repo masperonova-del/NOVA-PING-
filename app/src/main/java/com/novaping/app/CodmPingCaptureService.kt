@@ -85,8 +85,7 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
         if (intent?.action != ACTION_START || projection != null) {
             if (projection != null) return START_NOT_STICKY
             CodmPingObservationStore.setError(this, "Autorisation de capture absente.")
-            broadcastUpdate()
-            stopSelf(startId)
+            stopCapture("error", stopProjection = false)
             return START_NOT_STICKY
         }
 
