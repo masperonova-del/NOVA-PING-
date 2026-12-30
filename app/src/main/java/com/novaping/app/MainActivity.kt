@@ -16,6 +16,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Network
 import android.net.VpnService
+import android.media.projection.MediaProjectionManager
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiInfo
 import android.provider.Settings
@@ -39,6 +40,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
+import androidx.core.content.ContextCompat
 
 private const val MAX_STABILITY_EVENTS = 15
 private const val ACTION_STABILITY_HISTORY_UPDATED = "com.novaping.app.action.STABILITY_HISTORY_UPDATED"
@@ -124,6 +126,10 @@ class MainActivity : Activity() {
     private val exportRequestCode = 9104
     private val tunnelReportExportRequestCode = 9106
     private val vpnConsentRequestCode = 9105
+    private val codmPingCaptureRequestCode = 9107
+    private lateinit var codmPingCaptureStatus: TextView
+    private lateinit var codmPingCaptureButton: Button
+    private var codmPingReceiverRegistered = false
     private lateinit var vpnGameSpinner: Spinner
     private lateinit var vpnConsentStatus: TextView
     private lateinit var vpnConsentButton: Button
@@ -228,6 +234,14 @@ class MainActivity : Activity() {
         val vpnActive = hasActiveVpnTransport()
         val state = VpnUiStateResolver.resolve(savedState, vpnActive)
         applyVpnUiState(state, if (state == savedState) savedError else null)
+    }
+
+    private val codmPingReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == CodmPingCaptureService.ACTION_UPDATED) {
+                refreshCodmPingCaptureUi()
+            }
+        }
     }
 
     private val backgroundColor = Color.rgb(10, 15, 27)
@@ -719,6 +733,47 @@ class MainActivity : Activity() {
         })
         refreshRouteComparisonStatus()
         root.addView(routeCard)
+
+        root.addView(sectionTitle("LIVE PING — LECTURE DU HUD CODM"))
+        val codmPingCard = card()
+        codmPingCard.addView(label(
+            "PING AFFICHÉ PAR LE JEU",
+            12f, accentColor, true, Gravity.START
+        ))
+        codmPingCard.addView(label(
+            "Démarre la capture pendant CODM. Android demandera ton autorisation. Seule la petite zone du ping est analysée localement ; les images ne sont ni enregistrées ni envoyées. Cette valeur vient du HUD du jeu, pas d'une mesure réseau indépendante.",
+            11f, mutedColor, false, Gravity.START
+        ).apply { setPadding(0, dp(6), 0, dp(8)) })
+        codmPingCaptureStatus = label(
+            CodmPingObservationStore.statusText(this),
+            13f, Color.WHITE, true, Gravity.START
+        ).apply {
+            setPadding(0, dp(6), 0, dp(8))
+            setTextIsSelectable(true)
+        }
+        codmPingCard.addView(codmPingCaptureStatus)
+        codmPingCaptureButton = Button(this).apply {
+            text = if (CodmPingObservationStore.isRunning(this@MainActivity)) {
+                "ARRÊTER LA LECTURE DU PING"
+            } else {
+                "AUTORISER LA LECTURE DU PING CODM"
+            }
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = primaryActionButtonBackground()
+            setOnClickListener {
+                if (CodmPingObservationStore.isRunning(this@MainActivity)) {
+                    startService(
+                        Intent(this@MainActivity, CodmPingCaptureService::class.java)
+                            .setAction(CodmPingCaptureService.ACTION_STOP)
+                    )
+                } else {
+                    requestCodmPingCaptureConsent()
+                }
+            }
+        }
+        codmPingCard.addView(codmPingCaptureButton)
+        root.addView(codmPingCard)
 
         root.addView(sectionTitle("TUNNEL VPN — APPLICATION DE JEU"))
         val vpnConsentCard = card()
@@ -1461,6 +1516,18 @@ class MainActivity : Activity() {
             stabilityReceiverRegistered = true
         }
         refreshStabilityMonitorUi()
+        if (!codmPingReceiverRegistered) {
+            val captureFilter = IntentFilter(CodmPingCaptureService.ACTION_UPDATED)
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(codmPingReceiver, captureFilter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                @SuppressLint("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(codmPingReceiver, captureFilter)
+            }
+            codmPingReceiverRegistered = true
+        }
+        refreshCodmPingCaptureUi()
         if (!vpnStateReceiverRegistered) {
             val vpnFilter = IntentFilter(NovaVpnService.ACTION_STATE).apply {
                 addAction(NovaVpnService.ACTION_ENDPOINTS)
@@ -1483,6 +1550,10 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        if (codmPingReceiverRegistered) {
+            unregisterReceiver(codmPingReceiver)
+            codmPingReceiverRegistered = false
+        }
         if (vpnStateReceiverRegistered) {
             unregisterReceiver(vpnStateReceiver)
             vpnStateReceiverRegistered = false
@@ -3432,6 +3503,33 @@ class MainActivity : Activity() {
             }
             return
         }
+        if (requestCode == codmPingCaptureRequestCode) {
+            if (resultCode == RESULT_OK && data != null) {
+                val captureIntent = Intent(this, CodmPingCaptureService::class.java).apply {
+                    action = CodmPingCaptureService.ACTION_START
+                    putExtra(CodmPingCaptureService.EXTRA_RESULT_CODE, resultCode)
+                    putExtra(CodmPingCaptureService.EXTRA_RESULT_DATA, data)
+                }
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        ContextCompat.startForegroundService(this, captureIntent)
+                    } else {
+                        startService(captureIntent)
+                    }
+                    codmPingCaptureStatus.text = "Autorisation reçue. Initialisation de la capture…"
+                } catch (error: Exception) {
+                    CodmPingObservationStore.setError(
+                        this,
+                        error.message ?: "Impossible de démarrer le service de capture."
+                    )
+                }
+            } else {
+                CodmPingObservationStore.markStopped(this)
+                codmPingCaptureStatus.text = "Autorisation refusée ou annulée. Aucune capture active."
+            }
+            refreshCodmPingCaptureUi()
+            return
+        }
         if (requestCode == tunnelReportExportRequestCode) {
             val report = pendingTunnelReportExport
             pendingTunnelReportExport = null
@@ -3458,6 +3556,29 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Export CSV enregistré.", Toast.LENGTH_LONG).show()
         } catch (error: Exception) {
             Toast.makeText(this, "Échec de l'export : ${error.message ?: "erreur inconnue"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun requestCodmPingCaptureConsent() {
+        try {
+            val manager = getSystemService(MediaProjectionManager::class.java)
+            startActivityForResult(manager.createScreenCaptureIntent(), codmPingCaptureRequestCode)
+        } catch (error: Exception) {
+            CodmPingObservationStore.setError(
+                this,
+                error.message ?: "La demande de capture Android est indisponible."
+            )
+            refreshCodmPingCaptureUi()
+        }
+    }
+
+    private fun refreshCodmPingCaptureUi() {
+        if (!::codmPingCaptureStatus.isInitialized || !::codmPingCaptureButton.isInitialized) return
+        codmPingCaptureStatus.text = CodmPingObservationStore.statusText(this)
+        codmPingCaptureButton.text = if (CodmPingObservationStore.isRunning(this)) {
+            "ARRÊTER LA LECTURE DU PING"
+        } else {
+            "AUTORISER LA LECTURE DU PING CODM"
         }
     }
 
