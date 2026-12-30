@@ -24,7 +24,7 @@ import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Display
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
+import com.novaping.app.gni.CodmPingSampleParser
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
