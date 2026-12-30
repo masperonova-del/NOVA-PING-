@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.novaping.app.gni.CodmPingSampleParser
 
 /**
  * On-device Latin OCR for the small CODM ping crop.
