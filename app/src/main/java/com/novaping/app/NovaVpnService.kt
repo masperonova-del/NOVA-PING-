@@ -25,6 +25,7 @@ import java.net.InetAddress
 import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicBoolean
@@ -145,6 +146,9 @@ internal class NovaVpnService : VpnService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val stopping = AtomicBoolean(false)
     private val metadataPolling = AtomicBoolean(false)
+    private val endpointPublicationExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "NovaEndpointPublisher").apply { isDaemon = true }
+    }
     @Volatile private var metadataThread: Thread? = null
     @Volatile private var readinessThread: Thread? = null
     @Volatile private var engineStarted = false
@@ -206,7 +210,9 @@ internal class NovaVpnService : VpnService() {
                 return START_NOT_STICKY
             }
             ACTION_REQUEST_ENDPOINTS -> {
-                publishEndpointObservations()
+                endpointPublicationExecutor.execute {
+                    runCatching { publishEndpointObservations() }
+                }
                 if (!tunnelEstablished && engineThread?.isAlive != true) stopSelf(startId)
                 return START_NOT_STICKY
             }
@@ -908,6 +914,7 @@ internal class NovaVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        endpointPublicationExecutor.shutdown()
         stopTunnel()
         finishEndpointObservationSession("service_destroyed")
         unregisterPreferredMobileNetworkMonitor()
