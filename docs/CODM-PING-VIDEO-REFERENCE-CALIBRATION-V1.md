@@ -66,3 +66,55 @@ The green-channel/color cue is optional supporting evidence only. It must not be
 - The displayed CODM value remains `GAME_REPORTED_PING`, not an independently measured network RTT.
 - This video does not identify the match server or prove which network path carried game traffic.
 - No change to HEV, routing, DNS, or the existing NOVA PING interface is included in this calibration document.
+
+
+## Additional reference recording — 1000315832.mp4
+
+A second user-provided recording was located in the user's prior ChatGPT files and inspected locally on 2026-12-30.
+
+- Container: MP4
+- Duration: 29.444867 seconds
+- Frame size: 1600 × 720
+- Sampled at approximately 0, 3, 6, 9, 12, 15, 18, 21, 24, and 27 seconds.
+- The video was not copied into this repository.
+
+### Observed HUD position
+
+In the sampled gameplay frames, the latency label is visible near the far-right edge at approximately:
+
+- Observed bright glyph bounds: x=1542..1588, y=204..217 (source-video pixels; approximate bounds from sampled frames).
+- Recommended padded landscape crop for the next benchmark: left=1532, top=197, right=1595, bottom=226.
+- This agrees with the earlier wider ROI hypothesis (x=1530..1595, y=195..230).
+
+The crop is only a calibration starting point. It must be transformed relative to the captured game-content rectangle and revalidated for display scaling, letterboxing, cutouts, aspect ratio, and HUD customization.
+
+### Manually read sample frames
+
+The following values were visually read from sampled frames; they are a sparse manual check, not a complete transcription:
+
+| Video time | Visible label |
+|---:|---:|
+| 0 s | 91 ms |
+| 3 s | 91 ms |
+| 6 s | 78 ms |
+| 9 s | 97 ms |
+| 12 s | 111 ms |
+| 15 s | 81 ms |
+| 18 s | 78 ms |
+| 21 s | Not visible during killcam |
+| 24 s | 88 ms |
+| 27 s | Not visible on results screen |
+
+### OCR feasibility note
+
+A quick local Tesseract baseline against these sparse crops produced mostly empty or partial tokens (for example, fragments such as `7ms` or `8ms`), rather than consistently recovering the full displayed value. This is not a benchmark of the Android OCR engine and does not prove that on-device OCR will fail. It does prove that the crop plus a basic OCR invocation is not yet validated and that partial tokens must be rejected.
+
+Do not select or ship an OCR engine based on this small sample. The next gate is a labeled frame set and a repeatable benchmark comparing candidate on-device OCR/preprocessing configurations. Record exact-match accuracy, false accepts, rejected frames, and confidence calibration. No 0.90 confidence threshold is validated by this recording.
+
+### Updated conclusion
+
+- The target HUD location is now visually confirmed for this second landscape recording.
+- The padded crop is sufficiently localized to begin an OCR benchmark.
+- Reliable OCR is **not yet confirmed**.
+- Missing HUD values during killcam/results must become explicit unavailable observations; never carry forward the last value as a fresh sample.
+- The displayed number remains `GAME_REPORTED_PING`, not independently measured network RTT.
