@@ -22,6 +22,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.SystemClock
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.Display
 import androidx.core.app.NotificationCompat
 import com.novaping.app.gni.CodmPingSampleParser
@@ -46,6 +47,7 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
         private const val CHANNEL_ID = "nova_codm_ping_capture"
         private const val NOTIFICATION_ID = 4210
         private const val FRAME_INTERVAL_MS = 800L
+        private const val TAG = "NovaCodmPingCapture"
     }
 
     private val processingFrame = AtomicBoolean(false)
@@ -58,6 +60,7 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
     private var ocrEngine: CodmPingOcrEngine? = null
     private var lastFrameElapsedMs = 0L
     private var captureSequence = 0L
+    private var diagnosticFrameCount = 0L
     private var stopping = false
     private var captureWidth = 0
     private var captureHeight = 0
@@ -185,7 +188,11 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
         val width = metrics.widthPixels
         val height = metrics.heightPixels
         val dpi = metrics.densityDpi
-        if (width <= 0 || height <= 0 || dpi <= 0) return
+        if (width <= 0 || height <= 0 || dpi <= 0) {
+            Log.w(TAG, "surface_invalid width=$width height=$height densityDpi=$dpi")
+            return
+        }
+        Log.i(TAG, "surface initial=$initial displayRotation=${display.rotation} metrics=${width}x$height capturePrevious=${captureWidth}x$captureHeight densityDpi=$dpi")
         if (!initial && width == captureWidth && height == captureHeight && dpi == densityDpi) return
 
         val newReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
@@ -228,6 +235,11 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
             null
         } ?: return
 
+        diagnosticFrameCount += 1L
+        val plane = image.planes.firstOrNull()
+        val displayRotation = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+        Log.i(TAG, "frame#$diagnosticFrameCount image=${image.width}x${image.height} format=${image.format} rotation=$displayRotation planes=${image.planes.size} rowStride=${plane?.rowStride} pixelStride=${plane?.pixelStride}")
+
         val nowElapsed = SystemClock.elapsedRealtime()
         if (processingFrame.get() || nowElapsed - lastFrameElapsedMs < FRAME_INTERVAL_MS ||
             !processingFrame.compareAndSet(false, true)
@@ -239,18 +251,22 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
 
         val frame = try {
             imageToBitmap(image)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            Log.e(TAG, "image_to_bitmap_failed frame#$diagnosticFrameCount", error)
             null
         } finally {
             image.close()
         }
 
         if (frame == null) {
+            Log.w(TAG, "frame_bitmap_unavailable frame#$diagnosticFrameCount")
             processingFrame.set(false)
             markUnavailable()
             return
         }
 
+        val bounds = CodmPingHudRegion.boundsFor(frame.width, frame.height)
+        Log.i(TAG, "bitmap frame=${frame.width}x${frame.height} bounds=$bounds aspect=${frame.width.toDouble() / frame.height.toDouble()}")
         val crop = try {
             CodmPingHudRegion.crop(frame)
         } catch (_: Exception) {
@@ -260,11 +276,13 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
         }
 
         if (crop == null) {
+            Log.w(TAG, "crop_unavailable bounds=$bounds")
             processingFrame.set(false)
             markUnavailable()
             return
         }
 
+        Log.i(TAG, "crop_created size=${crop.width}x${crop.height}")
         // The reference glyphs are about 13 px high. A 2x crop gives the
         // recognizer more input pixels without analyzing the full screen.
         val scaled = try {
@@ -284,7 +302,10 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
 
         try {
             ocrEngine?.process(scaled) { outcome ->
+                val recognized = outcome.recognizedLines.zip(outcome.lineConfidences)
+                    .joinToString(" | ") { (line, confidence) -> "$line@$confidence" }
                 val accepted = outcome.accepted
+                Log.i(TAG, "ocr frame#$sequence lines=[${recognized.take(240)}] accepted=${accepted?.valueMs} confidence=${accepted?.confidence} rejected=${outcome.rejectedReason} failure=${outcome.failureMessage?.take(160)}")
                 if (accepted != null) {
                     CodmPingObservationStore.recordAccepted(
                         this,
@@ -318,6 +339,7 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
         if (pixelStride <= 0 || rowStride <= 0) return null
 
         val paddedWidth = image.width + (rowStride - pixelStride * image.width) / pixelStride
+        Log.d(TAG, "bitmap_layout image=${image.width}x${image.height} paddedWidth=$paddedWidth rowStride=$rowStride pixelStride=$pixelStride")
         val buffer = plane.buffer
         buffer.rewind()
         val padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
