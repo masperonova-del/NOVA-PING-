@@ -61,7 +61,8 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
     private var lastFrameElapsedMs = 0L
     private var captureSequence = 0L
     private var diagnosticFrameCount = 0L
-    private var stopping = false
+    private val lifecycleLock = Any()
+    @Volatile private var stopping = false
     private var captureWidth = 0
     private var captureHeight = 0
     private var densityDpi = 0
@@ -322,20 +323,26 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
                     .joinToString(" | ") { (line, confidence) -> "$line@$confidence" }
                 val accepted = outcome.accepted
                 Log.i(TAG, "ocr frame#$sequence lines=[${recognized.take(240)}] accepted=${accepted?.valueMs} confidence=${accepted?.confidence} rejected=${outcome.rejectedReason} failure=${outcome.failureMessage?.take(160)}")
-                if (accepted != null) {
-                    CodmPingObservationStore.recordAccepted(
-                        this,
-                        accepted.valueMs,
-                        accepted.confidence,
-                        wallTimeMs,
-                        elapsedTimeMs,
-                        sequence
-                    )
-                } else {
-                    CodmPingObservationStore.markUnavailable(this)
+                synchronized(lifecycleLock) {
+                    processingFrame.set(false)
+                    if (stopping) {
+                        Log.i(TAG, "ocr_result_ignored_after_stop frame#$sequence")
+                        return@synchronized
+                    }
+                    if (accepted != null) {
+                        CodmPingObservationStore.recordAccepted(
+                            this,
+                            accepted.valueMs,
+                            accepted.confidence,
+                            wallTimeMs,
+                            elapsedTimeMs,
+                            sequence
+                        )
+                    } else {
+                        CodmPingObservationStore.markUnavailable(this)
+                    }
+                    broadcastUpdate()
                 }
-                processingFrame.set(false)
-                broadcastUpdate()
             } ?: run {
                 if (!scaled.isRecycled) scaled.recycle()
                 processingFrame.set(false)
@@ -377,8 +384,13 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
     }
 
     private fun stopCapture(state: String, stopProjection: Boolean) {
-        if (stopping) return
-        stopping = true
+        val shouldStop = synchronized(lifecycleLock) {
+            if (stopping) false else {
+                stopping = true
+                true
+            }
+        }
+        if (!shouldStop) return
 
         runCatching { displayManager?.unregisterDisplayListener(this) }
         imageReader?.setOnImageAvailableListener(null, null)
