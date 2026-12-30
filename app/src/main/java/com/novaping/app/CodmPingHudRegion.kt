@@ -7,24 +7,26 @@ import kotlin.math.roundToInt
 /**
  * Landscape CODM HUD crop calibrated from the user's 1600x720 reference recording.
  *
- * Coordinates are normalized against the captured game-content frame. This is a
- * starting calibration, not a universal CODM layout guarantee.
+ * Coordinates are integer ratios to avoid Float rounding drift at the reference
+ * resolution. This is a starting calibration, not a universal CODM layout guarantee.
  */
 object CodmPingHudRegion {
-    private const val LEFT = 1532f / 1600f
-    private const val TOP = 197f / 720f
-    private const val RIGHT = 1595f / 1600f
-    private const val BOTTOM = 226f / 720f
-    private const val MIN_LANDSCAPE_RATIO = 1.70f
+    private const val REFERENCE_WIDTH = 1600
+    private const val REFERENCE_HEIGHT = 720
+    private const val LEFT = 1532
+    private const val TOP = 197
+    private const val RIGHT = 1595
+    private const val BOTTOM = 226
+    private const val MIN_LANDSCAPE_RATIO = 1.70
 
     fun boundsFor(width: Int, height: Int): Rect? {
         if (width <= 0 || height <= 0) return null
-        if (width.toFloat() / height.toFloat() < MIN_LANDSCAPE_RATIO) return null
+        if (width.toDouble() / height.toDouble() < MIN_LANDSCAPE_RATIO) return null
 
-        val left = (width * LEFT).roundToInt().coerceIn(0, width - 1)
-        val top = (height * TOP).roundToInt().coerceIn(0, height - 1)
-        val right = (width * RIGHT).roundToInt().coerceIn(left + 1, width)
-        val bottom = (height * BOTTOM).roundToInt().coerceIn(top + 1, height)
+        val left = (width.toDouble() * LEFT / REFERENCE_WIDTH).roundToInt().coerceIn(0, width - 1)
+        val top = (height.toDouble() * TOP / REFERENCE_HEIGHT).roundToInt().coerceIn(0, height - 1)
+        val right = (width.toDouble() * RIGHT / REFERENCE_WIDTH).roundToInt().coerceIn(left + 1, width)
+        val bottom = (height.toDouble() * BOTTOM / REFERENCE_HEIGHT).roundToInt().coerceIn(top + 1, height)
         return Rect(left, top, right, bottom)
     }
 
