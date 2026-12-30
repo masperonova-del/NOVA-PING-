@@ -74,13 +74,16 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
 
     override fun onCreate() {
         super.onCreate()
+        Log.i(TAG, "service_onCreate package=$packageName sdk=${Build.VERSION.SDK_INT}")
         displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         createNotificationChannel()
+        Log.i(TAG, "notification_channel_ready id=$CHANNEL_ID")
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Log.i(TAG, "service_onStartCommand action=${intent?.action} startId=$startId flags=$flags projectionAlreadyActive=${projection != null}")
         if (intent?.action == ACTION_STOP) {
             stopCapture("stopped", stopProjection = true)
             return START_NOT_STICKY
@@ -97,6 +100,7 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
             startCapture(intent)
             return START_NOT_STICKY
         } catch (error: Exception) {
+            Log.e(TAG, "service_start_failed action=${intent.action}", error)
             CodmPingObservationStore.setError(
                 this,
                 error.message ?: "Échec de l'initialisation de la capture."
@@ -108,6 +112,7 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
     }
 
     private fun startCapture(intent: Intent) {
+        Log.i(TAG, "capture_start_begin")
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
         @Suppress("DEPRECATION")
         val resultData = if (Build.VERSION.SDK_INT >= 33) {
@@ -119,11 +124,14 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
             "Consentement Android invalide ou expiré."
         }
 
+        Log.i(TAG, "capture_consent_valid resultCode=$resultCode resultDataPresent=${resultData != null}")
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val activeProjection = manager.getMediaProjection(resultCode, resultData!!)
         projection = activeProjection
+        Log.i(TAG, "media_projection_created")
 
         captureThread = HandlerThread("NovaCodmPingCapture").apply { start() }
+        Log.i(TAG, "capture_thread_started")
         captureHandler = Handler(captureThread!!.looper)
         ocrEngine = CodmPingOcrEngine(applicationContext)
 
@@ -131,6 +139,7 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
         refreshCaptureSurface(initial = true)
 
         displayManager?.registerDisplayListener(this, captureHandler)
+        Log.i(TAG, "capture_surface_initialized virtualDisplay=${virtualDisplay != null} imageReader=${imageReader != null}")
         CodmPingObservationStore.markUnavailable(this)
         broadcastUpdate()
     }
@@ -155,14 +164,17 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Log.i(TAG, "foreground_start_begin type=mediaProjection notificationId=$NOTIFICATION_ID")
             startForeground(
                 NOTIFICATION_ID,
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             )
         } else {
+            Log.i(TAG, "foreground_start_begin legacy notificationId=$NOTIFICATION_ID")
             startForeground(NOTIFICATION_ID, notification)
         }
+        Log.i(TAG, "foreground_start_succeeded")
     }
 
     private fun createNotificationChannel() {
@@ -180,7 +192,11 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
     }
 
     private fun refreshCaptureSurface(initial: Boolean = false) {
-        val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+        if (display == null) {
+            Log.e(TAG, "surface_display_unavailable")
+            return
+        }
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         display.getRealMetrics(metrics)
@@ -325,7 +341,8 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
                 processingFrame.set(false)
                 markUnavailable()
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            Log.e(TAG, "ocr_dispatch_failed frame#$sequence", error)
             if (!scaled.isRecycled) scaled.recycle()
             processingFrame.set(false)
             markUnavailable()
@@ -403,6 +420,7 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
     }
 
     override fun onDestroy() {
+        Log.i(TAG, "service_onDestroy stopping=$stopping")
         if (!stopping) stopCapture("stopped", stopProjection = true)
         super.onDestroy()
     }
