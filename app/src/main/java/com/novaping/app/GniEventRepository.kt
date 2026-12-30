@@ -66,6 +66,9 @@ internal object GniEventRepository {
                 val context = pendingContext.get()
                 if (snapshot != null && context != null) {
                     runCatching { persistSnapshot(context, snapshot) }
+                        .onFailure {
+                            android.util.Log.w("GniEventRepository", "GNI timeline persistence failed", it)
+                        }
                 }
 
                 persistenceScheduled.set(false)
