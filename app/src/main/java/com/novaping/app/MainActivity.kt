@@ -3659,11 +3659,20 @@ class MainActivity : Activity() {
 
     private fun refreshGniTimeline() {
         if (!::gniTimelineResults.isInitialized) return
-        val snapshot = runCatching { GniEventRepository.snapshot(this) }.getOrNull()
-        if (snapshot == null) {
-            gniTimelineResults.text = "Impossible de lire la chronologie GNI."
-            return
+        executor.execute {
+            val rendered = runCatching { buildGniTimelineText() }
+                .getOrElse { "Impossible de lire la chronologie GNI." }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && ::gniTimelineResults.isInitialized) {
+                    gniTimelineResults.text = rendered
+                }
+            }
         }
+    }
+
+    private fun buildGniTimelineText(): String {
+        val snapshot = runCatching { GniEventRepository.snapshot(this) }.getOrNull()
+            ?: return "Impossible de lire la chronologie GNI."
         val dateFormat = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
         val events = snapshot.events.takeLast(80).asReversed()
         val lines = buildList {
@@ -3732,9 +3741,8 @@ class MainActivity : Activity() {
             }
             add("Affichage limité aux 80 événements les plus récents. Les flux observés ne prouvent pas l'identité d'un serveur de match.")
         }
-        gniTimelineResults.text = lines.joinToString("\n")
+        return lines.joinToString("\n")
     }
-
     private fun markGamePhase(phase: String) {
         if (!vpnTunnelStartRequested || !endpointObservationSessionActive) return
         runCatching {

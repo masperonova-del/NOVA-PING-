@@ -25,6 +25,8 @@ import java.net.InetAddress
 import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicBoolean
@@ -145,6 +147,9 @@ internal class NovaVpnService : VpnService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val stopping = AtomicBoolean(false)
     private val metadataPolling = AtomicBoolean(false)
+    private val endpointPublicationExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "NovaEndpointPublisher").apply { isDaemon = true }
+    }
     @Volatile private var metadataThread: Thread? = null
     @Volatile private var readinessThread: Thread? = null
     @Volatile private var engineStarted = false
@@ -194,19 +199,19 @@ internal class NovaVpnService : VpnService() {
             ACTION_MARK_GAME_PHASE -> {
                 val phase = intent.getStringExtra(EXTRA_GAME_PHASE).orEmpty()
                 endpointObservationSession?.markPhase(phase, "manual")
-                publishEndpointObservations()
+                submitEndpointPublication()
                 if (!tunnelEstablished && engineThread?.isAlive != true) stopSelf(startId)
                 return START_NOT_STICKY
             }
             ACTION_SET_AUTOMATIC_SUGGESTIONS -> {
                 val enabled = intent.getBooleanExtra(EXTRA_AUTOMATIC_SUGGESTIONS_ENABLED, true)
                 endpointObservationSession?.setAutomaticSuggestionsEnabled(enabled)
-                publishEndpointObservations()
+                submitEndpointPublication()
                 if (!tunnelEstablished && engineThread?.isAlive != true) stopSelf(startId)
                 return START_NOT_STICKY
             }
             ACTION_REQUEST_ENDPOINTS -> {
-                publishEndpointObservations()
+                submitEndpointPublication()
                 if (!tunnelEstablished && engineThread?.isAlive != true) stopSelf(startId)
                 return START_NOT_STICKY
             }
@@ -910,6 +915,8 @@ internal class NovaVpnService : VpnService() {
     override fun onDestroy() {
         stopTunnel()
         finishEndpointObservationSession("service_destroyed")
+        // Drain queued endpoint publications and finalization before rejecting new work.
+        endpointPublicationExecutor.shutdown()
         unregisterPreferredMobileNetworkMonitor()
         preferredMobileNetwork = null
         mobileTransportPreferenceEnabled = false
@@ -970,18 +977,43 @@ internal class NovaVpnService : VpnService() {
 
     private fun finishEndpointObservationSession(reason: String) {
         val session = endpointObservationSession ?: return
+        // Freeze the session before detaching it. In-flight metadata records are
+        // serialized by the session's synchronized methods and are rejected after finish().
         val summary = session.finish(reason)
-        val sessionJson = endpointObservationSessionJson(summary)
-        getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE).edit()
-            .putString(KEY_LAST_ENDPOINT_SESSION_JSON, sessionJson)
-            .remove(KEY_ACTIVE_ENDPOINT_SESSION_JSON)
-            .commit()
-        publishEndpointObservations(session, sessionJson)
-        session.clear()
         endpointObservationSession = null
+        try {
+            endpointPublicationExecutor.execute {
+                runCatching {
+                    val sessionJson = endpointObservationSessionJson(summary)
+                    getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE).edit()
+                        .putString(KEY_LAST_ENDPOINT_SESSION_JSON, sessionJson)
+                        .remove(KEY_ACTIVE_ENDPOINT_SESSION_JSON)
+                        .commit()
+                    publishEndpointObservations(session, sessionJson)
+                    session.clear()
+                }.onFailure {
+                    android.util.Log.w("NovaVpnService", "Endpoint session finalization failed", it)
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            // Executor shutdown should follow finalization; keep metadata intact if that invariant is broken.
+            android.util.Log.w("NovaVpnService", "Endpoint session finalization rejected during shutdown")
+        }
     }
 
     /** Returns a snapshot of the current session or its last lifecycle marker. */
+    private fun submitEndpointPublication() {
+        val session = endpointObservationSession
+        try {
+            endpointPublicationExecutor.execute {
+                runCatching { publishEndpointObservations(session) }
+                    .onFailure { android.util.Log.w("NovaVpnService", "Endpoint publication failed", it) }
+            }
+        } catch (_: RejectedExecutionException) {
+            // Service destruction has already begun; no active UI needs this refresh.
+        }
+    }
+
     private fun publishEndpointObservations(
         session: GameEndpointObservationSession? = endpointObservationSession,
         sessionJsonOverride: String? = null

@@ -1,12 +1,20 @@
 package com.novaping.app
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Local bounded persistence for the GNI timeline. All writers in the app process
  * share this lock and timeline so the two existing services append to one sequence.
+ *
+ * Persistence is deliberately kept outside the repository lock: UI snapshots must
+ * not wait for JSON encoding or SharedPreferences disk I/O. Pending snapshots are
+ * coalesced so a burst of events cannot create an unbounded persistence queue.
  */
 internal object GniEventRepository {
     private const val PREFERENCES_NAME = "nova_gni_timeline"
@@ -19,22 +27,26 @@ internal object GniEventRepository {
     private var loadedPackageName: String? = null
     private var timeline: GameNetworkIntelligenceTimeline? = null
 
-    fun record(context: Context, event: GniEventEnvelope): Boolean = synchronized(lock) {
-        val appContext = context.applicationContext
-        val preferences = appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-        val activeTimeline = getOrLoadTimeline(appContext, preferences)
-        val appended = activeTimeline.append(event) ?: return false
-        val snapshot = activeTimeline.snapshot()
-        val encodedEvents = JSONArray()
-        snapshot.events.forEach { encodedEvents.put(encode(it)) }
+    private val persistenceExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "NovaGniPersistence").apply { isDaemon = true }
+    }
+    private val persistenceScheduled = AtomicBoolean(false)
+    private val pendingSnapshot = AtomicReference<GniTimelineSnapshot?>(null)
+    private val pendingContext = AtomicReference<Context?>(null)
 
-        preferences.edit()
-            .putString(KEY_EVENTS, encodedEvents.toString())
-            .putLong(KEY_DROPPED, snapshot.droppedEvents)
-            .putLong(KEY_NETWORK_GENERATION, snapshot.networkGeneration)
-            .putLong(KEY_LAST_SEQUENCE, snapshot.lastSequence)
-            .apply()
-        true
+    fun record(context: Context, event: GniEventEnvelope): Boolean {
+        val appContext = context.applicationContext
+        return synchronized(lock) {
+            val preferences = appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            val activeTimeline = getOrLoadTimeline(appContext, preferences)
+            if (activeTimeline.append(event) == null) return@synchronized false
+
+            // Keep snapshot creation and enqueue ordered under the repository lock.
+            // Otherwise concurrent producers could enqueue an older snapshot after
+            // a newer one and regress the persisted timeline.
+            enqueuePersistence(appContext, activeTimeline.snapshot())
+            true
+        }
     }
 
     fun snapshot(context: Context): GniTimelineSnapshot = synchronized(lock) {
@@ -43,9 +55,52 @@ internal object GniEventRepository {
         getOrLoadTimeline(appContext, preferences).snapshot()
     }
 
+    private fun enqueuePersistence(context: Context, snapshot: GniTimelineSnapshot) {
+        pendingContext.set(context.applicationContext)
+        pendingSnapshot.set(snapshot)
+        schedulePersistenceDrain()
+    }
+
+    private fun schedulePersistenceDrain() {
+        if (!persistenceScheduled.compareAndSet(false, true)) return
+        persistenceExecutor.execute {
+            while (true) {
+                val snapshot = pendingSnapshot.getAndSet(null)
+                val context = pendingContext.get()
+                if (snapshot != null && context != null) {
+                    runCatching { persistSnapshot(context, snapshot) }
+                        .onFailure {
+                            android.util.Log.w("GniEventRepository", "GNI timeline persistence failed", it)
+                        }
+                }
+
+                persistenceScheduled.set(false)
+                // Close the race where a producer publishes after getAndSet(null)
+                // but before the scheduled flag is cleared.
+                if (pendingSnapshot.get() == null ||
+                    !persistenceScheduled.compareAndSet(false, true)
+                ) {
+                    break
+                }
+            }
+        }
+    }
+
+    private fun persistSnapshot(context: Context, snapshot: GniTimelineSnapshot) {
+        val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val encodedEvents = JSONArray()
+        snapshot.events.forEach { encodedEvents.put(encode(it)) }
+        preferences.edit()
+            .putString(KEY_EVENTS, encodedEvents.toString())
+            .putLong(KEY_DROPPED, snapshot.droppedEvents)
+            .putLong(KEY_NETWORK_GENERATION, snapshot.networkGeneration)
+            .putLong(KEY_LAST_SEQUENCE, snapshot.lastSequence)
+            .apply()
+    }
+
     private fun getOrLoadTimeline(
         context: Context,
-        preferences: android.content.SharedPreferences
+        preferences: SharedPreferences
     ): GameNetworkIntelligenceTimeline {
         if (loadedPackageName == context.packageName && timeline != null) {
             return timeline!!
