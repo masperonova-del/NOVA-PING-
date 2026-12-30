@@ -26,6 +26,7 @@ import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicBoolean
@@ -198,21 +199,19 @@ internal class NovaVpnService : VpnService() {
             ACTION_MARK_GAME_PHASE -> {
                 val phase = intent.getStringExtra(EXTRA_GAME_PHASE).orEmpty()
                 endpointObservationSession?.markPhase(phase, "manual")
-                publishEndpointObservations()
+                submitEndpointPublication()
                 if (!tunnelEstablished && engineThread?.isAlive != true) stopSelf(startId)
                 return START_NOT_STICKY
             }
             ACTION_SET_AUTOMATIC_SUGGESTIONS -> {
                 val enabled = intent.getBooleanExtra(EXTRA_AUTOMATIC_SUGGESTIONS_ENABLED, true)
                 endpointObservationSession?.setAutomaticSuggestionsEnabled(enabled)
-                publishEndpointObservations()
+                submitEndpointPublication()
                 if (!tunnelEstablished && engineThread?.isAlive != true) stopSelf(startId)
                 return START_NOT_STICKY
             }
             ACTION_REQUEST_ENDPOINTS -> {
-                endpointPublicationExecutor.execute {
-                    runCatching { publishEndpointObservations() }
-                }
+                submitEndpointPublication()
                 if (!tunnelEstablished && engineThread?.isAlive != true) stopSelf(startId)
                 return START_NOT_STICKY
             }
@@ -989,6 +988,17 @@ internal class NovaVpnService : VpnService() {
     }
 
     /** Returns a snapshot of the current session or its last lifecycle marker. */
+    private fun submitEndpointPublication() {
+        try {
+            endpointPublicationExecutor.execute {
+                runCatching { publishEndpointObservations() }
+                    .onFailure { android.util.Log.w("NovaVpnService", "Endpoint publication failed", it) }
+            }
+        } catch (_: RejectedExecutionException) {
+            // Service destruction has already begun; no active UI needs this refresh.
+        }
+    }
+
     private fun publishEndpointObservations(
         session: GameEndpointObservationSession? = endpointObservationSession,
         sessionJsonOverride: String? = null
