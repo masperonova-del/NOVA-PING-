@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * Persistence is deliberately kept outside the repository lock: UI snapshots must
  * not wait for JSON encoding or SharedPreferences disk I/O. Pending snapshots are
- * coalesced so a burst of events cannot create an unbounded writer queue.
+ * coalesced so a burst of events cannot create an unbounded persistence queue.
  */
 internal object GniEventRepository {
     private const val PREFERENCES_NAME = "nova_gni_timeline"
@@ -36,14 +36,17 @@ internal object GniEventRepository {
 
     fun record(context: Context, event: GniEventEnvelope): Boolean {
         val appContext = context.applicationContext
-        val snapshot = synchronized(lock) {
+        return synchronized(lock) {
             val preferences = appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
             val activeTimeline = getOrLoadTimeline(appContext, preferences)
-            if (activeTimeline.append(event) == null) return false
-            activeTimeline.snapshot()
+            if (activeTimeline.append(event) == null) return@synchronized false
+
+            // Keep snapshot creation and enqueue ordered under the repository lock.
+            // Otherwise concurrent producers could enqueue an older snapshot after
+            // a newer one and regress the persisted timeline.
+            enqueuePersistence(appContext, activeTimeline.snapshot())
+            true
         }
-        enqueuePersistence(appContext, snapshot)
-        return true
     }
 
     fun snapshot(context: Context): GniTimelineSnapshot = synchronized(lock) {
