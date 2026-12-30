@@ -91,7 +91,7 @@ object CodmPingObservationStore {
         }
         val diagnostic = prefs.getString(KEY_DIAGNOSTIC, null)
         return if (!diagnostic.isNullOrBlank() && prefs.getBoolean(KEY_RUNNING, false)) {
-            "$stateText\\nDiagnostic : $diagnostic"
+            "$stateText\nDiagnostic : $diagnostic"
         } else stateText
     }
 
