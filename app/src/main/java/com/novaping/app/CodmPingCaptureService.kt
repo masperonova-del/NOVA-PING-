@@ -255,7 +255,12 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
         diagnosticFrameCount += 1L
         val plane = image.planes.firstOrNull()
         val displayRotation = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+        val frameDiagnostic = "Frame ${image.width}×${image.height}, rotation=$displayRotation"
         Log.i(TAG, "frame#$diagnosticFrameCount image=${image.width}x${image.height} format=${image.format} rotation=$displayRotation planes=${image.planes.size} rowStride=${plane?.rowStride} pixelStride=${plane?.pixelStride}")
+        if (diagnosticFrameCount == 1L || diagnosticFrameCount % 5L == 0L) {
+            CodmPingObservationStore.setDiagnostic(this, frameDiagnostic)
+            broadcastUpdate()
+        }
 
         val nowElapsed = SystemClock.elapsedRealtime()
         if (processingFrame.get() || nowElapsed - lastFrameElapsedMs < FRAME_INTERVAL_MS ||
@@ -283,6 +288,12 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
         }
 
         val bounds = CodmPingHudRegion.boundsFor(frame.width, frame.height)
+        val cropDiagnostic = if (bounds == null) {
+            "Frame ${frame.width}×${frame.height} : format portrait/non pris en charge"
+        } else {
+            "Frame ${frame.width}×${frame.height} ; zone OCR ${bounds.width}×${bounds.height}"
+        }
+        CodmPingObservationStore.setDiagnostic(this, cropDiagnostic)
         Log.i(TAG, "bitmap frame=${frame.width}x${frame.height} bounds=$bounds aspect=${frame.width.toDouble() / frame.height.toDouble()}")
         val crop = try {
             CodmPingHudRegion.crop(frame)
@@ -294,6 +305,7 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
 
         if (crop == null) {
             Log.w(TAG, "crop_unavailable bounds=$bounds")
+            CodmPingObservationStore.setDiagnostic(this, "$cropDiagnostic ; découpage impossible")
             processingFrame.set(false)
             markUnavailable()
             return
@@ -322,6 +334,12 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
                 val recognized = outcome.recognizedLines.zip(outcome.lineConfidences)
                     .joinToString(" | ") { (line, confidence) -> "$line@$confidence" }
                 val accepted = outcome.accepted
+                val ocrDiagnostic = when {
+                    outcome.failureMessage != null -> "OCR erreur : ${outcome.failureMessage.take(90)}"
+                    accepted != null -> "OCR lu : ${accepted.valueMs} ms (${(accepted.confidence * 100).toInt()}%)"
+                    recognized.isNotBlank() -> "OCR texte : ${recognized.take(100)} ; rejet=${outcome.rejectedReason}"
+                    else -> "Zone OCR reçue ; aucun texte reconnu"
+                }
                 Log.i(TAG, "ocr frame#$sequence lines=[${recognized.take(240)}] accepted=${accepted?.valueMs} confidence=${accepted?.confidence} rejected=${outcome.rejectedReason} failure=${outcome.failureMessage?.take(160)}")
                 synchronized(lifecycleLock) {
                     processingFrame.set(false)
@@ -329,6 +347,7 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
                         Log.i(TAG, "ocr_result_ignored_after_stop frame#$sequence")
                         return@synchronized
                     }
+                    CodmPingObservationStore.setDiagnostic(this, ocrDiagnostic)
                     if (accepted != null) {
                         CodmPingObservationStore.recordAccepted(
                             this,
