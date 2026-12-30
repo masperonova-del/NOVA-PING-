@@ -16,7 +16,10 @@ class CodmPingOcrEngine(context: Context) : AutoCloseable {
 
     data class Outcome(
         val accepted: CodmPingSampleParser.Result.Accepted?,
-        val rejectedReason: CodmPingSampleParser.RejectionReason?
+        val rejectedReason: CodmPingSampleParser.RejectionReason?,
+        val recognizedLines: List<String> = emptyList(),
+        val lineConfidences: List<Float> = emptyList(),
+        val failureMessage: String? = null
     )
 
     fun process(bitmap: Bitmap, callback: (Outcome) -> Unit) {
@@ -24,6 +27,8 @@ class CodmPingOcrEngine(context: Context) : AutoCloseable {
         recognizer.process(input)
             .addOnSuccessListener { text ->
                 val lines = text.textBlocks.flatMap { it.lines }
+                val recognizedLines = lines.map { it.text }
+                val lineConfidences = lines.map { it.confidence }
                 var accepted: CodmPingSampleParser.Result.Accepted? = null
                 var lastRejection = CodmPingSampleParser.RejectionReason.EMPTY_TEXT
 
@@ -36,10 +41,23 @@ class CodmPingOcrEngine(context: Context) : AutoCloseable {
                         is CodmPingSampleParser.Result.Rejected -> lastRejection = parsed.reason
                     }
                 }
-                callback(Outcome(accepted, if (accepted == null) lastRejection else null))
+                callback(
+                    Outcome(
+                        accepted = accepted,
+                        rejectedReason = if (accepted == null) lastRejection else null,
+                        recognizedLines = recognizedLines,
+                        lineConfidences = lineConfidences
+                    )
+                )
             }
-            .addOnFailureListener {
-                callback(Outcome(null, CodmPingSampleParser.RejectionReason.INVALID_FORMAT))
+            .addOnFailureListener { error ->
+                callback(
+                    Outcome(
+                        accepted = null,
+                        rejectedReason = null,
+                        failureMessage = error.message ?: error.javaClass.simpleName
+                    )
+                )
             }
             .addOnCompleteListener {
                 if (!bitmap.isRecycled) bitmap.recycle()
