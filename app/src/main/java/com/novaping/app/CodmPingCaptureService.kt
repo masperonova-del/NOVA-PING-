@@ -66,6 +66,16 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
     private var captureWidth = 0
     private var captureHeight = 0
     private var densityDpi = 0
+    @Volatile private var latestFrameDiagnostic = "Frame en attente"
+    @Volatile private var latestCropDiagnostic = "cadrage en attente"
+    @Volatile private var latestOcrDiagnostic = "OCR en attente"
+
+    private fun publishCaptureDiagnostic() {
+        CodmPingObservationStore.setDiagnostic(
+            this,
+            "$latestFrameDiagnostic ; $latestCropDiagnostic ; $latestOcrDiagnostic"
+        )
+    }
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -257,11 +267,6 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
         val displayRotation = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
         val frameDiagnostic = "Frame ${image.width}×${image.height}, rotation=$displayRotation"
         Log.i(TAG, "frame#$diagnosticFrameCount image=${image.width}x${image.height} format=${image.format} rotation=$displayRotation planes=${image.planes.size} rowStride=${plane?.rowStride} pixelStride=${plane?.pixelStride}")
-        if (diagnosticFrameCount == 1L || diagnosticFrameCount % 5L == 0L) {
-            CodmPingObservationStore.setDiagnostic(this, frameDiagnostic)
-            broadcastUpdate()
-        }
-
         val nowElapsed = SystemClock.elapsedRealtime()
         if (processingFrame.get() || nowElapsed - lastFrameElapsedMs < FRAME_INTERVAL_MS ||
             !processingFrame.compareAndSet(false, true)
@@ -270,6 +275,11 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
             return
         }
         lastFrameElapsedMs = nowElapsed
+        latestFrameDiagnostic = frameDiagnostic
+        latestCropDiagnostic = "cadrage en cours"
+        latestOcrDiagnostic = "OCR en attente"
+        publishCaptureDiagnostic()
+        broadcastUpdate()
 
         val frame = try {
             imageToBitmap(image)
@@ -282,6 +292,9 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
 
         if (frame == null) {
             Log.w(TAG, "frame_bitmap_unavailable frame#$diagnosticFrameCount")
+            latestCropDiagnostic = "conversion bitmap impossible"
+            latestOcrDiagnostic = "OCR non exécuté"
+            publishCaptureDiagnostic()
             processingFrame.set(false)
             markUnavailable()
             return
@@ -293,7 +306,9 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
         } else {
             "Frame ${frame.width}×${frame.height} ; zone OCR ${bounds.width}×${bounds.height}"
         }
-        CodmPingObservationStore.setDiagnostic(this, cropDiagnostic)
+        latestCropDiagnostic = cropDiagnostic
+        latestOcrDiagnostic = "OCR en attente"
+        publishCaptureDiagnostic()
         Log.i(TAG, "bitmap frame=${frame.width}x${frame.height} bounds=$bounds aspect=${frame.width.toDouble() / frame.height.toDouble()}")
         val crop = try {
             CodmPingHudRegion.crop(frame)
@@ -305,7 +320,8 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
 
         if (crop == null) {
             Log.w(TAG, "crop_unavailable bounds=$bounds")
-            CodmPingObservationStore.setDiagnostic(this, "$cropDiagnostic ; découpage impossible")
+            latestOcrDiagnostic = "OCR non exécuté : découpage impossible"
+            publishCaptureDiagnostic()
             processingFrame.set(false)
             markUnavailable()
             return
@@ -347,7 +363,8 @@ class CodmPingCaptureService : Service(), DisplayManager.DisplayListener {
                         Log.i(TAG, "ocr_result_ignored_after_stop frame#$sequence")
                         return@synchronized
                     }
-                    CodmPingObservationStore.setDiagnostic(this, ocrDiagnostic)
+                    latestOcrDiagnostic = ocrDiagnostic
+                    publishCaptureDiagnostic()
                     if (accepted != null) {
                         CodmPingObservationStore.recordAccepted(
                             this,
