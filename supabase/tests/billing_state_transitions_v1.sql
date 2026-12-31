@@ -29,12 +29,12 @@ begin
   -- Fixtures for legal order transitions.
   insert into billing.orders (
     id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,currency,
-    amount_minor,status,idempotency_key,provider_code,provider_reference,created_at,expires_at
+    amount_minor,status,idempotency_key,provider_code,provider_reference,created_at,expires_at,paid_at
   ) values
-    (order_paid,user_id,weekly.id,weekly.code,weekly.duration_days,'GA','XAF',1000,'pending','state-order-paid-0001','test_provider','state-ref-paid',now_value,now_value+interval '30 minutes'),
-    (order_failed,user_id,weekly.id,weekly.code,weekly.duration_days,'GA','XAF',1000,'created','state-order-failed-01','test_provider','state-ref-failed',now_value,now_value+interval '30 minutes'),
-    (order_cancelled,user_id,weekly.id,weekly.code,weekly.duration_days,'GA','XAF',1000,'created','state-order-cancelled1','test_provider','state-ref-cancelled',now_value,now_value+interval '30 minutes'),
-    (order_expired,user_id,weekly.id,weekly.code,weekly.duration_days,'GA','XAF',1000,'created','state-order-expired-001','test_provider','state-ref-expired',now_value,now_value+interval '30 minutes'),
+    (order_paid,user_id,weekly.id,weekly.code,weekly.duration_days,'GA','XAF',1000,'pending','state-order-paid-0001','test_provider','state-ref-paid',now_value,now_value+interval '30 minutes',null),
+    (order_failed,user_id,weekly.id,weekly.code,weekly.duration_days,'GA','XAF',1000,'created','state-order-failed-01','test_provider','state-ref-failed',now_value,now_value+interval '30 minutes',null),
+    (order_cancelled,user_id,weekly.id,weekly.code,weekly.duration_days,'GA','XAF',1000,'created','state-order-cancelled1','test_provider','state-ref-cancelled',now_value,now_value+interval '30 minutes',null),
+    (order_expired,user_id,weekly.id,weekly.code,weekly.duration_days,'GA','XAF',1000,'created','state-order-expired-001','test_provider','state-ref-expired',now_value,now_value+interval '30 minutes',null),
     (order_refund,user_id,weekly.id,weekly.code,weekly.duration_days,'GA','XAF',1000,'paid','state-order-refund-001','test_provider','state-refund',now_value,now_value+interval '30 minutes',now_value),
     (order_refund_failed,user_id,weekly.id,weekly.code,weekly.duration_days,'GA','XAF',1000,'paid','state-order-refund-f01','test_provider','state-refund-failed',now_value,now_value+interval '30 minutes',now_value);
 
