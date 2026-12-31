@@ -21,6 +21,7 @@ These checks do **not** yet prove that two workers can safely execute the same o
 
 - **C01 and C02:** automated two-worker tests are present in `supabase/tests/billing_advanced_concurrency_v1.py`.
 - **C03:** automated concurrent same-provider-event identity / different-digest test is present in the same test file. It verifies that the unique identity admits only one immutable digest, the conflicting insert is rejected, and order/transaction/subscription counts do not change.
+- **C04:** automated tests exercise both notification commit orders. A success committed first leaves the order paid and causes a later failure notification to be ignored; a failure committed first closes the order and a later success is rejected while its event remains `received` for reconciliation.
 - **C06:** automated two-worker source-order entitlement replay test is present. Both workers attempt an insert without relying on the advisory-lock path; the unique `source_order_id` constraint makes the second attempt wait and resolve to the existing subscription. Both sessions must return the same subscription ID, with one exact-duration row. This validates the database uniqueness backstop and a test-only `ON CONFLICT` replay pattern, not a production grant RPC.
 - These are test-only simulations against disposable PostgreSQL 17. They do not implement provider signature verification or a production webhook receiver.
 
