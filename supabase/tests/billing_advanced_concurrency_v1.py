@@ -512,6 +512,103 @@ def test_c05():
     print("PASS C05: partial refund leaves capture/order active; two concurrent full-refund results serialize and finalize exactly once")
 
 
+
+def start_crash_boundary_worker(app, event_id, digest, stage):
+    env = dict(os.environ, PGAPPNAME=app)
+    p = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
+    p.stdin.write("begin;\n")
+    p.stdin.write(
+        f"select billing_test.crash_boundary_test_v1('{event_id}','{digest}','{stage}');\n"
+    )
+    p.stdin.write("commit;\n")
+    p.stdin.close()
+    return p
+
+def wait_for_pg_sleep(app, timeout=10):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        state = scalar(
+            "select coalesce(wait_event,'') from pg_stat_activity "
+            f"where application_name='{app}'"
+        )
+        if state == "PgSleep":
+            return
+        time.sleep(0.05)
+    raise RuntimeError(f"C08 worker {app} did not reach its deterministic crash checkpoint")
+
+def terminate_client(proc):
+    proc.kill()
+    try:
+        proc.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("C08 killed client did not terminate")
+
+def test_c08():
+    # Kill the client while each checkpoint is inside one uncommitted transaction.
+    for stage in ["claim", "capture_insert", "order_paid", "entitlement", "event_finalized"]:
+        _, order, events, digests = seed_case("c08_" + stage, 1)
+        app = "billing_c08_" + stage
+        worker = start_crash_boundary_worker(app, events[0], digests[0], stage)
+        wait_for_pg_sleep(app)
+        terminate_client(worker)
+        time.sleep(0.15)  # allow PostgreSQL to observe the closed client socket
+        state = scalar(f"""
+          select (select status from billing.orders where id='{order}') || ':' ||
+                 (select processing_status from billing.provider_events where id='{events[0]}') || ':' ||
+                 (select count(*) from billing.transactions where order_id='{order}') || ':' ||
+                 (select count(*) from billing.subscriptions where source_order_id='{order}')
+        """)
+        if state != "pending:received:0:0":
+            raise RuntimeError(f"C08 crash at {stage} left partial database effects: {state}")
+
+    # Commit succeeds, but the client is terminated before receiving a result.
+    # A retry must return the already-committed entitlement without duplicating it.
+    _, order, events, digests = seed_case("c08_commit_lost_response", 1)
+    app = "billing_c08_commit_lost_response"
+    env = dict(os.environ, PGAPPNAME=app)
+    worker = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
+    worker.stdin.write("begin;\n")
+    worker.stdin.write(
+        f"select billing_test.crash_boundary_test_v1('{events[0]}','{digests[0]}','none');\n"
+    )
+    worker.stdin.write("commit;\n")
+    worker.stdin.write("\\echo C08_COMMIT_ACK\n")
+    worker.stdin.write("select pg_sleep(30);\n")
+    worker.stdin.flush()
+    read_marker(worker, "C08_COMMIT_ACK")
+    terminate_client(worker)
+
+    committed_state = scalar(f"""
+      select (select status from billing.orders where id='{order}') || ':' ||
+             (select processing_status from billing.provider_events where id='{events[0]}') || ':' ||
+             (select count(*) from billing.transactions where order_id='{order}' and status='succeeded') || ':' ||
+             (select count(*) from billing.subscriptions where source_order_id='{order}')
+    """)
+    if committed_state != "paid:processed:1:1":
+        raise RuntimeError(f"C08 committed result was not durable after lost response: {committed_state}")
+
+    retry = run(
+        "begin;\n"
+        f"select billing_test.process_verified_test_event_v1('{events[0]}','{digests[0]}',null);\n"
+        "commit;\n",
+        app="billing_c08_retry_after_commit",
+    )
+    retry_id = retry.stdout.strip().splitlines()[-1]
+    existing_id = scalar(f"select id from billing.subscriptions where source_order_id='{order}'")
+    if not retry_id or retry_id != existing_id:
+        raise RuntimeError("C08 retry after lost response did not return the committed entitlement")
+    duplicates = scalar(f"""
+      select (select count(*) from billing.transactions where order_id='{order}') || ':' ||
+             (select count(*) from billing.subscriptions where source_order_id='{order}')
+    """)
+    if duplicates != "1:1":
+        raise RuntimeError(f"C08 retry duplicated committed side effects: {duplicates}")
+
+    print("PASS C08: client loss at five pre-commit checkpoints rolls back every write")
+    print("PASS C08: committed transaction survives lost client response; retry returns same entitlement without duplicates")
+
 def main():
     test_c01()
     test_c02()
@@ -519,7 +616,8 @@ def main():
     test_c06()
     test_c04()
     test_c05()
-    print("PASS: C01/C02/C03/C04/C05/C06 advanced concurrency tests ran only against disposable PostgreSQL.")
+    test_c08()
+    print("PASS: C01/C02/C03/C04/C05/C06/C08 advanced concurrency tests ran only against disposable PostgreSQL.")
 
 if __name__ == "__main__":
     main()
