@@ -317,7 +317,7 @@ The digest detects semantic key reuse; it is not proof of identity or authorizat
 ### 10.3 SQL routine proposal
 
 Added:
-- [20270101_create_order_v1.sql](./20270101_create_order_v1.sql)
+- [20270101_create_order_v1.sql](./20270101_create_order_v1.sql), including the service-role-only public RPC bridge.
 
 Routine:
 `billing.create_order_v1(uuid,text,text,smallint,text)`
@@ -350,7 +350,7 @@ The function is `SECURITY DEFINER`, pins `search_path`, schema-qualifies its tab
 
 ### 10.4 Edge Function trust boundary — still required
 
-No order-creation Edge Function was found in the reviewed functions tree. The SQL routine is therefore not a complete public purchase endpoint.
+An authenticated candidate Edge Function has now been added at `supabase/functions/billing-create-order/index.ts`. It uses the repository's pinned `@supabase/server@1.10.0` wrapper with `auth: "user"`, re-resolves the caller through `ctx.supabase.auth.getUser()`, accepts only `plan_code` plus an `Idempotency-Key` header, computes the canonical fingerprint server-side, and calls the restricted public RPC bridge through `ctx.supabaseAdmin`. It is source code only: it has not been deployed or called against a live project, and its TypeScript/runtime integration still requires validation.
 
 Before enabling any client call, implement and test a server endpoint with this contract:
 - accept POST only;
@@ -383,7 +383,7 @@ The disposable-PostgreSQL suite covers:
 - malformed fingerprint rejection;
 - service-role-only function execution.
 
-The suite is wired into `.github/workflows/nova-pay-checkout-proposal-validation.yml`: CI applies this proposal after the checkout-session proposal and runs the Python acceptance suite against disposable PostgreSQL 17. **Run #78 completed successfully** on commit `928ffcdc6cb057b472bd9b091ffe2181fcdaab92`; the W-01 step reported all 13 acceptance tests passing. The full job also completed the existing checkout, payment-proof, event-processing, financial-reconciliation, finalizer, concurrency/recovery and negative-evidence steps successfully. This is disposable-PostgreSQL validation only, not a live Supabase or production-readiness check.
+The suite is wired into `.github/workflows/nova-pay-checkout-proposal-validation.yml`: CI applies this proposal after the checkout-session proposal and runs the Python acceptance suite against disposable PostgreSQL 17. **Run #78 completed successfully** on commit `928ffcdc6cb057b472bd9b091ffe2181fcdaab92`; the initial W-01 step reported all 13 tests passing. The RPC bridge and its fourteenth acceptance test were added after that run and require the next workflow run. The full run #78 also completed the existing checkout, payment-proof, event-processing, financial-reconciliation, finalizer, concurrency/recovery and negative-evidence steps successfully. This is disposable-PostgreSQL validation only, not a live Supabase or production-readiness check.
 
 ### 10.6 Remaining release gates
 
@@ -397,3 +397,22 @@ W-01 is now specified at the SQL-contract level, but is **not production-ready**
 - the future privilege-revocation plan is completed without breaking any remaining writer.
 
 **Disposition:** W-01 SQL and its disposable acceptance suite are now present as proposal artifacts on this branch. They have not been applied to Supabase, tested against PostgreSQL, wired into an Edge Function, deployed, or activated. SEC-06 remains open.
+
+
+### 10.7 Edge Function source candidate
+
+Added [supabase/functions/billing-create-order/index.ts](../../../supabase/functions/billing-create-order/index.ts).
+
+The endpoint:
+- is wrapped with `withSupabase({ auth: "user" })`; platform JWT verification remains enabled by default;
+- verifies the user again with `ctx.supabase.auth.getUser()` and uses only the returned user ID;
+- accepts only a JSON object containing `plan_code` and an `Idempotency-Key` header;
+- rejects unknown request fields, malformed identifiers, unsupported content types and oversized bodies;
+- computes the exact version-1 fingerprint server-side;
+- invokes `public.billing_create_order_v1` only through `ctx.supabaseAdmin`;
+- maps stable SQLSTATEs to non-sensitive HTTP errors;
+- never creates a checkout session or reports a payment as successful.
+
+The public RPC bridge exists because the Billing schema is intentionally non-public. The bridge is in the exposed `public` schema but executable only by `service_role`; it is SECURITY INVOKER and delegates to the inner SECURITY DEFINER routine. This preserves the private Billing schema boundary without granting API-client roles access.
+
+The candidate Edge Function is source-only and has not been deployed, runtime-checked, or integration-tested. No live project or secret was accessed.
