@@ -112,6 +112,43 @@ def test_fin10_expired_order_rejected():
     assert_rejected_without_partial_writes(ids, "FIN-10 expired order")
 
 
+def test_fin11_refund_record_blocks_finalization():
+    ids = base.fixture_capture()
+    with base.connect() as conn:
+        with conn.transaction():
+            conn.execute(
+                """insert into billing.refunds
+                   (transaction_id,amount_minor,currency,status,reason_code)
+                   values (%s,1000,'XAF','requested','customer_request')""",
+                (ids["transaction"],),
+            )
+    assert_rejected_without_partial_writes(ids, "FIN-11 refund record blocks capture finalization")
+
+
+def test_fin12_orphan_entitlement_blocks_finalization():
+    ids = base.fixture_capture()
+    with base.connect() as conn:
+        with conn.transaction():
+            plan_id = conn.execute(
+                "select plan_id from billing.orders where id=%s", (ids["order"],)
+            ).fetchone()[0]
+            conn.execute(
+                """insert into billing.subscriptions
+                   (user_id,plan_id,source_order_id,status,starts_at,ends_at)
+                   values (%s,%s,%s,'active',now(),now()+interval '7 days')""",
+                (ids["user"], plan_id, ids["order"]),
+            )
+    try:
+        base.finalize(ids)
+    except base.psycopg.Error as exc:
+        assert exc.sqlstate == "23514", (exc.sqlstate, str(exc))
+    else:
+        raise AssertionError("orphan entitlement unexpectedly finalized")
+    state = base.counts(ids["order"])
+    assert state == (0, 1, "pending", "ready"), state
+    print("PASS FIN-12 orphan existing entitlement blocks finalization without additional writes")
+
+
 if __name__ == "__main__":
     test_fin05_receipt_digest_mismatch()
     test_fin06_event_checkout_session_mismatch()
@@ -119,4 +156,6 @@ if __name__ == "__main__":
     test_fin08_capture_currency_mismatch()
     test_fin09_provider_scope_mismatches()
     test_fin10_expired_order_rejected()
+    test_fin11_refund_record_blocks_finalization()
+    test_fin12_orphan_entitlement_blocks_finalization()
     print("PASS: negative finalizer evidence tests completed on disposable PostgreSQL")
