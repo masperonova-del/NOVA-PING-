@@ -132,12 +132,19 @@ def test_fin12_orphan_entitlement_blocks_finalization():
             plan_id = conn.execute(
                 "select plan_id from billing.orders where id=%s", (ids["order"],)
             ).fetchone()[0]
-            conn.execute(
-                """insert into billing.subscriptions
-                   (user_id,plan_id,source_order_id,status,starts_at,ends_at)
-                   values (%s,%s,%s,'active',now(),now()+interval '7 days')""",
-                (ids["user"], plan_id, ids["order"]),
-            )
+            # Simulate a legacy/corrupt orphan entitlement that bypassed
+            # the normal source-order guard. This is test-only corruption in
+            # disposable PostgreSQL; the production guard remains enabled.
+            conn.execute("alter table billing.subscriptions disable trigger user")
+            try:
+                conn.execute(
+                    """insert into billing.subscriptions
+                       (user_id,plan_id,source_order_id,status,starts_at,ends_at)
+                       values (%s,%s,%s,'active',now(),now()+interval '7 days')""",
+                    (ids["user"], plan_id, ids["order"]),
+                )
+            finally:
+                conn.execute("alter table billing.subscriptions enable trigger user")
     try:
         base.finalize(ids)
     except base.psycopg.Error as exc:
