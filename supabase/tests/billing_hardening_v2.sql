@@ -11,6 +11,7 @@ declare
   order_b uuid := gen_random_uuid();
   unpaid_order uuid := gen_random_uuid();
   tx_a uuid := gen_random_uuid();
+  tx_b uuid := gen_random_uuid();
   event_a uuid := gen_random_uuid();
   subscription_a uuid := gen_random_uuid();
   now_value timestamptz := clock_timestamp();
@@ -38,9 +39,9 @@ begin
 
   insert into billing.transactions (
     id,order_id,provider_code,provider_transaction_id,amount_minor,currency,status,verified_at,created_at
-  ) values (
-    tx_a,order_a,'test_provider','hardening-provider-tx-001',1000,'XAF','succeeded',now_value,now_value
-  );
+  ) values
+    (tx_a,order_a,'test_provider','hardening-provider-tx-001',1000,'XAF','succeeded',now_value,now_value),
+    (tx_b,order_b,'test_provider','hardening-provider-tx-002',2000,'XAF','succeeded',now_value,now_value);
 
   -- A paid order inserted without a successful capture must fail at transaction end.
   begin
@@ -191,7 +192,7 @@ begin
   insert into billing.refunds (
     transaction_id,idempotency_key,amount_minor,currency,status,reason_code
   ) values (
-    tx_a,'hardening-refund-key-000001',100,'XAF','requested','test_identity'
+    tx_a,'hardening-refund-key-000001',1000,'XAF','requested','test_identity'
   );
   update billing.refunds set provider_refund_id='hardening-provider-refund-001'
    where transaction_id=tx_a;
@@ -202,6 +203,73 @@ begin
   exception when check_violation then
     null;
   end;
+
+  -- Flush the initial paid/succeeded fixture checks before exercising a later refund.
+  set constraints all immediate;
+  set constraints all deferred;
+
+  -- A fully refunded capture cannot leave its order in the paid state.
+  begin
+    update billing.refunds set status='pending' where transaction_id=tx_a;
+    update billing.refunds set status='succeeded' where transaction_id=tx_a;
+    update billing.transactions set status='refunded' where id=tx_a;
+    set constraints all immediate;
+    raise exception 'TEST FAILURE: refunded transaction left its order paid';
+  exception when check_violation then
+    null;
+  end;
+
+  -- The complete transaction -> order transition is valid when committed together.
+  update billing.refunds set status='pending' where transaction_id=tx_a;
+  update billing.refunds set status='succeeded' where transaction_id=tx_a;
+  update billing.transactions set status='refunded' where id=tx_a;
+  update billing.orders set status='refunded' where id=order_a;
+  set constraints all immediate;
+
+  -- Ledger history must not be removable by row deletes.
+  begin
+    delete from billing.orders where id=order_a;
+    raise exception 'TEST FAILURE: order delete was accepted';
+  exception when check_violation then
+    null;
+  end;
+  begin
+    delete from billing.transactions where id=tx_a;
+    raise exception 'TEST FAILURE: transaction delete was accepted';
+  exception when check_violation then
+    null;
+  end;
+  begin
+    delete from billing.provider_events where id=event_a;
+    raise exception 'TEST FAILURE: provider event delete was accepted';
+  exception when check_violation then
+    null;
+  end;
+  begin
+    delete from billing.subscriptions where id=subscription_a;
+    raise exception 'TEST FAILURE: subscription delete was accepted';
+  exception when check_violation then
+    null;
+  end;
+  begin
+    delete from billing.refunds where transaction_id=tx_a;
+    raise exception 'TEST FAILURE: refund delete was accepted';
+  exception when check_violation then
+    null;
+  end;
+
+  if has_table_privilege('service_role','billing.orders','DELETE')
+     or has_table_privilege('service_role','billing.orders','TRUNCATE')
+     or has_table_privilege('service_role','billing.transactions','DELETE')
+     or has_table_privilege('service_role','billing.transactions','TRUNCATE')
+     or has_table_privilege('service_role','billing.provider_events','DELETE')
+     or has_table_privilege('service_role','billing.provider_events','TRUNCATE')
+     or has_table_privilege('service_role','billing.subscriptions','DELETE')
+     or has_table_privilege('service_role','billing.subscriptions','TRUNCATE')
+     or has_table_privilege('service_role','billing.refunds','DELETE')
+     or has_table_privilege('service_role','billing.refunds','TRUNCATE') then
+    raise exception 'TEST FAILURE: service_role retains ledger DELETE or TRUNCATE privileges';
+  end if;
 
   raise notice 'PASS: v2 blocks unsupported paid/succeeded initial states and protects financial identity bindings';
 end;
