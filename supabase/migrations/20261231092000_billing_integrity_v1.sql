@@ -77,7 +77,7 @@ as $function$
 declare
   source_order record;
 begin
-  select o.amount_minor, o.currency, o.provider_code
+  select o.amount_minor, o.currency, o.provider_code, o.provider_reference
     into source_order
     from billing.orders as o
    where o.id = new.order_id
