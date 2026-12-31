@@ -283,3 +283,117 @@ The following observations were verified against the checked-in core and checkou
 The source schema does not define how the server should select the purchase market and currency. Do not infer this from IP geolocation, device locale, phone country code or a user-editable client field without an approved product rule. The implementation is blocked until the market/currency source is specified and validated server-side (for example, an account billing profile, an explicit user-selected billing country with server-side currency mapping, or a fixed initial Gabon-only market policy).
 
 No SQL routine or migration has been created. SEC-06 remains open.
+
+
+## 10. W-01 — Executable proposal and acceptance checkpoint (2027-01-01)
+
+This section supersedes the unresolved implementation gates in sections 8.5 and 9.3 for the **proposal branch only**. It does not authorize commercial activation, production migration, payment processing, or privilege revocation.
+
+### 10.1 Provisional launch-market rule
+
+For the first technical proposal, W-01 is fixed to:
+- market: `GA`;
+- currency: `XAF`;
+- plan selector: the existing `billing.plans.code`;
+- no client-supplied market, currency, amount, duration, provider, or plan UUID.
+
+This is a provisional Gabon-only product assumption, not evidence of approved commercial pricing or an enabled launch. It is deliberately encoded as a fixed database rule rather than trusting an editable client field. Adding another market/currency requires a separately reviewed API and fingerprint version.
+
+### 10.2 Canonical fingerprint v1
+
+The trusted server computes SHA-256 over these exact UTF-8 bytes, including the final line feed:
+
+```text
+nova-pay-order:v1
+plan_code=<lowercase plan code>
+market_code=GA
+currency=XAF
+```
+
+The actual byte sequence uses LF (`\n`) between lines and after the final line. No JSON serialization, whitespace normalization, transport timestamp, trace ID, or retry counter is included. The idempotency key is a separate uniqueness key and is not included in the digest.
+
+The digest detects semantic key reuse; it is not proof of identity or authorization. The Edge Function must authenticate the bearer token with Supabase Auth and derive the user UUID from the verified Auth result. It must ignore any user UUID, price, currency, amount, or duration supplied in the request body.
+
+### 10.3 SQL routine proposal
+
+Added:
+- [20270101_create_order_v1.sql](./20270101_create_order_v1.sql)
+
+Routine:
+`billing.create_order_v1(uuid,text,text,smallint,text)`
+
+Inputs:
+- verified server-derived user UUID;
+- plan code;
+- opaque idempotency key;
+- fingerprint version (currently 1);
+- canonical SHA-256 digest.
+
+The routine:
+1. validates all inputs and accepts only fingerprint version 1;
+2. serializes same-user/same-key requests with a transaction-scoped advisory lock;
+3. checks an existing order before consulting the current catalogue, so exact retries replay the persisted snapshot even if a plan or price was later deactivated;
+4. rejects reuse of the same key with a different fingerprint, plan, market, or currency;
+5. captures one database decision timestamp;
+6. requires an active plan and exactly one eligible active GA/XAF price valid at that timestamp, locking the selected catalogue rows against mutation until commit;
+7. inserts only a `created` order with database-derived plan, duration, price, currency, creation time and 30-minute expiry;
+8. returns the order ID, persisted status, price snapshot, expiry and a replay indicator;
+9. creates no checkout session, transaction, provider event, payment, subscription or entitlement.
+
+Stable SQLSTATEs in this proposal:
+- `22023`: invalid input;
+- `P1002`: active plan or eligible GA/XAF price absent;
+- `P1003`: ambiguous eligible GA/XAF price;
+- `P1004`: idempotency key reused for a different semantic request.
+
+The function is `SECURITY DEFINER`, pins `search_path`, schema-qualifies its table references, revokes execution from `PUBLIC`, `anon` and `authenticated`, and grants execution only to `service_role`. It does not revoke direct `service_role` table writes: SEC-06 remains open until all W-01–W-08 writers and callers have been migrated and verified.
+
+### 10.4 Edge Function trust boundary — still required
+
+No order-creation Edge Function was found in the reviewed functions tree. The SQL routine is therefore not a complete public purchase endpoint.
+
+Before enabling any client call, implement and test a server endpoint with this contract:
+- accept POST only;
+- require a bearer access token;
+- verify that token with Supabase Auth server-side (for example, `auth.getUser(token)` using the server's supported SDK/API);
+- derive `user_id` only from the verified Auth response;
+- validate plan code and idempotency key;
+- compute the exact canonical fingerprint above on the server;
+- invoke `billing.create_order_v1` with a server-only service credential;
+- return the persisted order metadata, never a client-controlled price;
+- only proceed to checkout reservation when the returned order state and expiry permit it; terminal/expired retries must not reserve a new checkout attempt;
+- never expose the service-role credential to Android or any other public client.
+
+PostgreSQL cannot independently prove that a supplied `p_user_id` belongs to the end-user whose token was checked in a separate Edge Function. This remains a trusted-server boundary and must be covered by integration tests. A service-role credential compromise can bypass this application-level identity mapping; this function is not a substitute for protecting that credential.
+
+### 10.5 Acceptance suite
+
+Added:
+- [test_create_order_v1.py](./test_create_order_v1.py)
+
+The disposable-PostgreSQL suite covers:
+- database-owned GA/XAF price and plan snapshots;
+- exact retry after catalogue deactivation;
+- same-key/different-fingerprint and same-key/different-plan conflicts;
+- inactive plan and missing eligible price fail-closed behavior;
+- future-dated price rejection;
+- expired exact retry returns the original order without replacement;
+- same idempotency key across distinct users;
+- concurrent same-key requests produce one order;
+- malformed fingerprint rejection;
+- service-role-only function execution.
+
+The suite is not yet wired into CI and has not been run against a disposable PostgreSQL instance in this checkpoint. It must be run after applying the prerequisite proposals in the documented order. No test result is claimed.
+
+### 10.6 Remaining release gates
+
+W-01 is now specified at the SQL-contract level, but is **not production-ready** until:
+- prerequisite schema proposals are consolidated into reviewed migrations;
+- the disposable PostgreSQL suite is executed and passes on the exact reviewed commit;
+- Edge Function authentication, ownership mapping, server-side fingerprint generation and response behavior are implemented and integration-tested;
+- the caller inventory confirms the new routine is the only approved order-creation path;
+- the function owner, effective privileges, default privileges and SECURITY DEFINER boundary are inspected in PostgreSQL;
+- the product owner confirms that Gabon-only GA/XAF is commercially correct;
+- the future privilege-revocation plan is completed without breaking any remaining writer.
+
+**Disposition:** W-01 SQL and its disposable acceptance suite are now present as proposal artifacts on this branch. They have not been applied to Supabase, tested against PostgreSQL, wired into an Edge Function, deployed, or activated. SEC-06 remains open.
