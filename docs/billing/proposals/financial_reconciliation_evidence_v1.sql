@@ -20,6 +20,12 @@ declare
   second_event_id uuid;
   second_receipt_id uuid := pg_catalog.gen_random_uuid();
   bad_tx_id uuid := pg_catalog.gen_random_uuid();
+  second_order_id uuid := pg_catalog.gen_random_uuid();
+  second_user_id uuid;
+  third_session_id uuid := pg_catalog.gen_random_uuid();
+  third_event_id uuid := pg_catalog.gen_random_uuid();
+  third_receipt_id uuid := pg_catalog.gen_random_uuid();
+  third_tx_id uuid := pg_catalog.gen_random_uuid();
 begin
   insert into auth.users (
     id, aud, role, email, encrypted_password,
@@ -237,17 +243,64 @@ begin
   exception when check_violation then null;
   end;
 
-  -- FRC-06: capture identity is unique within provider/account/environment.
-  insert into billing.transactions (
-    id, order_id, checkout_session_id, provider_code, provider_account_key, provider_environment,
-    provider_transaction_id, amount_minor, currency, status
+  -- FRC-06: capture identity is unique across distinct orders in one
+  -- provider/account/environment. A second succeeded transaction on the same
+  -- order would be rejected earlier by transactions_one_capture_per_order_v1,
+  -- so this fixture uses a separate order to reach the capture-identity index.
+  insert into billing.orders (
+    id, user_id, plan_id, plan_code_snapshot, duration_days_snapshot,
+    market_code, currency, amount_minor, status, idempotency_key,
+    provider_code, provider_reference, request_fingerprint_version,
+    request_fingerprint, provider_account_key, provider_environment,
+    created_at, expires_at
   ) values (
-    bad_tx_id, order_id_value, session_id_value, 'test_provider', 'merchant_sandbox_01',
-    'sandbox', 'provider-tx-frc-002', 1000, 'XAF', 'pending'
+    second_order_id, u, plan_id_value, 'weekly', 7, 'GA', 'XAF', 1000,
+    'created', 'financial-reconcile-key-002', 'test_provider',
+    'merchant-order-frc-002', 1, repeat('a',64),
+    'merchant_sandbox_01', 'sandbox', now_value, now_value + interval '30 minutes'
+  );
+  update billing.orders set status = 'pending' where id = second_order_id;
+
+  insert into billing.checkout_sessions (
+    id, order_id, provider_code, provider_account_key, provider_environment,
+    attempt_number, provider_idempotency_key, status
+  ) values (
+    third_session_id, second_order_id, 'test_provider', 'merchant_sandbox_01',
+    'sandbox', 1, 'fixture-third-session-key-001', 'creating'
+  );
+  update billing.checkout_sessions
+     set provider_session_reference = 'provider-session-frc-003', status = 'ready'
+   where id = third_session_id;
+
+  insert into billing.provider_events (
+    id, provider_code, provider_event_id, order_id, checkout_session_id,
+    provider_account_key, provider_environment, payload_digest, processing_status
+  ) values (
+    third_event_id, 'test_provider', 'event-frc-003', second_order_id, third_session_id,
+    'merchant_sandbox_01', 'sandbox', repeat('a',64), 'received'
+  );
+
+  insert into billing.provider_event_verifications (
+    id, provider_event_row_id, provider_code, provider_account_key,
+    provider_environment, verifier_name, verifier_version, authentication_scheme,
+    raw_body_sha256, verified_at
+  ) values (
+    third_receipt_id, third_event_id, 'test_provider', 'merchant_sandbox_01',
+    'sandbox', 'fixture_verifier', '1.0.0', 'fixture-only-auth-proof',
+    repeat('a',64), now_value
+  );
+
+  insert into billing.transactions (
+    id, order_id, checkout_session_id, provider_code, provider_account_key,
+    provider_environment, provider_transaction_id, amount_minor, currency, status
+  ) values (
+    third_tx_id, second_order_id, third_session_id, 'test_provider', 'merchant_sandbox_01',
+    'sandbox', 'provider-tx-frc-003', 1000, 'XAF', 'pending'
   );
   update billing.transactions
      set status = 'succeeded', verified_at = pg_catalog.clock_timestamp()
-   where id = bad_tx_id;
+   where id = third_tx_id;
+
   begin
     insert into billing.payment_capture_evidence (
       order_id, checkout_session_id, provider_event_row_id, verification_receipt_id,
@@ -255,9 +308,9 @@ begin
       provider_transaction_id, provider_capture_id, captured_amount_minor, currency,
       normalized_capture_status, adapter_name, adapter_version, normalization_rule_version
     ) values (
-      order_id_value, session_id_value, event_id_value, receipt_id_value,
-      bad_tx_id, 'test_provider', 'merchant_sandbox_01', 'sandbox',
-      'provider-tx-frc-002', 'provider-capture-frc-001', 1000, 'XAF',
+      second_order_id, third_session_id, third_event_id, third_receipt_id,
+      third_tx_id, 'test_provider', 'merchant_sandbox_01', 'sandbox',
+      'provider-tx-frc-003', 'provider-capture-frc-001', 1000, 'XAF',
       'succeeded', 'fixture_adapter', '1.0.0', 'capture-normalization-v1'
     );
     raise exception 'TEST FAILURE FRC-06: duplicate capture identity accepted';
