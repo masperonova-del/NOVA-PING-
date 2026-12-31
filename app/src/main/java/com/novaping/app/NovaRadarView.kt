@@ -51,7 +51,9 @@ internal class NovaRadarView(context: Context) : View(context) {
         style = Paint.Style.STROKE
         strokeWidth = 1f * density
         strokeCap = Paint.Cap.ROUND
-    }\n    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }\n    private val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    }
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
     private val nodeRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
