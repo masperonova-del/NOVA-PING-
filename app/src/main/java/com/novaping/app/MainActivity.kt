@@ -1162,18 +1162,14 @@ class MainActivity : Activity() {
                 button.contentDescription = "${key}, onglet ${if (selected) "sélectionné" else "non sélectionné"}"
                 button.background = GradientDrawable().apply {
                     setColor(if (selected) accentColor else panelColor)
-                    cornerRadius = dp(12).toFloat()
-                    setStroke(dp(1), if (selected) Color.rgb(94, 157, 255) else Color.rgb(37, 53, 76))
+                    cornerRadius = dp(NovaVisualTokens.radiusNavigationDp).toFloat()
+                    setStroke(dp(1), if (selected) NovaVisualTokens.accentBorder else NovaVisualTokens.borderDefault)
                 }
                 button.setTextColor(if (selected) Color.WHITE else mutedColor)
             }
             pageScroll.scrollTo(0, 0)
             val selectedPage = pageContainers.getValue(selectedKey)
-            if (selectedPage.isAttachedToWindow && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                selectedPage.alpha = 0f
-                selectedPage.translationY = dp(8).toFloat()
-                selectedPage.animate().alpha(1f).translationY(0f).setDuration(180L).start()
-            }
+            NovaMotion.reveal(selectedPage, dp(8).toFloat())
         }
         listOf(
             "ACCUEIL" to "ACCUEIL",
@@ -1191,8 +1187,8 @@ class MainActivity : Activity() {
                 typeface = Typeface.DEFAULT_BOLD
                 background = GradientDrawable().apply {
                     setColor(if (key == "ACCUEIL") accentColor else panelColor)
-                    cornerRadius = dp(12).toFloat()
-                    setStroke(dp(1), if (key == "ACCUEIL") Color.rgb(94, 157, 255) else Color.rgb(37, 53, 76))
+                    cornerRadius = dp(NovaVisualTokens.radiusNavigationDp).toFloat()
+                    setStroke(dp(1), if (key == "ACCUEIL") NovaVisualTokens.accentBorder else NovaVisualTokens.borderDefault)
                 }
                 setTextColor(if (key == "ACCUEIL") Color.WHITE else mutedColor)
                 setOnClickListener { updateNavigation(key) }
