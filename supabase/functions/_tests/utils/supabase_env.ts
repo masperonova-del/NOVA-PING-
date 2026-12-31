@@ -2,7 +2,7 @@ import {
   exportJWK,
   generateKeyPair,
   SignJWT,
-} from "jsr:@panva/jose@6";
+} from "jsr:@panva/jose@6.3.1";
 
 const TEST_KID = "nova-ping-billing-test-key";
 const keyPair = await generateKeyPair("RS256");
