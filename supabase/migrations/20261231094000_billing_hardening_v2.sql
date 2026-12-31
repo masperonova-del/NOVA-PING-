@@ -277,3 +277,49 @@ for each row execute function billing.guard_refund_provider_identity_v2();
 
 revoke all on function billing.guard_terminal_initial_state_v2() from public, anon, authenticated;
 revoke all on function billing.guard_refund_provider_identity_v2() from public, anon, authenticated;
+
+
+-- Financial history is append/transition-only. Removing a ledger row would
+-- otherwise bypass deferred consistency checks that run on INSERT/UPDATE.
+create or replace function billing.prevent_billing_ledger_delete_v2()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+begin
+  raise exception 'billing ledger rows cannot be deleted'
+    using errcode = '23514';
+end;
+$function$;
+
+create trigger orders_no_delete_v2
+before delete on billing.orders
+for each row execute function billing.prevent_billing_ledger_delete_v2();
+
+create trigger transactions_no_delete_v2
+before delete on billing.transactions
+for each row execute function billing.prevent_billing_ledger_delete_v2();
+
+create trigger provider_events_no_delete_v2
+before delete on billing.provider_events
+for each row execute function billing.prevent_billing_ledger_delete_v2();
+
+create trigger subscriptions_no_delete_v2
+before delete on billing.subscriptions
+for each row execute function billing.prevent_billing_ledger_delete_v2();
+
+create trigger refunds_no_delete_v2
+before delete on billing.refunds
+for each row execute function billing.prevent_billing_ledger_delete_v2();
+
+-- service_role receives broad table privileges in the core migration.
+-- Explicitly remove bulk-delete capabilities for the append-only ledger.
+revoke delete, truncate on table
+  billing.orders,
+  billing.transactions,
+  billing.provider_events,
+  billing.subscriptions,
+  billing.refunds
+from service_role;
+
+revoke all on function billing.prevent_billing_ledger_delete_v2() from public, anon, authenticated;
