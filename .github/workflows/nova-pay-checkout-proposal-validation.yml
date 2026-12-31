@@ -80,9 +80,17 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_checkout_idempotency_sessions_v1.sql
 
+      - name: Apply payment proof ledger proposal (proposal copy only)
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_payment_proof_ledger_v1.sql
+
       - name: Run checkout idempotency/session SQL regression suite
         run: |
           psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/checkout_idempotency_sessions_v1.sql
+
+      - name: Run payment proof ledger SQL regression suite
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/payment_proof_ledger_v1.sql
 
       - name: Install disposable PostgreSQL test client
         run: |
@@ -94,5 +102,5 @@ jobs:
 
       - name: Report validation scope
         run: |
-          echo "PASS: existing Billing migrations + proposal migration + sequential SQL regressions + eight multi-connection scenarios completed on disposable PostgreSQL 17."
+          echo "PASS: existing Billing migrations + checkout and payment-proof proposal migrations + sequential SQL regressions + eight checkout multi-connection scenarios completed on disposable PostgreSQL 17."
           echo "This job does not connect to Supabase and does not execute provider/payment operations."
