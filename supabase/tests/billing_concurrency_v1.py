@@ -131,12 +131,16 @@ def main():
         (order_id,provider_code,provider_transaction_id,amount_minor,currency,status,verified_at,created_at)
       values ('a2000000-0000-4000-8000-000000000002','test_provider',
               'race-capture-session-a',1000,'XAF','succeeded',now(),now());
+      update billing.orders set status='paid', paid_at=now()
+       where id='a2000000-0000-4000-8000-000000000002';
     """
     capture_b = """
       insert into billing.transactions
         (order_id,provider_code,provider_transaction_id,amount_minor,currency,status,verified_at,created_at)
       values ('a2000000-0000-4000-8000-000000000002','test_provider',
               'race-capture-session-b',1000,'XAF','succeeded',now(),now());
+      update billing.orders set status='paid', paid_at=now()
+       where id='a2000000-0000-4000-8000-000000000002';
     """
     capture_error = race("one-capture-per-order", capture_a, capture_b)
     if "duplicate key" not in capture_error.lower():
