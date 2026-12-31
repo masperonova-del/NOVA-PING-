@@ -383,7 +383,7 @@ The disposable-PostgreSQL suite covers:
 - malformed fingerprint rejection;
 - service-role-only function execution.
 
-The suite is wired into `.github/workflows/nova-pay-checkout-proposal-validation.yml`: CI applies this proposal after the checkout-session proposal and runs the Python acceptance suite against disposable PostgreSQL 17. **Run #78 completed successfully** on commit `928ffcdc6cb057b472bd9b091ffe2181fcdaab92`; the initial W-01 step reported all 13 tests passing. The RPC bridge and its fourteenth acceptance test were added after that run and require the next workflow run. The full run #78 also completed the existing checkout, payment-proof, event-processing, financial-reconciliation, finalizer, concurrency/recovery and negative-evidence steps successfully. This is disposable-PostgreSQL validation only, not a live Supabase or production-readiness check.
+The suite is wired into `.github/workflows/nova-pay-checkout-proposal-validation.yml`: CI applies this proposal after the checkout-session proposal and runs the Python acceptance suite against disposable PostgreSQL 17. **Run #83 completed successfully** on commit `40ea67fd223f8b161e6df73fd80cefb9d37f49ea`; the W-01 step reported all 14 acceptance tests passing, including the public RPC bridge privilege and call-path test. The full job also completed the existing checkout, payment-proof, event-processing, financial-reconciliation, finalizer, concurrency/recovery and negative-evidence steps successfully. This is disposable-PostgreSQL validation only, not a live Supabase or production-readiness check. The Edge Function source was included in that commit but is not compiled or runtime-tested by this PostgreSQL workflow.
 
 ### 10.6 Remaining release gates
 
