@@ -17,6 +17,12 @@ The current suite already covers:
 
 These checks do **not** yet prove that two workers can safely execute the same orchestration concurrently, that different success events cannot grant twice, or that a remote provider operation can be recovered after an ambiguous network result. The atomic helper is a session-local `pg_temp` simulation; it assumes a pre-verified provider result.
 
+## Implementation progress
+
+- **C01 and C02:** automated two-worker tests are present in `supabase/tests/billing_advanced_concurrency_v1.py`.
+- **C03:** automated concurrent same-provider-event identity / different-digest test is present in the same test file. It verifies that the unique identity admits only one immutable digest, the conflicting insert is rejected, and order/transaction/subscription counts do not change.
+- These are test-only simulations against disposable PostgreSQL 17. They do not implement provider signature verification or a production webhook receiver.
+
 ## 2. Test scenarios to add
 
 ### C01 — Same event delivered to two workers simultaneously
