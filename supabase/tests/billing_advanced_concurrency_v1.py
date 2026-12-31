@@ -306,7 +306,7 @@ def start_grant_worker(app, order_id, gate=False):
     env = dict(os.environ, PGAPPNAME=app)
     p = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
-    p.stdin.write("begin;\\n")
+    p.stdin.write("begin;\n")
     p.stdin.write(f"""
       with source_order as (
         select id,user_id,plan_id,duration_days_snapshot,clock_timestamp() as grant_start
@@ -319,11 +319,11 @@ def start_grant_worker(app, order_id, gate=False):
       on conflict (source_order_id) do nothing
       returning id;
     """)
-    p.stdin.write("\\\\echo C06_INSERT_DONE\\n")
+    p.stdin.write("\\echo C06_INSERT_DONE\n")
     if gate:
-        p.stdin.write(f"select pg_advisory_xact_lock({GATE});\\n")
-    p.stdin.write(f"select id from billing.subscriptions where source_order_id='{order_id}';\\n")
-    p.stdin.write("commit;\\n")
+        p.stdin.write(f"select pg_advisory_xact_lock({GATE});\n")
+    p.stdin.write(f"select id from billing.subscriptions where source_order_id='{order_id}';\n")
+    p.stdin.write("commit;\n")
     p.stdin.close()
     return p
 
