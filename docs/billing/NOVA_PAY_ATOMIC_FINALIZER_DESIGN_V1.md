@@ -152,3 +152,31 @@ Sequential fixtures are necessary but insufficient. A test that calls the functi
 5. Run the full disposable PostgreSQL 17 workflow against the exact commit and inspect its logs.
 
 Until those gates pass, the finalizer remains a design, not an implemented API. No live payment path is authorized.
+
+## 10. Proposal SQL implementation checkpoint
+
+A disposable-only SQL draft now exists at `docs/billing/proposals/20261231_atomic_verified_capture_finalizer_v1.sql`. It:
+
+- accepts the six explicit evidence identifiers;
+- locks order, session, event, transaction and capture in that order;
+- checks the exact event digest against the immutable verifier receipt;
+- requires a pending, unexpired order; an eligible nonterminal checkout attempt; a successful verified transaction; and exact provider/account/environment, amount and currency equality;
+- rejects an existing refund record, a pre-existing entitlement without a finalization, and any conflicting prior finalization;
+- serializes entitlement decisions with the same per-user advisory-lock strategy used by the existing disposable policy fixture;
+- transitions order, inserts entitlement and finalization, and completes the exact checkout attempt in one function transaction;
+- returns the existing finalization only for an exact six-ID retry;
+- grants function execution only to `service_role`.
+
+The function deliberately does not mutate event-job leases or acknowledge queue work. The worker must still finish its event/reconciliation job using the existing lease-token-fenced function, after the database finalization call commits. A stale worker may repeat the exact finalizer tuple safely, but it must not be allowed to acknowledge a newer lease.
+
+## 11. Disposable test and CI wiring
+
+A separate independent-connection test script now exists at `docs/billing/proposals/test_atomic_verified_capture_finalizer_v1.py`. It covers exact success, exact retry, two concurrent connections on the same capture, a wrong capture ID failing without partial state, and service-role-only execution privileges.
+
+The PostgreSQL 17 proposal workflow now applies the finalizer proposal after financial-evidence SQL and invokes the new test script. A fresh CI run is required before these tests can be considered validated. The current script is an initial subset of FIN-01–FIN-14, not full acceptance coverage.
+
+## 12. Explicit product-policy and safety limitations
+
+The SQL draft encodes same-plan extension and different-active-plan rejection by mirroring the existing disposable subscription-policy fixture. That fixture is not product-owner approval. This policy must be explicitly approved or changed before any production design is accepted.
+
+No production migration, live Supabase write, provider integration, credential, payment operation or deployment is included. The proposal is not production-ready. Provider authenticity remains the responsibility of a trusted provider-specific adapter, and service-role compromise remains outside the database's ability to prevent.
