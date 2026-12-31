@@ -190,6 +190,10 @@ create table billing.provider_status_observations (
     check (adapter_name ~ '^[a-z][a-z0-9_]{1,63}$'),
   adapter_version text not null
     check (char_length(adapter_version) between 1 and 64),
+  response_authentication_context text not null
+    check (char_length(response_authentication_context) between 1 and 96),
+  response_key_version_id text
+    check (response_key_version_id is null or char_length(response_key_version_id) between 1 and 128),
   normalized_status text not null
     check (normalized_status in ('pending', 'succeeded', 'failed', 'cancelled', 'unknown')),
   amount_minor bigint check (amount_minor is null or amount_minor > 0),
@@ -199,7 +203,8 @@ create table billing.provider_status_observations (
   observed_at timestamptz not null,
   recorded_at timestamptz not null default pg_catalog.now(),
   outcome text not null
-    check (outcome in ('matched', 'mismatch', 'pending', 'unavailable', 'manual_review'))
+    check (outcome in ('matched', 'mismatch', 'pending', 'unavailable', 'manual_review')),
+  check (outcome <> 'matched' or (amount_minor is not null and currency is not null))
 );
 
 create index provider_status_observations_identity_v1
