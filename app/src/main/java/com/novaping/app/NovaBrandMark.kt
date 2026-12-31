@@ -28,7 +28,36 @@ internal class NovaBrandMark(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (!ValueAnimator.areAnimatorsEnabled()) return
+        syncAnimator()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopAnimator()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        syncAnimator()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        syncAnimator()
+    }
+
+    private fun syncAnimator() {
+        val shouldAnimate = isAttachedToWindow &&
+            isShown &&
+            windowVisibility == View.VISIBLE &&
+            ValueAnimator.areAnimatorsEnabled()
+
+        if (!shouldAnimate) {
+            stopAnimator()
+            return
+        }
+        if (animator?.isRunning == true) return
+
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 2400L
             repeatCount = ValueAnimator.INFINITE
@@ -41,10 +70,9 @@ internal class NovaBrandMark(context: Context) : View(context) {
         }
     }
 
-    override fun onDetachedFromWindow() {
+    private fun stopAnimator() {
         animator?.cancel()
         animator = null
-        super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {

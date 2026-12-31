@@ -1,0 +1,48 @@
+name: NOVA PING Android validation
+
+on:
+  push:
+    branches:
+      - feat/futuristic-motion-lifecycle-v2
+  pull_request:
+    branches:
+      - feat/futuristic-visual-system-v1
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nova-ping-android-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-validation:
+    name: Compile and unit tests (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compile Debug APK for validation only
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Run unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
+
+      # Deliberately do not upload or publish this APK.
+      # PR jobs cannot access the persistent NOVA PING signing key.
+      # Installable signed APKs must come only from android-ci.yml after
+      # persistent-keystore validation and certificate fingerprint verification.

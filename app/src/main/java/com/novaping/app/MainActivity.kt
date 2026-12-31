@@ -201,7 +201,27 @@ class MainActivity : Activity() {
             endpointObservationRefreshButton.isEnabled =
                 state != "starting" && endpointObservationOptInCheckBox.isChecked
         }
+        styleTunnelStatus(state)
         refreshObservationControls()
+    }
+
+    /** Visual treatment only; the supplied service state remains the sole source of truth. */
+    private fun styleTunnelStatus(state: String) {
+        if (!::vpnConsentStatus.isInitialized) return
+        val color = when (state) {
+            "starting" -> NovaVisualTokens.statusInfo
+            "ready" -> NovaVisualTokens.statusSuccess
+            "replaced", "other_vpn" -> NovaVisualTokens.statusWarning
+            "error" -> NovaVisualTokens.statusError
+            else -> NovaVisualTokens.statusNeutral
+        }
+        vpnConsentStatus.setTextColor(color)
+        vpnConsentStatus.background = GradientDrawable().apply {
+            setColor(Color.argb(22, Color.red(color), Color.green(color), Color.blue(color)))
+            cornerRadius = dp(NovaVisualTokens.radiusSmallDp).toFloat()
+            setStroke(dp(1), Color.argb(105, Color.red(color), Color.green(color), Color.blue(color)))
+        }
+        vpnConsentStatus.setPadding(dp(10), dp(9), dp(10), dp(9))
     }
 
     private fun refreshObservationControls() {
@@ -231,10 +251,10 @@ class MainActivity : Activity() {
         applyVpnUiState(state, if (state == savedState) savedError else null)
     }
 
-    private val backgroundColor = Color.rgb(10, 15, 27)
-    private val panelColor = Color.rgb(21, 29, 47)
-    private val accentColor = Color.rgb(64, 160, 255)
-    private val mutedColor = Color.rgb(160, 174, 195)
+    private val backgroundColor = NovaVisualTokens.background
+    private val panelColor = NovaVisualTokens.panel
+    private val accentColor = NovaVisualTokens.accent
+    private val mutedColor = NovaVisualTokens.textMuted
     private val preferences by lazy { getSharedPreferences("nova_ping_history", Context.MODE_PRIVATE) }
     private val wifiLockPreferences by lazy { getSharedPreferences("nova_wifi_lock", Context.MODE_PRIVATE) }
     private val mobileDataLockPreferences by lazy { getSharedPreferences("nova_mobile_data_lock", Context.MODE_PRIVATE) }
@@ -1056,11 +1076,11 @@ class MainActivity : Activity() {
             "TUNNEL" to LinearLayout(this).apply { orientation = LinearLayout.VERTICAL },
             "DONNÉES" to LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         )
-        var activePageKey = "ACCUEIL"
+        var sectionPageKey = "ACCUEIL"
         sectionChildren.forEach { child ->
             if (child is TextView) {
                 val heading = child.text?.toString().orEmpty()
-                activePageKey = when {
+                sectionPageKey = when {
                     heading.startsWith("TABLEAU DE BORD") ||
                         heading.startsWith("WI-FI LOCK") ||
                         heading.startsWith("MOBILE DATA LOCK") ||
@@ -1075,10 +1095,10 @@ class MainActivity : Activity() {
                         heading.startsWith("DÉTAILS DES MESURES") ||
                         heading.startsWith("FEUILLE DE ROUTE") ||
                         heading.startsWith("TRANSPARENCE :") -> "DONNÉES"
-                    else -> activePageKey
+                    else -> sectionPageKey
                 }
             }
-            pageContainers.getValue(activePageKey).addView(child)
+            pageContainers.getValue(sectionPageKey).addView(child)
         }
 
         val pageIntros = listOf(
@@ -1144,6 +1164,7 @@ class MainActivity : Activity() {
             ))
         }
         val tabButtons = linkedMapOf<String, Button>()
+        var activePageKey = "ACCUEIL"
         val pageScroll = ScrollView(this).apply {
             setBackgroundColor(backgroundColor)
             isFillViewport = true
@@ -1153,6 +1174,8 @@ class MainActivity : Activity() {
             overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
         }
         fun updateNavigation(selectedKey: String) {
+            if (selectedKey == activePageKey || selectedKey !in pageContainers) return
+            activePageKey = selectedKey
             pageContainers.forEach { (key, page) ->
                 page.visibility = if (key == selectedKey) android.view.View.VISIBLE else android.view.View.GONE
             }
@@ -1162,18 +1185,16 @@ class MainActivity : Activity() {
                 button.contentDescription = "${key}, onglet ${if (selected) "sélectionné" else "non sélectionné"}"
                 button.background = GradientDrawable().apply {
                     setColor(if (selected) accentColor else panelColor)
-                    cornerRadius = dp(12).toFloat()
-                    setStroke(dp(1), if (selected) Color.rgb(94, 157, 255) else Color.rgb(37, 53, 76))
+                    cornerRadius = dp(NovaVisualTokens.radiusNavigationDp).toFloat()
+                    setStroke(dp(1), if (selected) NovaVisualTokens.accentBorder else NovaVisualTokens.borderDefault)
                 }
                 button.setTextColor(if (selected) Color.WHITE else mutedColor)
+                button.elevation = if (selected) dp(3).toFloat() else 0f
             }
             pageScroll.scrollTo(0, 0)
             val selectedPage = pageContainers.getValue(selectedKey)
-            if (selectedPage.isAttachedToWindow && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                selectedPage.alpha = 0f
-                selectedPage.translationY = dp(8).toFloat()
-                selectedPage.animate().alpha(1f).translationY(0f).setDuration(180L).start()
-            }
+            NovaMotion.reveal(selectedPage, dp(8).toFloat())
+            tabButtons[selectedKey]?.let { NovaMotion.pulse(it) }
         }
         listOf(
             "ACCUEIL" to "ACCUEIL",
@@ -1191,10 +1212,12 @@ class MainActivity : Activity() {
                 typeface = Typeface.DEFAULT_BOLD
                 background = GradientDrawable().apply {
                     setColor(if (key == "ACCUEIL") accentColor else panelColor)
-                    cornerRadius = dp(12).toFloat()
-                    setStroke(dp(1), if (key == "ACCUEIL") Color.rgb(94, 157, 255) else Color.rgb(37, 53, 76))
+                    cornerRadius = dp(NovaVisualTokens.radiusNavigationDp).toFloat()
+                    setStroke(dp(1), if (key == "ACCUEIL") NovaVisualTokens.accentBorder else NovaVisualTokens.borderDefault)
                 }
                 setTextColor(if (key == "ACCUEIL") Color.WHITE else mutedColor)
+                contentDescription = "$title, onglet ${if (key == "ACCUEIL") "sélectionné" else "non sélectionné"}"
+                elevation = if (key == "ACCUEIL") dp(3).toFloat() else 0f
                 setOnClickListener { updateNavigation(key) }
             }
             tabButtons[key] = button
@@ -2701,13 +2724,26 @@ class MainActivity : Activity() {
                     val targetCard = card()
                     targetCard.addView(label(outcome.target.name, 14f, Color.WHITE, true, Gravity.START))
                     val assessment = DiagnosticEngine.assess(metrics, outcome.roundMedians)
+                    val assessmentColor = if (assessment.label == "Régulier") {
+                        NovaVisualTokens.statusSuccess
+                    } else {
+                        NovaVisualTokens.statusWarning
+                    }
                     targetCard.addView(label(
-                        "Régularité observée : ${assessment.label}",
-                        13f,
-                        if (assessment.label == "Régulier") Color.rgb(100, 210, 150) else accentColor,
+                        "RÉGULARITÉ OBSERVÉE  •  ${assessment.label}",
+                        11f,
+                        assessmentColor,
                         true,
                         Gravity.START
-                    ).apply { setPadding(0, dp(7), 0, 0) })
+                    ).apply {
+                        setPadding(dp(10), dp(8), dp(10), dp(8))
+                        letterSpacing = 0.035f
+                        background = GradientDrawable().apply {
+                            setColor(Color.argb(20, Color.red(assessmentColor), Color.green(assessmentColor), Color.blue(assessmentColor)))
+                            cornerRadius = dp(NovaVisualTokens.radiusSmallDp).toFloat()
+                            setStroke(dp(1), Color.argb(90, Color.red(assessmentColor), Color.green(assessmentColor), Color.blue(assessmentColor)))
+                        }
+                    })
                     targetCard.addView(label(
                         assessment.explanation,
                         12f, mutedColor, false, Gravity.START
@@ -2735,12 +2771,12 @@ class MainActivity : Activity() {
                         "Médiane globale : ${metrics.medianMs} ms\nP95 observé : ${metrics.p95Ms} ms\nVariation moyenne entre réponses réussies : ${metrics.jitterMs} ms\n$failureLine\n$cycleLine\n$spreadLine"
                     }
                     targetCard.addView(label(
-                        detail, 13f,
-                        if (metrics == null) Color.rgb(255, 150, 130) else mutedColor,
+                        detail, 12f,
+                        if (metrics == null) NovaVisualTokens.statusError else mutedColor,
                         false, Gravity.START
                     ).apply {
-                        setPadding(dp(10), dp(10), dp(10), dp(10))
-                        setLineSpacing(dp(3).toFloat(), 1f)
+                        setPadding(dp(12), dp(12), dp(12), dp(12))
+                        setLineSpacing(dp(4).toFloat(), 1f)
                         background = resultDetailBackground()
                     })
                     resultsContainer.addView(targetCard)
@@ -3849,18 +3885,22 @@ class MainActivity : Activity() {
         val tile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            minimumHeight = dp(58)
-            setPadding(dp(10), dp(9), dp(8), dp(9))
+            minimumHeight = dp(66)
+            setPadding(dp(11), dp(10), dp(9), dp(10))
             background = GradientDrawable().apply {
-                setColor(Color.rgb(13, 22, 38))
-                cornerRadius = dp(11).toFloat()
-                setStroke(dp(1), Color.rgb(39, 58, 82))
+                setColor(NovaVisualTokens.panelRaised)
+                cornerRadius = dp(NovaVisualTokens.radiusMetricDp).toFloat()
+                setStroke(dp(1), NovaVisualTokens.borderStrong)
             }
         }
-        tile.addView(label(title, 9f, mutedColor, true, Gravity.START))
-        val value = label(initialValue, 12f, Color.WHITE, true, Gravity.START).apply {
-            setPadding(0, dp(4), 0, 0)
+        tile.addView(label(title, 9f, mutedColor, true, Gravity.START).apply {
+            letterSpacing = 0.055f
+            maxLines = 1
+        })
+        val value = label(initialValue, 14f, Color.WHITE, true, Gravity.START).apply {
+            setPadding(0, dp(5), 0, 0)
             maxLines = 2
+            setLineSpacing(dp(1).toFloat(), 1f)
         }
         tile.addView(value)
         return tile to value
@@ -3868,47 +3908,47 @@ class MainActivity : Activity() {
 
     private fun resultDetailBackground(): GradientDrawable =
         GradientDrawable().apply {
-            setColor(Color.rgb(12, 20, 34))
-            cornerRadius = dp(10).toFloat()
-            setStroke(dp(1), Color.rgb(31, 46, 67))
+            setColor(NovaVisualTokens.panelInset)
+            cornerRadius = dp(NovaVisualTokens.radiusSmallDp).toFloat()
+            setStroke(dp(1), NovaVisualTokens.borderSubtle)
         }
 
     private fun actionButtonBackground(): GradientDrawable =
         GradientDrawable().apply {
-            setColor(Color.rgb(17, 29, 47))
-            cornerRadius = dp(10).toFloat()
-            setStroke(dp(1), Color.rgb(53, 78, 108))
+            setColor(NovaVisualTokens.panelAction)
+            cornerRadius = dp(NovaVisualTokens.radiusSmallDp).toFloat()
+            setStroke(dp(1), NovaVisualTokens.borderAction)
         }
 
     private fun primaryActionButtonBackground(): GradientDrawable =
         GradientDrawable().apply {
             setColor(accentColor)
-            cornerRadius = dp(11).toFloat()
-            setStroke(dp(1), Color.rgb(94, 157, 255))
+            cornerRadius = dp(NovaVisualTokens.radiusMetricDp).toFloat()
+            setStroke(dp(1), NovaVisualTokens.accentBorder)
         }
 
     private fun sectionTitle(value: String): TextView =
         label(value, 11f, accentColor, true, Gravity.START).apply {
             letterSpacing = 0.10f
-            setPadding(dp(2), dp(22), 0, dp(10))
+            setPadding(dp(2), dp(NovaVisualTokens.sectionTopInsetDp), 0, dp(NovaVisualTokens.sectionBottomInsetDp))
         }
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         clipChildren = false
         clipToPadding = false
-        setPadding(dp(14), dp(14), dp(14), dp(14))
+        setPadding(dp(NovaVisualTokens.cardInsetDp), dp(NovaVisualTokens.cardInsetDp), dp(NovaVisualTokens.cardInsetDp), dp(NovaVisualTokens.cardInsetDp))
         background = GradientDrawable().apply {
             setColor(panelColor)
-            cornerRadius = dp(16).toFloat()
-            setStroke(dp(1), Color.rgb(37, 53, 76))
+            cornerRadius = dp(NovaVisualTokens.radiusCardDp).toFloat()
+            setStroke(dp(1), NovaVisualTokens.borderDefault)
         }
         elevation = dp(1).toFloat()
         clipToOutline = false
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(10) }
+        ).apply { bottomMargin = dp(NovaVisualTokens.cardBottomGapDp) }
     }
 
     private fun label(value: String, size: Float, color: Int, bold: Boolean, gravityValue: Int): TextView =

@@ -99,10 +99,16 @@ internal class NovaRadarView(context: Context) : View(context) {
         syncAnimator()
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        syncAnimator()
+    }
+
     private fun syncAnimator() {
         val shouldAnimate = scanning &&
             isAttachedToWindow &&
             isShown &&
+            windowVisibility == View.VISIBLE &&
             ValueAnimator.areAnimatorsEnabled()
 
         if (!shouldAnimate) {
@@ -137,21 +143,21 @@ internal class NovaRadarView(context: Context) : View(context) {
         val save = canvas.save()
         canvas.translate(cx, cy)
 
-        ringPaint.color = Color.argb(100, 45, 185, 235)
+        ringPaint.color = NovaVisualTokens.radarRing
         for (fraction in floatArrayOf(0.25f, 0.5f, 0.75f, 1f)) {
             canvas.drawCircle(0f, 0f, radius * fraction, ringPaint)
         }
 
-        axisPaint.color = Color.argb(70, 70, 150, 190)
+        axisPaint.color = NovaVisualTokens.radarAxis
         canvas.drawLine(-radius, 0f, radius, 0f, axisPaint)
         canvas.drawLine(0f, -radius, 0f, radius, axisPaint)
 
         if (scanning && ValueAnimator.areAnimatorsEnabled()) {
             val colors = intArrayOf(
                 Color.TRANSPARENT,
-                Color.argb(0, 35, 190, 245),
-                Color.argb(62, 35, 190, 245),
-                Color.argb(0, 35, 190, 245)
+                Color.argb(0, Color.red(NovaVisualTokens.radarSweep), Color.green(NovaVisualTokens.radarSweep), Color.blue(NovaVisualTokens.radarSweep)),
+                Color.argb(62, Color.red(NovaVisualTokens.radarSweep), Color.green(NovaVisualTokens.radarSweep), Color.blue(NovaVisualTokens.radarSweep)),
+                Color.argb(0, Color.red(NovaVisualTokens.radarSweep), Color.green(NovaVisualTokens.radarSweep), Color.blue(NovaVisualTokens.radarSweep))
             )
             val positions = floatArrayOf(0f, 0.72f, 0.96f, 1f)
             sweepPaint.shader = SweepGradient(0f, 0f, colors, positions)
@@ -159,7 +165,7 @@ internal class NovaRadarView(context: Context) : View(context) {
             canvas.rotate(sweepAngle)
             canvas.drawCircle(0f, 0f, radius, sweepPaint)
             sweepPaint.shader = null
-            sweepLinePaint.color = Color.argb(220, 85, 225, 255)
+            sweepLinePaint.color = NovaVisualTokens.radarSweepLine
             canvas.drawLine(0f, 0f, radius, 0f, sweepLinePaint)
             canvas.restoreToCount(sweepSave)
         }
@@ -168,10 +174,10 @@ internal class NovaRadarView(context: Context) : View(context) {
             val nx = node.x * radius
             val ny = node.y * radius
             val color = when (node.state) {
-                NodeState.ACTIVE -> Color.rgb(93, 230, 255)
-                NodeState.OBSERVED -> Color.rgb(75, 170, 255)
-                NodeState.FAILED -> Color.rgb(255, 105, 105)
-                NodeState.UNKNOWN -> Color.rgb(155, 170, 185)
+                NodeState.ACTIVE -> NovaVisualTokens.radarNodeActive
+                NodeState.OBSERVED -> NovaVisualTokens.radarNodeObserved
+                NodeState.FAILED -> NovaVisualTokens.radarNodeFailed
+                NodeState.UNKNOWN -> NovaVisualTokens.radarNodeUnknown
             }
             nodeRingPaint.color = Color.argb(115, Color.red(color), Color.green(color), Color.blue(color))
             nodePaint.color = color
