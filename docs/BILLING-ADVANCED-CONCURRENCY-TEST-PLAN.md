@@ -25,6 +25,7 @@ These checks do **not** yet prove that two workers can safely execute the same p
 - **C05:** automated tests cover a partial refund that must leave the capture/order active, then two independent workers completing valid refund reservations whose sum equals the captured amount. The parent transaction row lock serializes the results; the capture/order transition to `refunded` is asserted only after both refund results commit.
 - **C06:** automated two-worker source-order entitlement replay test is present.
 - **C08:** automated connection-loss tests terminate independent clients at five uncommitted checkpoints (event claim, capture insert, order paid, entitlement insert, event finalized) and assert full rollback. A separate committed-but-lost-response case retries the same event and verifies the existing entitlement is returned without duplicate effects. All helpers are test-only and run on disposable PostgreSQL. Both workers attempt an insert without relying on the advisory-lock path; the unique `source_order_id` constraint makes the second attempt wait and resolve to the existing subscription. Both sessions must return the same subscription ID, with one exact-duration row. This validates the database uniqueness backstop and a test-only `ON CONFLICT` replay pattern, not a production grant RPC.
+- **C09:** automated test-only outbox/fake-provider test is present. The fake adapter records one operation under an immutable idempotency key; the test commits fake-provider acceptance, rolls back the local acknowledgement to simulate a lost response, retries with the same key, reconciles against the fake ledger, and confirms exactly one provider operation and one delivered outbox row. It performs no network I/O and does not implement a production outbox worker.
 - **C10:** two independent workers execute a consistent event → order → refund → transaction (the refund trigger locks the parent transaction) → subscription sequence. A deliberately reversed refund/transaction acquisition creates a controlled cycle; PostgreSQL must abort exactly one whole transaction with SQLSTATE `40P01`, and the surviving transaction plus final row state are verified. This proves the database deadlock detector and the test harness, not a production retry policy.
 - These are test-only simulations against disposable PostgreSQL 17. They do not implement provider signature verification or a production webhook receiver. C10 verifies the PostgreSQL deadlock detector and one test-only lock sequence; it does not prove every production code path follows that order or retries `40P01`/serialization failures.
 
@@ -158,10 +159,10 @@ These checks do **not** yet prove that two workers can safely execute the same p
 6. C05 concurrent refund completion.
 7. C08 crash/retry boundaries — automated test coverage added; production orchestration/recovery remains unimplemented.
 8. C10 lock-order/deadlock tests — automated test coverage added; production retry orchestration remains unimplemented.
-9. C09 outbox/fake-provider ambiguity tests.
+9. C09 outbox/fake-provider ambiguity tests — automated fake-adapter coverage added; production outbox/worker remains unimplemented.
 10. C07 full event-to-entitlement concurrency.
 
-C01–C06 and C08/C10 are database-only test work. C09 requires only a fake adapter and disposable storage; it must not contact a real provider.
+C01–C06 and C08–C10 are database-only test work. C09 uses only a fake adapter and disposable storage; it must not contact a real provider.
 
 ## 5. Exit criteria before any production orchestration
 
