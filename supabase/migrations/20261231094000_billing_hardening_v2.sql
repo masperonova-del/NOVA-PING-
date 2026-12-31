@@ -125,7 +125,7 @@ begin
     if new.status = 'paid' then
       if new.paid_at is null or not exists (
         select 1 from billing.transactions t
-         where t.order_id = new.id and t.status in ('succeeded', 'refunded')
+         where t.order_id = new.id and t.status = 'succeeded'
       ) then
         raise exception 'paid order requires a successful capture transaction'
           using errcode = '23514';
@@ -163,8 +163,12 @@ begin
         from billing.refunds r
        where r.transaction_id = new.id and r.status = 'succeeded';
 
-      if successful_refunds <> new.amount_minor then
-        raise exception 'refunded transaction requires successful refunds equal to capture amount'
+      if successful_refunds <> new.amount_minor
+         or not exists (
+           select 1 from billing.orders o
+            where o.id = new.order_id and o.status = 'refunded'
+         ) then
+        raise exception 'refunded transaction requires full successful refunds and a refunded order'
           using errcode = '23514';
       end if;
     end if;
