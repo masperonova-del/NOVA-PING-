@@ -48,15 +48,13 @@ These are proposed logical routes. Their concrete Supabase Edge Function names a
 
 ```json
 {
-  "plan_id": "server-catalog-plan-id",
-  "market": "GA",
-  "currency": "XAF",
+  "plan_code": "weekly",
   "payment_method": "provider-method-code",
   "return_context": "android"
 }
 ```
 
-The client does not send an amount, discount, duration, entitlement expiry, provider transaction ID, or user ID. The server validates that the plan is active and has an eligible price for the selected market/currency/payment method.
+The client does not send a plan UUID, market, currency, amount, discount, duration, entitlement expiry, provider transaction ID, or user ID. The public catalog currently exposes plan `code`, not plan UUID, so the request uses `plan_code`. The server resolves the plan and price from trusted records. Billing v1 currently supports only the `GA` / `XAF` catalog exposed by the existing read RPC; the client cannot choose or override either value. The server validates the active plan and eligible price for the configured market/currency/payment method.
 
 **Success response (shape, not a promise of a selected provider):**
 
@@ -214,6 +212,8 @@ CI must include SQL integrity tests, endpoint unit tests, adapter contract tests
 - [ ] PR #125/#126/#131 reviewed and merged in the intended dependency order; no direct merge or live migration from this document.
 - [ ] Database backup, migration preflight, rollback plan, and staging rehearsal completed.
 - [ ] Supabase Data API exposed-schema configuration verified in dashboard; only intended public wrappers exposed.
+- [ ] Checkout idempotency fingerprint persistence implemented and concurrency-tested.
+- [ ] Provider account/environment binding and audit representation reviewed.
 - [ ] Server-side checkout and provider adapter implemented with secrets stored server-side.
 - [ ] Signed webhook ingress, durable event processing, reconciliation, and monitoring implemented.
 - [ ] Sandbox acceptance matrix passed, including duplicate, mismatch, timeout, concurrency, and refund cases.
@@ -222,6 +222,6 @@ CI must include SQL integrity tests, endpoint unit tests, adapter contract tests
 
 ## 10. Current known blockers
 
-At the time this specification was prepared, the read-only audit found: no selected provider, no active plan prices, no deployed billing Edge Functions, no checkout/order-creation endpoint, no webhook ingress, no reconciliation worker, and no sandbox end-to-end payment evidence. The hardening/integrity migrations were present in open draft PRs but not applied to the live `nova-ping` project. These are blockers, not completed capabilities.
+At the time this specification was prepared, the read-only audit found: no selected provider, no active plan prices, no deployed billing Edge Functions, no checkout/order-creation endpoint, no webhook ingress, no reconciliation worker, no checkout request fingerprint in the current schema, and no sandbox end-to-end payment evidence. The hardening/integrity migrations were present in open draft PRs but not applied to the live `nova-ping` project. These are blockers, not completed capabilities.
 
 **This document does not activate plans, configure a provider, deploy code, apply migrations, or initiate a payment.**
