@@ -65,18 +65,18 @@ def test_service_role_cannot_execute_direct_insert_or_update():
                     (f"insert into {table} default values", "INSERT"),
                     (f"update {table} set id = id where false", "UPDATE"),
                 ):
-                    with conn.transaction():
-                        try:
+                    try:
+                        with conn.transaction():
                             conn.execute(statement)
-                        except psycopg.Error as exc:
-                            assert exc.sqlstate == "42501", (
-                                f"{label} on {table} failed for a reason other than "
-                                f"permission denial: {exc.sqlstate} {exc}"
-                            )
-                        else:
-                            raise AssertionError(
-                                f"service_role unexpectedly executed {label} on {table}"
-                            )
+                    except psycopg.Error as exc:
+                        assert exc.sqlstate == "42501", (
+                            f"{label} on {table} failed for a reason other than "
+                            f"permission denial: {exc.sqlstate} {exc}"
+                        )
+                    else:
+                        raise AssertionError(
+                            f"service_role unexpectedly executed {label} on {table}"
+                        )
     print("PASS LPA-02: SQL execution confirms service_role cannot directly INSERT or UPDATE")
 
 
@@ -100,24 +100,8 @@ def test_approved_writer_routines_remain_callable_by_service_role_only():
     print("PASS LPA-03: checkout reservation and verified-capture finalizer remain service_role-only")
 
 
-def test_minimum_read_access_is_explicit():
-    # This suite does not require broad direct SELECT grants. The backend
-    # should use approved read functions unless a documented caller needs
-    # direct reads. Assert only that no write privilege was reintroduced;
-    # SELECT is intentionally left to the per-table caller inventory.
-    with connect() as conn:
-        for table in TABLES:
-            for privilege in WRITE_PRIVILEGES:
-                assert not conn.execute(
-                    "select has_table_privilege('service_role', %s, %s)",
-                    (table, privilege),
-                ).fetchone()[0], (table, privilege)
-    print("PASS LPA-04: minimum-read policy does not permit direct writes")
-
-
 if __name__ == "__main__":
     test_direct_write_privileges_are_revoked()
     test_service_role_cannot_execute_direct_insert_or_update()
     test_approved_writer_routines_remain_callable_by_service_role_only()
-    test_minimum_read_access_is_explicit()
     print("PASS: core billing least-privilege acceptance suite")
