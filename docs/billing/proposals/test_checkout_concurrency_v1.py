@@ -247,7 +247,10 @@ def test_cks08():
     _, order_id, _ = fixture_order(status="pending")
     session_id = reserve(order_id)
     with connect() as conn:
-        conn.execute("update billing.checkout_sessions set status='ready' where id=%s", (session_id,))
+        conn.execute(
+            "update billing.checkout_sessions set provider_session_reference=%s,status='ready' where id=%s",
+            (f"provider-session-{uuid.uuid4().hex}", session_id),
+        )
 
     def invalid_completion():
         with connect() as conn:
