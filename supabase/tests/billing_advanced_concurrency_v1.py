@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""C01/C02 two-worker tests. Disposable PostgreSQL only; never targets deployed Supabase."""
+import os
+import select
+import subprocess
+import time
+import uuid
+
+DB = os.environ["DATABASE_URL"]
+GATE = 73190421
+PSQL = ["psql", DB, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At"]
+PLAN_SQL = "select id from billing.plans where code='weekly'"
+
+def run(sql, app="billing_c01_seed", check=True):
+    env = dict(os.environ, PGAPPNAME=app)
+    p = subprocess.run(PSQL, input=sql, text=True, capture_output=True, env=env, timeout=20)
+    if check and p.returncode:
+        raise RuntimeError(f"{app} failed ({p.returncode}): {p.stdout}\n{p.stderr}")
+    return p
+
+def scalar(sql):
+    return run(sql).stdout.strip().splitlines()[-1]
+
+def wait_for_lock(app, timeout=10):
+    deadline = time.monotonic() + timeout
+    q = ("select count(*) from pg_stat_activity "
+         "where application_name=" + "'" + app + "' "
+         "and wait_event_type='Lock'")
+    while time.monotonic() < deadline:
+        if scalar(q) != "0":
+            return
+        time.sleep(0.05)
+    raise RuntimeError(f"timeout waiting for {app} to block on a database lock")
+
+def start_controller():
+    env = dict(os.environ, PGAPPNAME="billing_test_gate_controller")
+    p = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
+    p.stdin.write(f"select pg_advisory_lock({GATE});\\n\\echo GATE_HELD\\n")
+    p.stdin.flush()
+    ready, _, _ = select.select([p.stdout], [], [], 10)
+    if not ready or p.stdout.readline().strip() != "GATE_HELD":
+        p.kill()
+        raise RuntimeError("test gate controller did not acquire its advisory lock")
+    return p
+
+def release_controller(p):
+    p.stdin.write(f"select pg_advisory_unlock({GATE});\\n\\echo GATE_RELEASED\\n")
+    p.stdin.flush()
+    ready, _, _ = select.select([p.stdout], [], [], 10)
+    if not ready or p.stdout.readline().strip() != "GATE_RELEASED":
+        p.kill()
+        raise RuntimeError("test gate controller did not release its advisory lock")
+    p.stdin.close()
+    p.wait(timeout=10)
+
+def start_worker(app, event_id, digest):
+    env = dict(os.environ, PGAPPNAME=app)
+    p = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
+    p.stdin.write("begin;\\n")
+    p.stdin.write(f"select billing_test.process_verified_test_event_v1('{event_id}','{digest}',{GATE});\\n")
+    p.stdin.write("commit;\\n")
+    p.stdin.close()
+    return p
+
+def finish(p, expected_success=True):
+    try:
+        out, err = p.communicate(timeout=20)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        out, err = p.communicate()
+        raise RuntimeError("worker exceeded 20-second timeout")
+    if expected_success and p.returncode != 0:
+        raise RuntimeError(f"worker unexpectedly failed: {out} {err}")
+    if not expected_success and p.returncode == 0:
+        raise RuntimeError(f"worker unexpectedly succeeded: {out} {err}")
+    return out, err
+
+def seed_case(label, event_count):
+    user = str(uuid.uuid4())
+    order = str(uuid.uuid4())
+    events = [str(uuid.uuid4()) for _ in range(event_count)]
+    digests = [("a" if i == 0 else "b") * 64 for i in range(event_count)]
+    plan = scalar(PLAN_SQL)
+    sql = f"""
+    insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
+    values ('{user}','authenticated','authenticated','{user}@{label}.test','',now(),now(),now());
+    insert into billing.orders(
+      id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,currency,
+      amount_minor,status,idempotency_key,provider_code,provider_reference,created_at,expires_at
+    ) select '{order}','{user}',p.id,p.code,p.duration_days,'GA','XAF',1000,'pending',
+      '{label}-order-idem-0001','test_provider','{label}-order-ref',clock_timestamp(),
+      clock_timestamp()+interval '30 minutes'
+      from billing.plans p where p.id='{plan}';
+    """
+    for i, event in enumerate(events):
+        sql += f"""
+        insert into billing.provider_events(id,provider_code,provider_event_id,order_id,payload_digest,processing_status)
+        values ('{event}','test_provider','{label}-event-{i+1}','{order}','{digests[i]}','received');
+        """
+    run(sql, app=f"{label}_seed")
+    return user, order, events, digests
+
+def assert_counts(order, event_ids, expected_events):
+    values = scalar(f"""
+      select (select count(*) from billing.transactions where order_id='{order}' and status='succeeded') || ':' ||
+             (select count(*) from billing.subscriptions where source_order_id='{order}') || ':' ||
+             (select count(*) from billing.orders where id='{order}' and status='paid') || ':' ||
+             (select count(*) from billing.provider_events where id in ({','.join(repr(x) for x in event_ids)}) and processing_status='processed')
+    """)
+    if values != expected_events:
+        raise RuntimeError(f"unexpected final C01/C02 state: {values}, expected {expected_events}")
+
+def test_c01():
+    _, order, events, digests = seed_case("c01_same_event", 1)
+    gate = start_controller()
+    a = start_worker("billing_c01_worker_a", events[0], digests[0])
+    wait_for_lock("billing_c01_worker_a")
+    b = start_worker("billing_c01_worker_b", events[0], digests[0])
+    wait_for_lock("billing_c01_worker_b")
+    release_controller(gate)
+    out_a, _ = finish(a)
+    out_b, _ = finish(b)
+    id_a = out_a.strip().splitlines()[-2]
+    id_b = out_b.strip().splitlines()[-2]
+    if not id_a or id_a != id_b:
+        raise RuntimeError(f"C01 workers did not return the same entitlement: {out_a!r} / {out_b!r}")
+    assert_counts(order, events, "1:1:1:1")
+    print("PASS C01: same event processed by two independent workers; one capture/entitlement and identical result")
+
+def test_c02():
+    _, order, events, digests = seed_case("c02_distinct_events", 2)
+    gate = start_controller()
+    a = start_worker("billing_c02_worker_a", events[0], digests[0])
+    wait_for_lock("billing_c02_worker_a")
+    b = start_worker("billing_c02_worker_b", events[1], digests[1])
+    wait_for_lock("billing_c02_worker_b")
+    release_controller(gate)
+    out_a, _ = finish(a)
+    _, err_b = finish(b, expected_success=False)
+    if "not eligible for capture" not in err_b and "check_violation" not in err_b:
+        raise RuntimeError(f"C02 losing event failed for an unexpected reason: {err_b}")
+    assert_counts(order, events, "1:1:1:1")
+    losing_status = scalar(f"select processing_status from billing.provider_events where id='{events[1]}'")
+    if losing_status != "received":
+        raise RuntimeError(f"C02 losing event was not retained for reconciliation: {losing_status}")
+    print("PASS C02: distinct success events targeting one order; one capture/entitlement, loser retained as received")
+
+def main():
+    test_c01()
+    test_c02()
+    print("PASS: C01/C02 advanced two-worker tests ran only against disposable PostgreSQL.")
+
+if __name__ == "__main__":
+    main()
