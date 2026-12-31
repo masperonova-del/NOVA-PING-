@@ -21,6 +21,7 @@ class RadioSignalCollector(context: Context) : AutoCloseable {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
     private var callback: TelephonyCallback? = null
     private var started = false
+    private var collectionStartedAtElapsedMs = 0L
     private var closed = false
 
     fun start(onReading: (RadioSignalReading) -> Unit): StartResult {
@@ -36,6 +37,7 @@ class RadioSignalCollector(context: Context) : AutoCloseable {
         }
 
         return try {
+            collectionStartedAtElapsedMs = SystemClock.elapsedRealtime()
             val cachedLevel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 telephony.signalStrength?.level
             } else null
