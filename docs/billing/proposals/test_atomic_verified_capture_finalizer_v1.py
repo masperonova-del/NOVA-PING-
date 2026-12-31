@@ -227,7 +227,7 @@ def test_fin14_failure_rolls_back_every_write():
                     end if;
                     return new;
                 end;
-                $
+                $$
                 """
             )
             conn.execute(
