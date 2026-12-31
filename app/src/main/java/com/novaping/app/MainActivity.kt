@@ -568,11 +568,7 @@ class MainActivity : Activity() {
         val gameCard = card()
         gameCard.addView(label("Sélectionne ton jeu", 14f, Color.WHITE, true, Gravity.START))
         gameSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                GameCatalog.profiles.map { it.displayName }
-            )
+            adapter = gameSelectionAdapter(GameCatalog.profiles.map { it.displayName })
         }
         gameCard.addView(gameSpinner)
         val gameEvidenceStatus = label("", 13f, Color.WHITE, true, Gravity.START).apply {
@@ -767,11 +763,7 @@ class MainActivity : Activity() {
         ).apply { setPadding(0, dp(6), 0, dp(10)) })
         installedGameApps = loadInstalledLaunchableApps()
         vpnGameSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                installedGameApps.map { it.label }
-            )
+            adapter = gameSelectionAdapter(installedGameApps.map { it.label })
             isEnabled = installedGameApps.isNotEmpty()
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(
@@ -3910,6 +3902,22 @@ class MainActivity : Activity() {
             vpnConsentStatus.text = "Impossible d'arrêter le tunnel : ${error.message ?: "erreur Android"}"
         }
     }
+
+    /** Keeps selected and dropdown game names readable on NOVA PING's dark surfaces. */
+    private fun gameSelectionAdapter(items: List<String>): ArrayAdapter<String> =
+        object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                (super.getView(position, convertView, parent) as TextView).apply {
+                    setTextColor(NovaVisualTokens.textPrimary)
+                }
+
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
+                (super.getDropDownView(position, convertView, parent) as TextView).apply {
+                    setTextColor(NovaVisualTokens.textPrimary)
+                }
+        }.apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
 
     private fun dashboardMetric(title: String, initialValue: String): Pair<LinearLayout, TextView> {
         val tile = LinearLayout(this).apply {
