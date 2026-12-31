@@ -182,11 +182,11 @@ The follow-up adds:
 - Immutable provider-event order binding once assigned.
 - Immutable subscription owner, plan, source order, and entitlement interval after insertion.
 - Additional order owner/plan snapshot/market immutability after payment activity begins.
-- Initial-state guards preventing orders, transactions, refunds, and provider events from being inserted directly in terminal states.
+- Initial-state guards preventing unsupported terminal states (for example failed/cancelled/expired/refunded orders and failed/cancelled/refunded transactions); verified `succeeded` captures and `paid` orders are allowed only when deferred consistency checks pass.
 - Deferred commit-time checks: a paid order must have a succeeded/refunded capture; a succeeded transaction must carry verification evidence; a refunded transaction/order must have successful refund totals equal to the capture/order amount.
 - A provider refund ID may be assigned once and cannot later be rebound.
 
-A verified capture may exist while its order remains pending as a recoverable intermediate state; the existing order transition guard still requires a succeeded capture before the order can become paid. This is deliberate so a later server-side reconciliation process can finalize an order after an interrupted local update.
+A verified capture may exist while its order remains pending as a recoverable intermediate state; the existing order transition guard still requires a succeeded capture before the order can become paid. This is deliberate so a later server-side reconciliation process can finalize an order after an interrupted local update. The initial-state trigger therefore does not reject `succeeded` transactions or `paid` orders categorically: the deferred consistency checks validate the required verification evidence and matching capture at commit. A directly inserted `paid` order must have its successful capture present in the same committed transaction. This is a schema-level allowance for trusted server-side reconciliation/finalization, not permission for clients to set payment status.
 
 The regression suite `supabase/tests/billing_hardening_v2.sql` covers these additional invariants and is included in the disposable PostgreSQL 17 workflow. CI must pass the full existing suite, including C01-C10, before this follow-up can be considered validated.
 
