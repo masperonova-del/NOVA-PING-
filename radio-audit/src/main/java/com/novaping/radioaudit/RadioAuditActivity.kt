@@ -32,7 +32,7 @@ class RadioAuditActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val callbackTimeout = Runnable {
         if (collector != null && callbackDiagnostics.callbackCount == 0) {
-            diagnostics.append("\\nCallback Android : AUCUN CALLBACK REÇU APRÈS 15 s (collecte toujours active)")
+            diagnostics.append("\nCallback Android : AUCUN CALLBACK REÇU APRÈS 15 s (collecte toujours active)")
         }
     }
 
@@ -162,10 +162,10 @@ class RadioAuditActivity : Activity() {
                 if (reading.availability == RadioSignalReading.Availability.AVAILABLE && reading.receivedAtElapsedMs != null) {
                     callbackDiagnostics = callbackDiagnostics.record(reading.receivedAtElapsedMs, collectionStartedAtElapsedMs)
                     mainHandler.removeCallbacks(callbackTimeout)
-                    diagnostics.text = diagnostics.text.toString().substringBefore("\\nCallbacks Android :") +
-                        "\\nCallbacks Android : ${callbackDiagnostics.callbackCount}" +
-                        "\\nDélai du premier callback : ${callbackDiagnostics.firstCallbackDelayMs} ms" +
-                        "\\nIntervalle précédent : ${callbackDiagnostics.lastCallbackIntervalMs?.let { "$it ms" } ?: "—"}"
+                    diagnostics.text = diagnostics.text.toString().substringBefore("\nCallbacks Android :") +
+                        "\nCallbacks Android : ${callbackDiagnostics.callbackCount}" +
+                        "\nDélai du premier callback : ${callbackDiagnostics.firstCallbackDelayMs} ms" +
+                        "\nIntervalle précédent : ${callbackDiagnostics.lastCallbackIntervalMs?.let { "$it ms" } ?: "—"}"
                 }
                 val value = reading.level
                 level.text = value?.let { "$it / 4" } ?: "Indisponible"
@@ -187,9 +187,9 @@ class RadioAuditActivity : Activity() {
 
         when (result) {
             is RadioSignalCollector.StartResult.Started -> {
-                diagnostics.append("\\nCallbacks Android : 0\\nDélai du premier callback : en attente\\nIntervalle précédent : —")
+                diagnostics.append("\nCallbacks Android : 0\nDélai du premier callback : en attente\nIntervalle précédent : —")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) mainHandler.postDelayed(callbackTimeout, 15_000L)
-                else diagnostics.append("\\nCallback temps réel : API Android antérieure à 12, non enregistré par ce prototype")
+                else diagnostics.append("\nCallback temps réel : API Android antérieure à 12, non enregistré par ce prototype")
                 status.text = "COLLECTE ACTIVE — en attente de mises à jour Android"
             }
             is RadioSignalCollector.StartResult.Unsupported -> {
@@ -205,7 +205,7 @@ class RadioAuditActivity : Activity() {
             is RadioSignalCollector.StartResult.Failed -> {
                 status.text = "ÉCHEC DU DÉMARRAGE"
                 details.text = "Erreur technique : ${result.reason}"
-                diagnostics.append("\\nRésultat collecteur : ${result.reason}")
+                diagnostics.append("\nRésultat collecteur : ${result.reason}")
                 finishFailedStart(instance)
             }
         }
@@ -234,7 +234,7 @@ class RadioAuditActivity : Activity() {
         } else {
             lines += "Informations SIM/réseau : non lues (service ou permission indisponible)"
         }
-        diagnostics.text = lines.joinToString("\\n")
+        diagnostics.text = lines.joinToString("\n")
     }
 
     private fun simStateLabel(state: Int): String = when (state) {
