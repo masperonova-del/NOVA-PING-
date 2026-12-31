@@ -26,8 +26,8 @@ def connect():
     return psycopg.connect(DSN)
 
 
-def fixture_capture():
-    user_id = uuid.uuid4()
+def fixture_capture(user_id=None):
+    user_id = user_id or uuid.uuid4()
     order_id = uuid.uuid4()
     idem = f"finalizer-test-{uuid.uuid4().hex}"
     session_id = uuid.uuid4()
@@ -41,12 +41,15 @@ def fixture_capture():
 
     with connect() as conn:
         with conn.transaction():
-            conn.execute(
-                """insert into auth.users
-                   (id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
-                   values (%s,'authenticated','authenticated',%s,'',now(),now(),now())""",
-                (user_id, f"{user_id}@finalizer.test"),
-            )
+            if not conn.execute(
+                "select exists(select 1 from auth.users where id=%s)", (user_id,)
+            ).fetchone()[0]:
+                conn.execute(
+                    """insert into auth.users
+                       (id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
+                       values (%s,'authenticated','authenticated',%s,'',now(),now(),now())""",
+                    (user_id, f"{user_id}@finalizer.test"),
+                )
             plan_id = conn.execute(
                 "select id from billing.plans where code='weekly'"
             ).fetchone()[0]
@@ -120,6 +123,7 @@ def fixture_capture():
             )
 
     return {
+        "user": user_id,
         "order": order_id,
         "session": session_id,
         "event": event_id,
@@ -251,6 +255,39 @@ def test_fin14_failure_rolls_back_every_write():
     state = counts(ids["order"])
     assert state == (0, 0, "pending", "ready"), state
     print("PASS FIN-14 injected failure rolls back order, entitlement, finalization and session")
+
+
+def test_fin15_two_orders_same_user_serialize_entitlements():
+    first_ids = fixture_capture()
+    second_ids = fixture_capture(user_id=first_ids["user"])
+    barrier = threading.Barrier(2)
+
+    def worker(ids):
+        barrier.wait(timeout=10)
+        return finalize(ids)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        left = pool.submit(worker, first_ids)
+        right = pool.submit(worker, second_ids)
+        results = [left.result(timeout=30), right.result(timeout=30)]
+
+    assert sorted(result[1] for result in results) == ["finalized", "finalized"], results
+    assert counts(first_ids["order"]) == (1, 1, "paid", "completed")
+    assert counts(second_ids["order"]) == (1, 1, "paid", "completed")
+
+    with connect() as conn:
+        rows = conn.execute(
+            """select starts_at, ends_at
+                 from billing.subscriptions
+                where user_id=%s
+                order by starts_at, ends_at""",
+            (first_ids["user"],),
+        ).fetchall()
+
+    assert len(rows) == 2, rows
+    assert rows[0][1] <= rows[1][0], rows
+    assert rows[0][0] < rows[0][1] and rows[1][0] < rows[1][1], rows
+    print("PASS FIN-15 two concurrent orders for one user serialize into non-overlapping same-plan grants")
 
 
 def test_fin13_client_roles_cannot_execute():
