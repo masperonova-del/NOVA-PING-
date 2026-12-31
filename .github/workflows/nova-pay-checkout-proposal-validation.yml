@@ -43,6 +43,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
+      - name: Set up Deno for Edge Function type-check
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: 2.9.10
+
+      - name: Type-check authenticated create-order Edge Function
+        run: |
+          deno check --no-lock supabase/functions/billing-create-order/index.ts
+
       - name: Bootstrap minimal Supabase-compatible auth roles
         run: |
           psql -v ON_ERROR_STOP=1 <<'SQL'
