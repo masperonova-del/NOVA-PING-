@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   android-validation:
-    name: Debug build and unit tests
+    name: Compile and unit tests (test-only)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -36,17 +36,13 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Compile Debug APK
+      - name: Compile Debug APK for validation only
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Run unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
 
-      - name: Upload Debug APK
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: nova-ping-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 7
+      # Deliberately do not upload or publish this APK.
+      # PR jobs cannot access the persistent NOVA PING signing key.
+      # Installable signed APKs must come only from android-ci.yml after
+      # persistent-keystore validation and certificate fingerprint verification.
