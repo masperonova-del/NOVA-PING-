@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "NovaPing"
-include(":app")
+include(":app", ":radio-audit")
