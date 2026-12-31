@@ -180,3 +180,18 @@ The PostgreSQL 17 proposal workflow now applies the finalizer proposal after fin
 The SQL draft encodes same-plan extension and different-active-plan rejection by mirroring the existing disposable subscription-policy fixture. That fixture is not product-owner approval. This policy must be explicitly approved or changed before any production design is accepted.
 
 No production migration, live Supabase write, provider integration, credential, payment operation or deployment is included. The proposal is not production-ready. Provider authenticity remains the responsibility of a trusted provider-specific adapter, and service-role compromise remains outside the database's ability to prevent.
+
+## 13. CI result — initial proposal tests passed
+
+GitHub Actions run **#49** completed successfully on disposable PostgreSQL 17 at tested commit `827ea80b7b95bd82b8cc4a1510fd0ddbab693c26`:
+
+- all seven existing Billing migrations applied;
+- checkout-session, payment-proof, event-processing and financial-evidence proposal migrations applied;
+- all corresponding SQL regression suites passed;
+- all eight checkout concurrency/recovery tests passed;
+- the atomic finalizer SQL proposal applied successfully;
+- finalizer tests FIN-01, FIN-02, FIN-03, FIN-04 and FIN-13 passed.
+
+The independent-connection race demonstrated exactly one finalization and one entitlement for two simultaneous calls using the same six-ID tuple. The exact retry returned the same finalization, and an unknown capture ID failed without partial writes.
+
+This is an initial passing proposal test set, not full FIN-01–FIN-14 coverage and not production readiness. Rollback injection, concurrent different-order entitlement races, all plan-policy branches, expiry/refund permutations, and lease acknowledgment fencing remain untested. The same-plan extension/different-plan rejection rule still needs product approval.
