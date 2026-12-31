@@ -22,6 +22,16 @@ internal object NovaVisualTokens {
     val textPrimary = Color.WHITE
     val textMuted = Color.rgb(160, 174, 195)
 
+    // Radar state colors: presentation mirrors supplied state; it never infers health.
+    val radarRing = Color.argb(100, 45, 185, 235)
+    val radarAxis = Color.argb(70, 70, 150, 190)
+    val radarSweep = Color.rgb(35, 190, 245)
+    val radarSweepLine = Color.argb(220, 85, 225, 255)
+    val radarNodeActive = Color.rgb(93, 230, 255)
+    val radarNodeObserved = Color.rgb(75, 170, 255)
+    val radarNodeFailed = Color.rgb(255, 105, 105)
+    val radarNodeUnknown = Color.rgb(155, 170, 185)
+
     // Borders
     val borderSubtle = Color.rgb(31, 46, 67)
     val borderDefault = Color.rgb(37, 53, 76)
