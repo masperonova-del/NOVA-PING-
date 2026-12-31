@@ -298,9 +298,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        brandCopy.addView(label("NOVA PING", 19f, Color.WHITE, true, Gravity.START))
-        brandCopy.addView(label("NETWORK INTELLIGENCE", 9f, accentColor, true, Gravity.START).apply {
-            letterSpacing = 0.12f
+        brandCopy.addView(label("NOVA PING", 20f, NovaVisualTokens.textPrimary, true, Gravity.START))
+        brandCopy.addView(label("NETWORK INTELLIGENCE", 9f, NovaVisualTokens.accentCyan, true, Gravity.START).apply {
+            letterSpacing = 0.16f
             setPadding(0, dp(2), 0, 0)
         })
         brandCopy.addView(label("VERSION $installedVersion", 9f, mutedColor, false, Gravity.START).apply {
@@ -1184,7 +1184,12 @@ class MainActivity : Activity() {
                 button.isSelected = selected
                 button.contentDescription = "${key}, onglet ${if (selected) "sélectionné" else "non sélectionné"}"
                 button.background = GradientDrawable().apply {
-                    setColor(if (selected) accentColor else panelColor)
+                    orientation = GradientDrawable.Orientation.TL_BR
+                    colors = if (selected) {
+                        intArrayOf(NovaVisualTokens.accent, Color.rgb(25, 83, 139))
+                    } else {
+                        intArrayOf(NovaVisualTokens.panelRaised, NovaVisualTokens.panelInset)
+                    }
                     cornerRadius = dp(NovaVisualTokens.radiusNavigationDp).toFloat()
                     setStroke(dp(1), if (selected) NovaVisualTokens.accentBorder else NovaVisualTokens.borderDefault)
                 }
@@ -1211,7 +1216,12 @@ class MainActivity : Activity() {
                 setPadding(dp(3), dp(6), dp(3), dp(6))
                 typeface = Typeface.DEFAULT_BOLD
                 background = GradientDrawable().apply {
-                    setColor(if (key == "ACCUEIL") accentColor else panelColor)
+                    orientation = GradientDrawable.Orientation.TL_BR
+                    colors = if (key == "ACCUEIL") {
+                        intArrayOf(NovaVisualTokens.accent, Color.rgb(25, 83, 139))
+                    } else {
+                        intArrayOf(NovaVisualTokens.panelRaised, NovaVisualTokens.panelInset)
+                    }
                     cornerRadius = dp(NovaVisualTokens.radiusNavigationDp).toFloat()
                     setStroke(dp(1), if (key == "ACCUEIL") NovaVisualTokens.accentBorder else NovaVisualTokens.borderDefault)
                 }
@@ -3888,7 +3898,8 @@ class MainActivity : Activity() {
             minimumHeight = dp(66)
             setPadding(dp(11), dp(10), dp(9), dp(10))
             background = GradientDrawable().apply {
-                setColor(NovaVisualTokens.panelRaised)
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = intArrayOf(NovaVisualTokens.panelRaised, NovaVisualTokens.panelInset)
                 cornerRadius = dp(NovaVisualTokens.radiusMetricDp).toFloat()
                 setStroke(dp(1), NovaVisualTokens.borderStrong)
             }
@@ -3915,21 +3926,23 @@ class MainActivity : Activity() {
 
     private fun actionButtonBackground(): GradientDrawable =
         GradientDrawable().apply {
-            setColor(NovaVisualTokens.panelAction)
+            orientation = GradientDrawable.Orientation.TL_BR
+            colors = intArrayOf(NovaVisualTokens.panelAction, NovaVisualTokens.panelInset)
             cornerRadius = dp(NovaVisualTokens.radiusSmallDp).toFloat()
             setStroke(dp(1), NovaVisualTokens.borderAction)
         }
 
     private fun primaryActionButtonBackground(): GradientDrawable =
         GradientDrawable().apply {
-            setColor(accentColor)
+            orientation = GradientDrawable.Orientation.TL_BR
+            colors = intArrayOf(NovaVisualTokens.accent, Color.rgb(25, 83, 139))
             cornerRadius = dp(NovaVisualTokens.radiusMetricDp).toFloat()
             setStroke(dp(1), NovaVisualTokens.accentBorder)
         }
 
     private fun sectionTitle(value: String): TextView =
-        label(value, 11f, accentColor, true, Gravity.START).apply {
-            letterSpacing = 0.10f
+        label(value, 10f, NovaVisualTokens.accentCyan, true, Gravity.START).apply {
+            letterSpacing = 0.14f
             setPadding(dp(2), dp(NovaVisualTokens.sectionTopInsetDp), 0, dp(NovaVisualTokens.sectionBottomInsetDp))
         }
 
@@ -3939,11 +3952,12 @@ class MainActivity : Activity() {
         clipToPadding = false
         setPadding(dp(NovaVisualTokens.cardInsetDp), dp(NovaVisualTokens.cardInsetDp), dp(NovaVisualTokens.cardInsetDp), dp(NovaVisualTokens.cardInsetDp))
         background = GradientDrawable().apply {
-            setColor(panelColor)
+            orientation = GradientDrawable.Orientation.TL_BR
+            colors = intArrayOf(NovaVisualTokens.panel, NovaVisualTokens.panelInset)
             cornerRadius = dp(NovaVisualTokens.radiusCardDp).toFloat()
             setStroke(dp(1), NovaVisualTokens.borderDefault)
         }
-        elevation = dp(1).toFloat()
+        elevation = dp(3).toFloat()
         clipToOutline = false
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,

@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.SweepGradient
 import android.view.View
 import android.view.animation.LinearInterpolator
@@ -46,6 +47,12 @@ internal class NovaRadarView(context: Context) : View(context) {
         strokeWidth = 1.5f * density
         strokeCap = Paint.Cap.ROUND
     }
+    private val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
@@ -151,6 +158,37 @@ internal class NovaRadarView(context: Context) : View(context) {
         axisPaint.color = NovaVisualTokens.radarAxis
         canvas.drawLine(-radius, 0f, radius, 0f, axisPaint)
         canvas.drawLine(0f, -radius, 0f, radius, axisPaint)
+
+        // Fine perimeter graduations and a restrained center reticle add depth
+        // without implying that the decorative sweep is a network measurement.
+        ringPaint.color = NovaVisualTokens.radarOuter
+        ringPaint.strokeWidth = 1.25f * density
+        canvas.drawCircle(0f, 0f, radius + 5f * density, ringPaint)
+        detailPaint.color = NovaVisualTokens.radarReticle
+        for (degree in 0 until 360 step 15) {
+            val angle = Math.toRadians(degree.toDouble())
+            val major = degree % 45 == 0
+            val inner = radius + (if (major) 1f else 3f) * density
+            val outer = radius + (if (major) 8f else 5f) * density
+            canvas.drawLine(
+                kotlin.math.cos(angle).toFloat() * inner,
+                kotlin.math.sin(angle).toFloat() * inner,
+                kotlin.math.cos(angle).toFloat() * outer,
+                kotlin.math.sin(angle).toFloat() * outer,
+                detailPaint
+            )
+        }
+        corePaint.shader = RadialGradient(
+            0f, 0f, radius * 0.34f,
+            intArrayOf(Color.argb(34, 61, 185, 255), Color.TRANSPARENT),
+            null, android.graphics.Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(0f, 0f, radius * 0.34f, corePaint)
+        corePaint.shader = null
+        detailPaint.color = NovaVisualTokens.radarReticle
+        canvas.drawCircle(0f, 0f, 3.5f * density, detailPaint)
+        canvas.drawLine(-7f * density, 0f, 7f * density, 0f, detailPaint)
+        canvas.drawLine(0f, -7f * density, 0f, 7f * density, detailPaint)
 
         if (scanning && ValueAnimator.areAnimatorsEnabled()) {
             val colors = intArrayOf(

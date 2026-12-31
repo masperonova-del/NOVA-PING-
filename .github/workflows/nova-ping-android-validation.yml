@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - feat/futuristic-motion-lifecycle-v2
+      - feat/nova-ping-visual-system-v3
   pull_request:
     branches:
       - feat/futuristic-visual-system-v1
+      - feat/futuristic-motion-lifecycle-v2
   workflow_dispatch:
 
 permissions:
