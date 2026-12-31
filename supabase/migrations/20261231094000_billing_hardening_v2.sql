@@ -77,7 +77,7 @@ end;
 $function$;
 
 create trigger transactions_identity_immutable_v2
-before update of order_id, provider_code, provider_transaction_id, amount_minor, currency, verified_at
+before update of order_id, provider_code, provider_transaction_id, amount_minor, currency, verified_at, created_at
 on billing.transactions
 for each row execute function billing.guard_transaction_identity_immutability_v2();
 
@@ -121,7 +121,7 @@ end;
 $function$;
 
 create trigger subscriptions_period_immutable_v2
-before update of user_id, plan_id, source_order_id, starts_at, ends_at
+before update of user_id, plan_id, source_order_id, starts_at, ends_at, created_at
 on billing.subscriptions
 for each row execute function billing.guard_subscription_period_immutability_v2();
 
