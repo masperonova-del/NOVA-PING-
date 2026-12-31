@@ -9,6 +9,8 @@ on:
       - ".github/workflows/nova-pay-checkout-proposal-validation.yml"
   workflow_dispatch:
 
+# Proposal validation only; never connects to live Supabase.
+
 permissions:
   contents: read
 
