@@ -147,4 +147,38 @@ class ProtectedDnsResolverTest {
             }
         }
     }
+
+    @Test
+    fun bindsUdpSocketBeforeCallingProtectionAndOnlyThenSendsQuery() {
+        DatagramSocket(null).use { server ->
+            server.bind(InetSocketAddress(loopback, 0))
+            val serverThread = thread(isDaemon = true) {
+                val packet = DatagramPacket(ByteArray(512), 512)
+                server.receive(packet)
+                val query = packet.data.copyOfRange(packet.offset, packet.offset + packet.length)
+                val response = answer(query, byteArrayOf(8, 8, 4, 4))
+                server.send(DatagramPacket(response, response.size, packet.address, packet.port))
+            }
+            var protectionCalls = 0
+            val resolver = ProtectedDnsResolver(
+                resolverAddress = loopback,
+                protectDatagramSocket = { socket ->
+                    protectionCalls++
+                    assertTrue("UDP socket must be bound before protection", socket.isBound)
+                    assertTrue("UDP socket must have a valid local port", socket.localPort in 1..65_535)
+                    true
+                },
+                protectTcpSocket = { false },
+                resolverPort = server.localPort,
+                transactionIds = { 0x6789 }
+            )
+
+            val result = resolver.resolve("bind-order.example", DnsRecordType.A)
+            assertNotNull(result)
+            assertEquals(1, protectionCalls)
+            assertArrayEquals(byteArrayOf(8, 8, 4, 4), result!![0].addressBytes)
+            serverThread.join(2_000)
+        }
+    }
+
 }
