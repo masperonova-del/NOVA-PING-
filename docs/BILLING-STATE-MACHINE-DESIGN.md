@@ -191,3 +191,10 @@ A verified capture may exist while its order remains pending as a recoverable in
 The regression suite `supabase/tests/billing_hardening_v2.sql` covers these additional invariants and is included in the disposable PostgreSQL 17 workflow. CI must pass the full existing suite, including C01-C10, before this follow-up can be considered validated.
 
 This migration is schema hardening only. It does not implement provider authenticity, merchant account verification, a production orchestration worker, outbox dispatch, remote reconciliation, or production refund execution. PR #131 remains a draft targeting `feature/billing-integrity-v1`; no live migration, provider activity, or merge is authorized by this work.
+
+
+The v2 review also closes two additional integrity gaps:
+- A transaction may enter `refunded` only in the same database transaction that moves its parent order to `refunded`. A paid order must still reference a `succeeded` capture; a refunded capture cannot leave its order marked paid.
+- Orders, transactions, provider events, subscriptions, and refunds are append/transition-only: row deletion is rejected by triggers, and `service_role` is explicitly denied `DELETE` and `TRUNCATE` on those five ledger tables. This prevents deletion from bypassing deferred consistency checks.
+
+The C05 test now commits the transaction/order refund transition atomically, matching the deferred cross-row invariant. The hardening regression suite also tests rejection of a refunded-transaction/paid-order mismatch, ledger row deletion, and retained `service_role` bulk-delete privileges. GitHub Actions run #160 passed the complete suite, including C01-C10, on disposable PostgreSQL 17. This remains CI evidence only; no live Supabase migration was applied.
