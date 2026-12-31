@@ -150,6 +150,59 @@ begin
     null;
   end;
 
+  -- Terminal statuses cannot be supplied as the initial row state.
+  begin
+    insert into billing.orders (
+      user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,currency,
+      amount_minor,status,idempotency_key,provider_code,provider_reference,created_at,expires_at
+    ) values (
+      test_user,plan_weekly.id,plan_weekly.code,plan_weekly.duration_days,'GA','XAF',
+      1000,'cancelled','hardening-initial-terminal-order','test_provider','hardening-terminal-order-ref',
+      now_value,now_value+interval '30 minutes'
+    );
+    raise exception 'TEST FAILURE: terminal order initial state accepted';
+  exception when check_violation then
+    null;
+  end;
+
+  begin
+    insert into billing.transactions (
+      order_id,provider_code,provider_transaction_id,amount_minor,currency,status,created_at
+    ) values (
+      unpaid_order,'test_provider','hardening-initial-failed-tx',1000,'XAF','failed',now_value
+    );
+    raise exception 'TEST FAILURE: terminal transaction initial state accepted';
+  exception when check_violation then
+    null;
+  end;
+
+  begin
+    insert into billing.provider_events (
+      provider_code,provider_event_id,order_id,payload_digest,processing_status,processed_at
+    ) values (
+      'test_provider','hardening-initial-processed-event',order_a,repeat('b',64),'processed',now_value
+    );
+    raise exception 'TEST FAILURE: processed event initial state accepted';
+  exception when check_violation then
+    null;
+  end;
+
+  -- A provider refund ID can be attached once but cannot later be reassigned.
+  insert into billing.refunds (
+    transaction_id,idempotency_key,amount_minor,currency,status,reason_code
+  ) values (
+    tx_a,'hardening-refund-key-000001',100,'XAF','requested','test_identity'
+  );
+  update billing.refunds set provider_refund_id='hardening-provider-refund-001'
+   where transaction_id=tx_a;
+  begin
+    update billing.refunds set provider_refund_id='hardening-provider-refund-002'
+     where transaction_id=tx_a;
+    raise exception 'TEST FAILURE: provider refund identity changed';
+  exception when check_violation then
+    null;
+  end;
+
   raise notice 'PASS: v2 blocks unsupported paid/succeeded initial states and protects financial identity bindings';
 end;
 $test$;
