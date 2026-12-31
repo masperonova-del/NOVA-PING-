@@ -1,0 +1,14 @@
+import { withSupabase } from "npm:@supabase/server@1.10.0";
+import { methodNotAllowed, rpcResponse } from "../_shared/billing-http.ts";
+
+export default {
+  fetch: withSupabase({ auth: "user" }, async (req, ctx) => {
+    const methodError = methodNotAllowed(req);
+    if (methodError) return methodError;
+
+    const result = await ctx.supabase.rpc("billing_get_subscription_v1");
+    return rpcResponse(result, "subscription_unavailable", (data) => ({
+      subscription: data ?? null,
+    }));
+  }),
+};

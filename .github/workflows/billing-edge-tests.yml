@@ -1,0 +1,25 @@
+name: Billing Edge Tests
+on:
+  push:
+    branches: [ "feature/nova-pay-core-v1" ]
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "supabase/functions/**"
+      - ".github/workflows/billing-edge-tests.yml"
+permissions:
+  contents: read
+jobs:
+  billing-edge-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Set up Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: 2.9.10
+      - name: Type-check billing Edge Function entrypoints and tests
+        run: deno check supabase/functions/billing-plans/index.ts supabase/functions/billing-subscription/index.ts supabase/functions/billing-history/index.ts supabase/functions/_shared/billing-http.ts supabase/functions/_tests/billing-http_test.ts supabase/functions/_tests/billing-edge-integration_test.ts supabase/functions/_tests/utils/supabase_env.ts
+      - name: Run billing Edge tests
+        run: deno test --allow-read --allow-env supabase/functions/_tests/
