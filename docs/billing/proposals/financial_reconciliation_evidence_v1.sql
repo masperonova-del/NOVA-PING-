@@ -239,7 +239,7 @@ begin
 
   -- FRC-06: capture identity is unique within provider/account/environment.
   insert into billing.transactions (
-    id, order_id, provider_code, provider_account_key, provider_environment,
+    id, order_id, checkout_session_id, provider_code, provider_account_key, provider_environment,
     provider_transaction_id, amount_minor, currency, status
   ) values (
     bad_tx_id, order_id_value, session_id_value, 'test_provider', 'merchant_sandbox_01',
