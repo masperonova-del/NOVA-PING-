@@ -182,4 +182,47 @@ grant execute on function billing.create_order_v1(
   uuid, text, text, smallint, text
 ) to service_role;
 
+
+-- Public-schema RPC bridge for the Edge Function. The underlying billing
+-- schema remains non-public; only service_role can invoke this wrapper.
+-- SECURITY INVOKER means the caller must also hold EXECUTE on the inner
+-- billing routine, which is granted only to service_role.
+create or replace function public.billing_create_order_v1(
+  p_user_id uuid,
+  p_plan_code text,
+  p_idempotency_key text,
+  p_request_fingerprint_version smallint,
+  p_request_fingerprint text
+)
+returns table (
+  order_id uuid,
+  order_status text,
+  market_code character(2),
+  currency character(3),
+  amount_minor bigint,
+  expires_at timestamptz,
+  replayed boolean
+)
+language sql
+security invoker
+set search_path = pg_catalog
+as $function$
+  select *
+    from billing.create_order_v1(
+      p_user_id,
+      p_plan_code,
+      p_idempotency_key,
+      p_request_fingerprint_version,
+      p_request_fingerprint
+    );
+$function$;
+
+revoke all on function public.billing_create_order_v1(
+  uuid, text, text, smallint, text
+) from public, anon, authenticated;
+
+grant execute on function public.billing_create_order_v1(
+  uuid, text, text, smallint, text
+) to service_role;
+
 commit;
