@@ -130,6 +130,8 @@ Refund creation and provider refund outcomes need a separately designed, idempot
 
 Tests must run only against disposable PostgreSQL/Supabase test infrastructure. Do not use production credentials or live payment-provider accounts.
 
+A dedicated acceptance script has been added at [test_core_billing_least_privilege_v1.py](./test_core_billing_least_privilege_v1.py). It checks the target direct-write privilege matrix, attempts real `service_role` INSERT/UPDATE statements under `SET LOCAL ROLE`, and verifies that checkout reservation and verified-capture finalization remain service-role-only. It is intentionally not wired into the current CI runner and must not be enabled until the future grants migration is present; on the current schema, its direct-write assertions are expected to fail.
+
 ### Direct-write denial tests
 
 After the new grants are installed, prove that `service_role` cannot directly:
