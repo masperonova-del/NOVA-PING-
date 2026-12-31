@@ -72,7 +72,7 @@ begin
     insert into billing.transactions (
       order_id,provider_code,provider_transaction_id,amount_minor,currency,status,verified_at,created_at
     ) values (
-      unpaid_order,'test_provider','hardening-invalid-success-tx',1000,'XAF','succeeded',now_value,now_value
+      unpaid_order,'test_provider','hardening-invalid-success-tx',1000,'XAF','succeeded',null,now_value
     );
     set constraints all immediate;
     raise exception 'TEST FAILURE: succeeded transaction against unpaid order committed';
