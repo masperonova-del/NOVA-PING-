@@ -11,10 +11,17 @@ class RadioSignalReadingTest {
         assertEquals(3, reading.level)
     }
 
-    @Test fun marksOldCachedReadingAsStale() {
+    @Test fun marksOldReadingAsStale() {
         val reading = RadioSignalReading.from(2, 1_000L, 32_001L, 30_000L)
         assertEquals(RadioSignalReading.Availability.STALE, reading.availability)
         assertEquals(2, reading.level)
+    }
+
+    @Test fun cachedModemReadingHasUnknownAge() {
+        val reading = RadioSignalReading.cached(2)
+        assertEquals(RadioSignalReading.Availability.AGE_UNKNOWN, reading.availability)
+        assertEquals(2, reading.level)
+        assertNull(reading.observedAtElapsedMs)
     }
 
     @Test fun reportsMissingSignalAsUnavailable() {
@@ -25,6 +32,12 @@ class RadioSignalReadingTest {
 
     @Test fun rejectsOutOfRangeSignalLevel() {
         val reading = RadioSignalReading.from(5, 1_000L, 2_000L, 30_000L)
+        assertEquals(RadioSignalReading.Availability.INVALID, reading.availability)
+        assertNull(reading.level)
+    }
+
+    @Test fun rejectsOutOfRangeCachedLevel() {
+        val reading = RadioSignalReading.cached(-1)
         assertEquals(RadioSignalReading.Availability.INVALID, reading.availability)
         assertNull(reading.level)
     }
