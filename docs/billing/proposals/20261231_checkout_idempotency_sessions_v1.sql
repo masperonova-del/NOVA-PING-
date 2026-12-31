@@ -1,3 +1,4 @@
+-- Proposal-only validation checkpoint after provider guard syntax repair.
 -- PROPOSAL ONLY — NOVA PAY checkout idempotency/session persistence v1.
 -- Store under docs/proposals; DO NOT apply this file to a live Supabase project.
 -- Preconditions: Billing core + integrity + state transitions + hardening v2.
