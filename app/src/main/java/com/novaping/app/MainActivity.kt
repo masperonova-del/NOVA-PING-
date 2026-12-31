@@ -2717,13 +2717,26 @@ class MainActivity : Activity() {
                     val targetCard = card()
                     targetCard.addView(label(outcome.target.name, 14f, Color.WHITE, true, Gravity.START))
                     val assessment = DiagnosticEngine.assess(metrics, outcome.roundMedians)
+                    val assessmentColor = if (assessment.label == "Régulier") {
+                        NovaVisualTokens.statusSuccess
+                    } else {
+                        NovaVisualTokens.statusWarning
+                    }
                     targetCard.addView(label(
-                        "Régularité observée : ${assessment.label}",
-                        13f,
-                        if (assessment.label == "Régulier") Color.rgb(100, 210, 150) else accentColor,
+                        "RÉGULARITÉ OBSERVÉE  •  ${assessment.label}",
+                        11f,
+                        assessmentColor,
                         true,
                         Gravity.START
-                    ).apply { setPadding(0, dp(7), 0, 0) })
+                    ).apply {
+                        setPadding(dp(10), dp(8), dp(10), dp(8))
+                        letterSpacing = 0.035f
+                        background = GradientDrawable().apply {
+                            setColor(Color.argb(20, Color.red(assessmentColor), Color.green(assessmentColor), Color.blue(assessmentColor)))
+                            cornerRadius = dp(NovaVisualTokens.radiusSmallDp).toFloat()
+                            setStroke(dp(1), Color.argb(90, Color.red(assessmentColor), Color.green(assessmentColor), Color.blue(assessmentColor)))
+                        }
+                    })
                     targetCard.addView(label(
                         assessment.explanation,
                         12f, mutedColor, false, Gravity.START
@@ -2751,12 +2764,12 @@ class MainActivity : Activity() {
                         "Médiane globale : ${metrics.medianMs} ms\nP95 observé : ${metrics.p95Ms} ms\nVariation moyenne entre réponses réussies : ${metrics.jitterMs} ms\n$failureLine\n$cycleLine\n$spreadLine"
                     }
                     targetCard.addView(label(
-                        detail, 13f,
-                        if (metrics == null) Color.rgb(255, 150, 130) else mutedColor,
+                        detail, 12f,
+                        if (metrics == null) NovaVisualTokens.statusError else mutedColor,
                         false, Gravity.START
                     ).apply {
-                        setPadding(dp(10), dp(10), dp(10), dp(10))
-                        setLineSpacing(dp(3).toFloat(), 1f)
+                        setPadding(dp(12), dp(12), dp(12), dp(12))
+                        setLineSpacing(dp(4).toFloat(), 1f)
                         background = resultDetailBackground()
                     })
                     resultsContainer.addView(targetCard)
@@ -3865,18 +3878,22 @@ class MainActivity : Activity() {
         val tile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            minimumHeight = dp(58)
-            setPadding(dp(10), dp(9), dp(8), dp(9))
+            minimumHeight = dp(66)
+            setPadding(dp(11), dp(10), dp(9), dp(10))
             background = GradientDrawable().apply {
                 setColor(NovaVisualTokens.panelRaised)
                 cornerRadius = dp(NovaVisualTokens.radiusMetricDp).toFloat()
                 setStroke(dp(1), NovaVisualTokens.borderStrong)
             }
         }
-        tile.addView(label(title, 9f, mutedColor, true, Gravity.START))
-        val value = label(initialValue, 12f, Color.WHITE, true, Gravity.START).apply {
-            setPadding(0, dp(4), 0, 0)
+        tile.addView(label(title, 9f, mutedColor, true, Gravity.START).apply {
+            letterSpacing = 0.055f
+            maxLines = 1
+        })
+        val value = label(initialValue, 14f, Color.WHITE, true, Gravity.START).apply {
+            setPadding(0, dp(5), 0, 0)
             maxLines = 2
+            setLineSpacing(dp(1).toFloat(), 1f)
         }
         tile.addView(value)
         return tile to value
