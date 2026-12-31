@@ -156,7 +156,7 @@ set search_path = pg_catalog
 as $function$
 declare
   source_transaction record;
-  reserved_amount bigint;
+  reserved_amount numeric;
 begin
   -- Serialize all refund reservations for one transaction. This prevents two
   -- concurrent requests from independently observing the same remaining balance.
@@ -178,7 +178,7 @@ begin
     raise exception 'refund currency does not match transaction' using errcode = '23514';
   end if;
 
-  select coalesce(sum(r.amount_minor), 0)::bigint
+  select coalesce(sum(r.amount_minor), 0)
     into reserved_amount
     from billing.refunds as r
    where r.transaction_id = new.transaction_id
