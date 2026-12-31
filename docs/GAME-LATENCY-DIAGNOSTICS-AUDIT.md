@@ -122,3 +122,29 @@ Aucune recommandation de changement de route ne doit être déclenchée sur une 
 La prochaine amélioration techniquement justifiée n'est pas un nouvel algorithme de routage. C'est une couche de diagnostic synchronisée qui compare le ping observé dans le jeu aux mesures indépendantes de plusieurs endpoints et au contexte radio/réseau disponible sur l'appareil.
 
 Le premier livrable doit être une collecte passive et vérifiable. Tant que la base de preuve n'est pas suffisante, NOVA PING doit expliquer l'incertitude plutôt que promettre une optimisation.
+
+
+## 8. Faisabilité radio Android — vérification documentaire
+
+Le manifeste audité ne déclare actuellement que `INTERNET` et `ACCESS_NETWORK_STATE`. Aucun accès téléphonie ou localisation n'est demandé.
+
+Références Android officielles vérifiées pour Android 14 / API 34 :
+- `TelephonyManager.getSignalStrength()` expose le dernier état de signal rapporté par le modem, mais Android précise que cette valeur mise en cache peut ne pas être à jour. Vérifier la présence de `FEATURE_TELEPHONY_RADIO_ACCESS` et traiter `null` comme indisponible.
+- `SignalStrength.getCellSignalStrengths()` peut fournir des mesures typées lorsqu'elles sont disponibles. Pour LTE, `CellSignalStrengthLte` expose notamment RSRP, RSRQ, RSSI et RSSNR ; chaque champ peut être indisponible.
+- `TelephonyManager.requestCellInfoUpdate()` demande les informations des cellules observées et requiert `ACCESS_FINE_LOCATION`. Les demandes sont limitées par Android et les mises à jour ne sont pas garanties ; il faut vérifier l'horodatage de chaque résultat.
+- Les anciennes API `PhoneStateListener` sont dépréciées depuis API 31 au profit de `TelephonyCallback`.
+
+Sources :
+- [TelephonyManager — Android Developers](https://developer.android.com/reference/android/telephony/TelephonyManager)
+- [CellSignalStrengthLte — Android Developers](https://developer.android.com/reference/android/telephony/CellSignalStrengthLte)
+- [PhoneStateListener — Android Developers](https://developer.android.com/reference/android/telephony/PhoneStateListener)
+
+### Décision de confidentialité et de faisabilité
+
+1. Ne pas ajouter `ACCESS_FINE_LOCATION` dans ce jalon uniquement pour obtenir des informations de cellule.
+2. Ne pas collecter d'identifiant de cellule, d'identifiant d'abonné, de numéro de téléphone ou de localisation.
+3. Étudier d'abord si une lecture de force du signal sans données d'identité de cellule est accessible sur cet appareil et avec les permissions minimales. Ne pas demander `READ_PHONE_STATE` ou une autre permission sans confirmer qu'elle est indispensable et expliquer son utilité à l'utilisateur.
+4. Si le constructeur ou Android ne fournit pas la mesure, afficher « mesure radio indisponible » plutôt que demander des permissions plus larges ou inventer une valeur.
+5. Toute collecte éventuelle doit être déclenchée explicitement, visible, limitée à la session de diagnostic et conservée localement.
+
+**État :** faisabilité API documentée, mais disponibilité réelle sur le TECNO CK6 non vérifiée. Aucun changement de manifeste ni de code n'a été effectué. La validation appareil est obligatoire avant de décider d'implémenter ce collecteur.
