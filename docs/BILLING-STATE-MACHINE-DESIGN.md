@@ -171,3 +171,35 @@ This design is not yet a migration or endpoint. Before implementation:
 - Obtain a separate explicit review before any live Supabase migration or provider integration.
 
 No schema changes, live Supabase writes, provider calls, Edge deployments, or Android changes are performed by this design document.
+
+
+## 6.1 Hardening v2 follow-up (PR #131)
+
+A separate draft branch, `feature/billing-hardening-v2`, adds a follow-up migration `20261231094000_billing_hardening_v2.sql`. It is intentionally layered after Billing Integrity v1 and is not applied to the deployed Supabase project.
+
+The follow-up adds:
+- Immutable transaction-to-order/provider/amount/currency identity. A provider transaction ID may be assigned once and is immutable thereafter; a verification timestamp is immutable once set.
+- Immutable provider-event order binding once assigned.
+- Immutable subscription owner, plan, source order, and entitlement interval after insertion.
+- Additional order owner/plan snapshot/market immutability after payment activity begins.
+- Initial-state guards preventing unsupported terminal states (for example failed/cancelled/expired/refunded orders and failed/cancelled/refunded transactions); verified `succeeded` captures and `paid` orders are allowed only when deferred consistency checks pass.
+- Deferred commit-time checks: a paid order must have a succeeded/refunded capture; a succeeded transaction must carry verification evidence; a refunded transaction/order must have successful refund totals equal to the capture/order amount.
+- A provider refund ID may be assigned once and cannot later be rebound.
+
+A verified capture may exist while its order remains pending as a recoverable intermediate state; the existing order transition guard still requires a succeeded capture before the order can become paid. This is deliberate so a later server-side reconciliation process can finalize an order after an interrupted local update. The initial-state trigger therefore does not reject `succeeded` transactions or `paid` orders categorically: the deferred consistency checks validate the required verification evidence and matching capture at commit. A directly inserted `paid` order must have its successful capture present in the same committed transaction. This is a schema-level allowance for trusted server-side reconciliation/finalization, not permission for clients to set payment status.
+
+The regression suite `supabase/tests/billing_hardening_v2.sql` covers these additional invariants and is included in the disposable PostgreSQL 17 workflow. CI must pass the full existing suite, including C01-C10, before this follow-up can be considered validated.
+
+This migration is schema hardening only. It does not implement provider authenticity, merchant account verification, a production orchestration worker, outbox dispatch, remote reconciliation, or production refund execution. PR #131 remains a draft targeting `feature/billing-integrity-v1`; no live migration, provider activity, or merge is authorized by this work.
+
+
+The v2 review also closes two additional integrity gaps:
+- A transaction may enter `refunded` only in the same database transaction that moves its parent order to `refunded`. A paid order must still reference a `succeeded` capture; a refunded capture cannot leave its order marked paid.
+- Orders, transactions, provider events, subscriptions, and refunds are append/transition-only: row deletion is rejected by triggers, and `service_role` is explicitly denied `DELETE` and `TRUNCATE` on those five ledger tables. This prevents deletion from bypassing deferred consistency checks.
+
+The C05 test now commits the transaction/order refund transition atomically, matching the deferred cross-row invariant. The hardening regression suite also tests rejection of a refunded-transaction/paid-order mismatch, ledger row deletion, and retained `service_role` bulk-delete privileges. GitHub Actions run #160 passed the complete suite, including C01-C10, on disposable PostgreSQL 17. This remains CI evidence only; no live Supabase migration was applied.
+
+
+The final static review also freezes the order price/idempotency/lifecycle snapshot at creation, permits provider identifiers to be assigned once but not rebound, and protects provider-event audit metadata/timestamps and refund reason/creation metadata from rewriting. Transaction and subscription creation timestamps are likewise immutable. The corresponding negative-path cases are included in `billing_hardening_v2.sql`.
+
+GitHub Actions run #164 passed the full Billing SQL suite and C01-C10 concurrency suite on disposable PostgreSQL 17 at code commit `63ac8509aa275092cbfd4f2d96eba6f887d88088`. The review remains source-and-test based; it does not include a live catalog/ACL inspection or provider integration assessment.

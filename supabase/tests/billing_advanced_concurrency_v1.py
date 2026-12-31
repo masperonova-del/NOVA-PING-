@@ -497,8 +497,10 @@ def test_c05():
     # Only after both full-amount refund results are committed may the local
     # capture and order transition to refunded.
     run(f"""
+      begin;
       update billing.transactions set status='refunded' where id='{transaction}';
       update billing.orders set status='refunded' where id='{order}';
+      commit;
     """, app="billing_c05_finalize")
     final_state = scalar(f"""
       select (select status from billing.transactions where id='{transaction}') || ':' ||
