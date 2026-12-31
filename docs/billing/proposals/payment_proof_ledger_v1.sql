@@ -157,7 +157,7 @@ begin
     user_id, plan_id, source_order_id, status, starts_at, ends_at
   ) values (
     test_user, plan_id_value, order_id_value, 'active',
-    pg_catalog.clock_timestamp(), pg_catalog.clock_timestamp() + interval '7 days'
+    now_value, now_value + interval '7 days'
   );
 
   insert into billing.payment_finalizations (
