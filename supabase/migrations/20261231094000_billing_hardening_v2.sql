@@ -1,0 +1,203 @@
+-- NOVA PING Billing hardening v2.
+-- Adds immutable financial identity bindings and deferred consistency checks for
+-- success/refund states inserted directly rather than reached through UPDATE.
+-- This remains schema protection only: no provider, webhook, checkout, worker,
+-- outbox, or real payment execution is introduced.
+
+create or replace function billing.guard_order_identity_immutability_v2()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+begin
+  if (
+    new.user_id is distinct from old.user_id
+    or new.plan_id is distinct from old.plan_id
+    or new.plan_code_snapshot is distinct from old.plan_code_snapshot
+    or new.duration_days_snapshot is distinct from old.duration_days_snapshot
+    or new.market_code is distinct from old.market_code
+  ) and (
+    old.status <> 'created'
+    or exists (select 1 from billing.transactions t where t.order_id = old.id)
+    or exists (select 1 from billing.provider_events e where e.order_id = old.id)
+  ) then
+    raise exception 'order owner, plan snapshot and market are immutable after payment activity begins'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$function$;
+
+create trigger orders_identity_immutable_v2
+before update of user_id, plan_id, plan_code_snapshot, duration_days_snapshot, market_code
+on billing.orders
+for each row execute function billing.guard_order_identity_immutability_v2();
+
+create or replace function billing.guard_transaction_identity_immutability_v2()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+begin
+  if new.order_id is distinct from old.order_id
+     or new.provider_code is distinct from old.provider_code
+     or new.amount_minor is distinct from old.amount_minor
+     or new.currency is distinct from old.currency then
+    raise exception 'transaction order and financial identity are immutable'
+      using errcode = '23514';
+  end if;
+
+  if old.provider_transaction_id is not null
+     and new.provider_transaction_id is distinct from old.provider_transaction_id then
+    raise exception 'provider transaction identity is immutable once assigned'
+      using errcode = '23514';
+  end if;
+
+  if old.verified_at is not null and new.verified_at is distinct from old.verified_at then
+    raise exception 'transaction verification timestamp is immutable once assigned'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$function$;
+
+create trigger transactions_identity_immutable_v2
+before update of order_id, provider_code, provider_transaction_id, amount_minor, currency, verified_at
+on billing.transactions
+for each row execute function billing.guard_transaction_identity_immutability_v2();
+
+create or replace function billing.guard_provider_event_order_binding_v2()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+begin
+  if old.order_id is not null and new.order_id is distinct from old.order_id then
+    raise exception 'provider event order binding is immutable once assigned'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$function$;
+
+create trigger provider_events_order_binding_immutable_v2
+before update of order_id on billing.provider_events
+for each row execute function billing.guard_provider_event_order_binding_v2();
+
+create or replace function billing.guard_subscription_period_immutability_v2()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+begin
+  if new.user_id is distinct from old.user_id
+     or new.plan_id is distinct from old.plan_id
+     or new.source_order_id is distinct from old.source_order_id
+     or new.starts_at is distinct from old.starts_at
+     or new.ends_at is distinct from old.ends_at then
+    raise exception 'subscription owner, plan, source order and entitlement period are immutable'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$function$;
+
+create trigger subscriptions_period_immutable_v2
+before update of user_id, plan_id, source_order_id, starts_at, ends_at
+on billing.subscriptions
+for each row execute function billing.guard_subscription_period_immutability_v2();
+
+create or replace function billing.validate_initial_success_state_v2()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+declare
+  target_order_id uuid;
+  target_amount bigint;
+  successful_refunds numeric;
+begin
+  if tg_table_name = 'orders' then
+    if new.status = 'paid' then
+      if new.paid_at is null or not exists (
+        select 1 from billing.transactions t
+         where t.order_id = new.id and t.status in ('succeeded', 'refunded')
+      ) then
+        raise exception 'paid order requires a successful capture transaction'
+          using errcode = '23514';
+      end if;
+    elsif new.status = 'refunded' then
+      select coalesce(sum(r.amount_minor), 0)
+        into successful_refunds
+        from billing.transactions t
+        join billing.refunds r on r.transaction_id = t.id
+       where t.order_id = new.id and r.status = 'succeeded';
+
+      if successful_refunds <> new.amount_minor
+         or not exists (
+           select 1 from billing.transactions t
+            where t.order_id = new.id and t.status = 'refunded'
+         ) then
+        raise exception 'refunded order requires a fully refunded capture'
+          using errcode = '23514';
+      end if;
+    end if;
+
+  elsif tg_table_name = 'transactions' then
+    if new.status = 'succeeded' then
+      if new.verified_at is null or not exists (
+        select 1 from billing.orders o
+         where o.id = new.order_id and o.status in ('paid', 'refunded')
+      ) then
+        raise exception 'successful transaction requires a paid order and verification timestamp'
+          using errcode = '23514';
+      end if;
+    elsif new.status = 'refunded' then
+      select coalesce(sum(r.amount_minor), 0)
+        into successful_refunds
+        from billing.refunds r
+       where r.transaction_id = new.id and r.status = 'succeeded';
+
+      if successful_refunds <> new.amount_minor then
+        raise exception 'refunded transaction requires successful refunds equal to capture amount'
+          using errcode = '23514';
+      end if;
+    end if;
+
+  elsif tg_table_name = 'provider_events' then
+    if new.processing_status in ('processed', 'ignored') and new.processed_at is null then
+      raise exception 'terminal provider event requires processed_at'
+        using errcode = '23514';
+    end if;
+  end if;
+
+  return null;
+end;
+$function$;
+
+-- Deferred checks permit a trusted server transaction to insert/update related
+-- order and capture rows in either order, while rejecting inconsistent commits.
+create constraint trigger orders_success_state_v2
+after insert or update of status, paid_at on billing.orders
+deferrable initially deferred
+for each row execute function billing.validate_initial_success_state_v2();
+
+create constraint trigger transactions_success_state_v2
+after insert or update of status, verified_at on billing.transactions
+deferrable initially deferred
+for each row execute function billing.validate_initial_success_state_v2();
+
+create constraint trigger provider_events_terminal_state_v2
+after insert or update of processing_status, processed_at on billing.provider_events
+deferrable initially deferred
+for each row execute function billing.validate_initial_success_state_v2();
+
+revoke all on function billing.guard_order_identity_immutability_v2() from public, anon, authenticated;
+revoke all on function billing.guard_transaction_identity_immutability_v2() from public, anon, authenticated;
+revoke all on function billing.guard_provider_event_order_binding_v2() from public, anon, authenticated;
+revoke all on function billing.guard_subscription_period_immutability_v2() from public, anon, authenticated;
+revoke all on function billing.validate_initial_success_state_v2() from public, anon, authenticated;
