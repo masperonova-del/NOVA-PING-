@@ -383,7 +383,7 @@ The disposable-PostgreSQL suite covers:
 - malformed fingerprint rejection;
 - service-role-only function execution.
 
-The suite is not yet wired into CI and has not been run against a disposable PostgreSQL instance in this checkpoint. It must be run after applying the prerequisite proposals in the documented order. No test result is claimed.
+The suite is now wired into `.github/workflows/nova-pay-checkout-proposal-validation.yml`: CI applies this proposal after the checkout-session proposal and runs the Python acceptance suite against disposable PostgreSQL 17. Run #78 was triggered for the updated workflow and was still in progress at this checkpoint; no passing result is claimed until the W-01 step and the complete job finish successfully.
 
 ### 10.6 Remaining release gates
 
