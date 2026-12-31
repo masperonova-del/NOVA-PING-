@@ -469,7 +469,12 @@ revoke all on table billing.payment_finalizations
 
 grant select, insert on table billing.provider_event_verifications to service_role;
 grant select, insert on table billing.provider_status_observations to service_role;
-grant select, insert on table billing.payment_finalizations to service_role;
+grant select on table billing.payment_finalizations to service_role;
+-- Finalization writes are reserved to the SECURITY DEFINER finalizer. The
+-- function owner performs the INSERT; service_role must not bypass its
+-- six-identifier atomic evidence and entitlement protocol.
+revoke insert, update, delete, truncate on table billing.payment_finalizations
+  from service_role;
 
 revoke update, delete, truncate on table billing.provider_event_verifications from service_role;
 revoke update, delete, truncate on table billing.provider_status_observations from service_role;
