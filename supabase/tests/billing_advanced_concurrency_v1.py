@@ -257,7 +257,19 @@ def test_c06():
     )
     gate = start_controller()
     a = start_grant_worker("billing_c06_worker_a", order, gate=True)
-    wait_for_lock("billing_c06_worker_a")
+    read_marker(a, "C06_INSERT_DONE")
+    try:
+        wait_for_lock("billing_c06_worker_a")
+    except RuntimeError as exc:
+        activity = scalar(
+            "select coalesce(state,'') || ':' || coalesce(wait_event_type,'') || ':' || "
+            "coalesce(wait_event,'') || ':' || left(query,180) from pg_stat_activity "
+            "where application_name='billing_c06_worker_a'"
+        )
+        if a.poll() is not None:
+            out, err = a.communicate()
+            raise RuntimeError(f"C06 worker A exited before gate: {out} {err}") from exc
+        raise RuntimeError(f"C06 worker A did not block at advisory gate; activity={activity}") from exc
     b = start_grant_worker("billing_c06_worker_b", order, gate=False)
     wait_for_lock("billing_c06_worker_b")
     release_controller(gate)
@@ -303,6 +315,7 @@ def start_grant_worker(app, order_id, gate=False):
       on conflict (source_order_id) do nothing
       returning id;
     """)
+    p.stdin.write("\\\\echo C06_INSERT_DONE\\n")
     if gate:
         p.stdin.write(f"select pg_advisory_xact_lock({GATE});\\n")
     p.stdin.write(f"select id from billing.subscriptions where source_order_id='{order_id}';\\n")
