@@ -231,6 +231,63 @@ before insert or update of order_id, provider_code, provider_account_key,
 on billing.transactions
 for each row execute function billing.enforce_transaction_provider_scope_v1();
 
+-- Event account/environment must match both the bound order and checkout attempt.
+create or replace function billing.enforce_provider_event_scope_v1()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+declare
+  source_order record;
+  source_session record;
+begin
+  if new.order_id is null then
+    if new.provider_account_key is not null then
+      raise exception 'unmatched provider event cannot claim a resolved account binding'
+        using errcode = '23514';
+    end if;
+    return new;
+  end if;
+
+  select o.provider_code, o.provider_account_key, o.provider_environment
+    into source_order
+    from billing.orders o
+   where o.id = new.order_id;
+
+  if not found
+     or new.provider_code is distinct from source_order.provider_code
+     or new.provider_account_key is distinct from source_order.provider_account_key
+     or new.provider_environment is distinct from source_order.provider_environment then
+    raise exception 'provider event account/environment does not match order'
+      using errcode = '23514';
+  end if;
+
+  if new.checkout_session_id is not null then
+    select s.order_id, s.provider_code, s.provider_account_key, s.provider_environment
+      into source_session
+      from billing.checkout_sessions s
+     where s.id = new.checkout_session_id;
+
+    if not found
+       or source_session.order_id is distinct from new.order_id
+       or source_session.provider_code is distinct from new.provider_code
+       or source_session.provider_account_key is distinct from new.provider_account_key
+       or source_session.provider_environment is distinct from new.provider_environment then
+      raise exception 'provider event does not match checkout attempt account/environment'
+        using errcode = '23514';
+    end if;
+  end if;
+
+  return new;
+end;
+$function$;
+
+create trigger provider_events_provider_scope_guard_v1
+before insert or update of order_id, checkout_session_id, provider_code,
+  provider_account_key, provider_environment
+on billing.provider_events
+for each row execute function billing.enforce_provider_event_scope_v1();
+
 -- 5) Durable one-time finalization ledger. The unique order and capture keys
 -- prevent a second finalization record; subscription source_order_id already
 -- provides a second uniqueness backstop.
@@ -312,6 +369,33 @@ create trigger payment_finalizations_guard_v1
 before insert or update or delete on billing.payment_finalizations
 for each row execute function billing.guard_payment_finalization_v1();
 
+-- The finalization record is accepted only if the entitlement exists by commit.
+-- Deferred evaluation permits order/capture/subscription/finalization to be
+-- written atomically in one transaction, but rejects partial finalization.
+create or replace function billing.validate_finalization_entitlement_v1()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+begin
+  if not exists (
+    select 1
+      from billing.subscriptions s
+     where s.source_order_id = new.order_id
+  ) then
+    raise exception 'payment finalization requires its source-order entitlement'
+      using errcode = '23514';
+  end if;
+  return null;
+end;
+$function$;
+
+create constraint trigger payment_finalization_entitlement_v1
+after insert on billing.payment_finalizations
+deferrable initially deferred
+for each row execute function billing.validate_finalization_entitlement_v1();
+
+
 -- 6) Access: private server-only evidence. RLS is defense in depth; no client
 -- role receives table privileges. Service-role access is still a privileged
 -- server boundary and must be limited to trusted backend code.
@@ -339,6 +423,10 @@ revoke all on function billing.guard_provider_event_verification_v1()
 revoke all on function billing.prevent_proof_ledger_mutation_v1()
   from public, anon, authenticated;
 revoke all on function billing.enforce_transaction_provider_scope_v1()
+  from public, anon, authenticated;
+revoke all on function billing.enforce_provider_event_scope_v1()
+  from public, anon, authenticated;
+revoke all on function billing.validate_finalization_entitlement_v1()
   from public, anon, authenticated;
 revoke all on function billing.guard_payment_finalization_v1()
   from public, anon, authenticated;
