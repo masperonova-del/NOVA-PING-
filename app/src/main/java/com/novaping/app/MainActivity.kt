@@ -3558,22 +3558,35 @@ class MainActivity : Activity() {
 
     private fun loadInstalledLaunchableApps(): List<InstalledLaunchableApp> {
         val launchIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return packageManager.queryIntentActivities(launchIntent, 0)
+        val launchableApps = packageManager.queryIntentActivities(launchIntent, 0)
             .mapNotNull { resolveInfo ->
                 val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
                 val appInfo = activityInfo.applicationInfo
                 if (activityInfo.packageName == packageName) return@mapNotNull null
-                // Keep the main NOVA PING tunnel restricted to apps Android identifies as games.
-                // The broader user-app fallback belongs only to the dedicated WireGuard setup screen.
-                if (appInfo.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) {
-                    return@mapNotNull null
-                }
                 InstalledLaunchableApp(
                     label = resolveInfo.loadLabel(packageManager).toString(),
                     packageName = activityInfo.packageName
-                )
+                ) to appInfo
             }
-            .distinctBy { it.packageName }
+            .distinctBy { it.first.packageName }
+
+        // Prefer apps explicitly categorized by Android as games.
+        val games = launchableApps
+            .filter { (_, appInfo) ->
+                appInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
+            }
+            .map { it.first }
+        if (games.isNotEmpty()) {
+            return games.sortedBy { it.label.lowercase(Locale.getDefault()) }
+        }
+
+        // Some Android/OEM builds do not expose CATEGORY_GAME reliably.
+        // If none are classified, expose launchable user apps as a fallback.
+        return launchableApps
+            .filter { (_, appInfo) ->
+                appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0
+            }
+            .map { it.first }
             .sortedBy { it.label.lowercase(Locale.getDefault()) }
     }
 
