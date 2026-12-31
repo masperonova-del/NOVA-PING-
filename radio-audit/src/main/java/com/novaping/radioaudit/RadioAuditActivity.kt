@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.view.ViewGroup
@@ -24,6 +27,14 @@ class RadioAuditActivity : Activity() {
     private lateinit var stopButton: Button
     private var collector: RadioSignalCollector? = null
     private var sampleCount = 0
+    private var callbackDiagnostics = RadioCallbackDiagnostics.empty()
+    private var collectionStartedAtElapsedMs = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val callbackTimeout = Runnable {
+        if (collector != null && callbackDiagnostics.callbackCount == 0) {
+            diagnostics.append("\\nCallback Android : AUCUN CALLBACK REÇU APRÈS 15 s (collecte toujours active)")
+        }
+    }
 
     private val phoneStatePermission = Manifest.permission.READ_PHONE_STATE
     private val permissionRequestCode = 4102
@@ -135,6 +146,9 @@ class RadioAuditActivity : Activity() {
         if (collector != null) return
         refreshPlatformDiagnostics()
         sampleCount = 0
+        callbackDiagnostics = RadioCallbackDiagnostics.empty()
+        collectionStartedAtElapsedMs = SystemClock.elapsedRealtime()
+        mainHandler.removeCallbacks(callbackTimeout)
         history.text = "En attente de mesures…"
         status.text = "INITIALISATION…"
         startButton.isEnabled = false
@@ -145,6 +159,14 @@ class RadioAuditActivity : Activity() {
         val result = instance.start { reading ->
             runOnUiThread {
                 sampleCount += 1
+                if (reading.availability == RadioSignalReading.Availability.AVAILABLE && reading.receivedAtElapsedMs != null) {
+                    callbackDiagnostics = callbackDiagnostics.record(reading.receivedAtElapsedMs, collectionStartedAtElapsedMs)
+                    mainHandler.removeCallbacks(callbackTimeout)
+                    diagnostics.text = diagnostics.text.toString().substringBefore("\\nCallbacks Android :") +
+                        "\\nCallbacks Android : ${callbackDiagnostics.callbackCount}" +
+                        "\\nDélai du premier callback : ${callbackDiagnostics.firstCallbackDelayMs} ms" +
+                        "\\nIntervalle précédent : ${callbackDiagnostics.lastCallbackIntervalMs?.let { "$it ms" } ?: "—"}"
+                }
                 val value = reading.level
                 level.text = value?.let { "$it / 4" } ?: "Indisponible"
                 val quality = when (value) {
@@ -165,6 +187,9 @@ class RadioAuditActivity : Activity() {
 
         when (result) {
             is RadioSignalCollector.StartResult.Started -> {
+                diagnostics.append("\\nCallbacks Android : 0\\nDélai du premier callback : en attente\\nIntervalle précédent : —")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) mainHandler.postDelayed(callbackTimeout, 15_000L)
+                else diagnostics.append("\\nCallback temps réel : API Android antérieure à 12, non enregistré par ce prototype")
                 status.text = "COLLECTE ACTIVE — en attente de mises à jour Android"
             }
             is RadioSignalCollector.StartResult.Unsupported -> {
@@ -241,6 +266,7 @@ class RadioAuditActivity : Activity() {
     }
 
     private fun stopCollection(message: String) {
+        mainHandler.removeCallbacks(callbackTimeout)
         collector?.close()
         collector = null
         status.text = "ARRÊTÉ"
@@ -250,6 +276,7 @@ class RadioAuditActivity : Activity() {
     }
 
     override fun onStop() {
+        mainHandler.removeCallbacks(callbackTimeout)
         if (collector != null) stopCollection("Collecte arrêtée car l'application est passée en arrière-plan.")
         super.onStop()
     }
