@@ -401,13 +401,125 @@ def test_c04():
 
 
 
+
+def seed_c05_case(label, refund_amounts):
+    user = str(uuid.uuid4())
+    order = str(uuid.uuid4())
+    transaction = str(uuid.uuid4())
+    plan = scalar(PLAN_SQL)
+    sql = f"""
+      insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
+      values ('{user}','authenticated','authenticated','{user}@{label}.test','',now(),now(),now());
+
+      insert into billing.orders(
+        id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,currency,
+        amount_minor,status,idempotency_key,provider_code,provider_reference,created_at,expires_at
+      ) select '{order}','{user}',p.id,p.code,p.duration_days,'GA','XAF',1000,'pending',
+        '{label}-order-idem-0001','test_provider','{label}-order-ref',
+        clock_timestamp(),clock_timestamp()+interval '30 minutes'
+        from billing.plans p where p.id='{plan}';
+
+      insert into billing.transactions(
+        id,order_id,provider_code,provider_transaction_id,amount_minor,currency,status,created_at
+      ) values (
+        '{transaction}','{order}','test_provider','{label}-capture-ref',1000,'XAF','pending',clock_timestamp()
+      );
+
+      update billing.transactions set status='succeeded',verified_at=clock_timestamp()
+       where id='{transaction}';
+      update billing.orders set status='paid',paid_at=clock_timestamp()
+       where id='{order}';
+    """
+    refund_ids = [str(uuid.uuid4()) for _ in refund_amounts]
+    for i, (refund_id, amount) in enumerate(zip(refund_ids, refund_amounts)):
+        sql += f"""
+          insert into billing.refunds(
+            id,transaction_id,idempotency_key,amount_minor,currency,status,reason_code
+          ) values (
+            '{refund_id}','{transaction}','{label}-refund-idem-key-{i+1:02d}',
+            {amount},'XAF','pending','{label}_refund_{i+1}'
+          );
+        """
+    run(sql, app=f"{label}_seed")
+    return order, transaction, refund_ids
+
+def start_refund_worker(app, refund_id, gate=False):
+    env = dict(os.environ, PGAPPNAME=app)
+    p = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
+    p.stdin.write("begin;\n")
+    p.stdin.write(f"update billing.refunds set status='succeeded' where id='{refund_id}' returning id;\n")
+    p.stdin.write("\\echo C05_REFUND_UPDATED\n")
+    if gate:
+        p.stdin.write(f"select pg_advisory_xact_lock({GATE});\n")
+    p.stdin.write("commit;\n")
+    p.stdin.close()
+    return p
+
+def test_c05():
+    # A partial successful refund must not mark the capture or order refunded.
+    partial_order, partial_tx, partial_refunds = seed_c05_case("c05_partial", [400])
+    run(f"update billing.refunds set status='succeeded' where id='{partial_refunds[0]}';",
+        app="billing_c05_partial")
+    partial_state = scalar(f"""
+      select (select status from billing.transactions where id='{partial_tx}') || ':' ||
+             (select status from billing.orders where id='{partial_order}') || ':' ||
+             (select sum(amount_minor) from billing.refunds
+               where transaction_id='{partial_tx}' and status='succeeded')
+    """)
+    if partial_state != "succeeded:paid:400":
+        raise RuntimeError(f"C05 partial refund changed capture/order prematurely: {partial_state}")
+
+    # Two independent refund-result workers complete reservations totaling the
+    # exact capture amount. The parent transaction row lock serializes them.
+    order, transaction, refunds = seed_c05_case("c05_concurrent_full", [600, 400])
+    gate = start_controller()
+    a = start_refund_worker("billing_c05_worker_a", refunds[0], gate=True)
+    read_marker(a, "C05_REFUND_UPDATED")
+    wait_for_lock("billing_c05_worker_a")
+    b = start_refund_worker("billing_c05_worker_b", refunds[1], gate=False)
+    wait_for_lock("billing_c05_worker_b")
+    release_controller(gate)
+    finish(a)
+    finish(b)
+
+    before_finalize = scalar(f"""
+      select (select count(*) from billing.refunds
+               where transaction_id='{transaction}' and status='succeeded') || ':' ||
+             (select sum(amount_minor) from billing.refunds
+               where transaction_id='{transaction}' and status='succeeded') || ':' ||
+             (select status from billing.transactions where id='{transaction}') || ':' ||
+             (select status from billing.orders where id='{order}')
+    """)
+    if before_finalize != "2:1000:succeeded:paid":
+        raise RuntimeError(f"C05 concurrent refund results were inconsistent: {before_finalize}")
+
+    # Only after both full-amount refund results are committed may the local
+    # capture and order transition to refunded.
+    run(f"""
+      update billing.transactions set status='refunded' where id='{transaction}';
+      update billing.orders set status='refunded' where id='{order}';
+    """, app="billing_c05_finalize")
+    final_state = scalar(f"""
+      select (select status from billing.transactions where id='{transaction}') || ':' ||
+             (select status from billing.orders where id='{order}') || ':' ||
+             (select sum(amount_minor) from billing.refunds
+               where transaction_id='{transaction}' and status='succeeded')
+    """)
+    if final_state != "refunded:refunded:1000":
+        raise RuntimeError(f"C05 full refund did not finalize consistently: {final_state}")
+
+    print("PASS C05: partial refund leaves capture/order active; two concurrent full-refund results serialize and finalize exactly once")
+
+
 def main():
     test_c01()
     test_c02()
     test_c03()
     test_c06()
     test_c04()
-    print("PASS: C01/C02/C03/C04/C06 advanced concurrency tests ran only against disposable PostgreSQL.")
+    test_c05()
+    print("PASS: C01/C02/C03/C04/C05/C06 advanced concurrency tests ran only against disposable PostgreSQL.")
 
 if __name__ == "__main__":
     main()
