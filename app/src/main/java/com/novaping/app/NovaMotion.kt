@@ -58,6 +58,28 @@ internal object NovaMotion {
         }
     }
 
+    /** Reveal a page after its visibility has been switched on by navigation. */
+    fun reveal(view: View, offsetPx: Float, durationMs: Long = 180L) {
+        view.animate().cancel()
+        if (!canAnimate(view)) {
+            view.alpha = 1f
+            view.translationY = 0f
+            return
+        }
+        view.alpha = 0f
+        view.translationY = offsetPx
+        view.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay(0L)
+            .setDuration(durationMs)
+            .withEndAction {
+                view.alpha = 1f
+                view.translationY = 0f
+            }
+            .start()
+    }
+
     /** A short tactile emphasis for an explicit UI interaction only. */
     fun pulse(view: View) {
         if (!canAnimate(view)) return
