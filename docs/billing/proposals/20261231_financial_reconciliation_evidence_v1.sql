@@ -77,7 +77,7 @@ begin
       using errcode = '23514';
   end if;
 
-  select x.provider_code, x.provider_account_key, x.provider_environment,
+  select x.id as order_row_id, x.provider_code, x.provider_account_key, x.provider_environment,
          x.amount_minor, x.currency, x.status
     into o
     from billing.orders x
@@ -112,7 +112,7 @@ begin
    where x.id = new.transaction_id
    for update;
 
-  if o.order_id is null
+  if o.order_row_id is null
      or s.order_id is distinct from new.order_id
      or e.order_id is distinct from new.order_id
      or e.checkout_session_id is distinct from new.checkout_session_id
