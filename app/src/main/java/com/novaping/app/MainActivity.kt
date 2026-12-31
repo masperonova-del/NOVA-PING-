@@ -568,7 +568,11 @@ class MainActivity : Activity() {
         val gameCard = card()
         gameCard.addView(label("Sélectionne ton jeu", 14f, Color.WHITE, true, Gravity.START))
         gameSpinner = Spinner(this).apply {
-            adapter = gameSelectionAdapter(GameCatalog.profiles.map { it.displayName })
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                GameCatalog.profiles.map { it.displayName }
+            )
         }
         gameCard.addView(gameSpinner)
         val gameEvidenceStatus = label("", 13f, Color.WHITE, true, Gravity.START).apply {
@@ -763,8 +767,10 @@ class MainActivity : Activity() {
         ).apply { setPadding(0, dp(6), 0, dp(10)) })
         installedGameApps = loadInstalledLaunchableApps()
         vpnGameSpinner = Spinner(this).apply {
-            adapter = gameSelectionAdapter(
-                installedGameApps.map { it.label }.ifEmpty { listOf("Aucune application de jeu détectée") }
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                installedGameApps.map { it.label }
             )
             isEnabled = installedGameApps.isNotEmpty()
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
@@ -3552,22 +3558,35 @@ class MainActivity : Activity() {
 
     private fun loadInstalledLaunchableApps(): List<InstalledLaunchableApp> {
         val launchIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return packageManager.queryIntentActivities(launchIntent, 0)
+        val launchableApps = packageManager.queryIntentActivities(launchIntent, 0)
             .mapNotNull { resolveInfo ->
                 val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
                 val appInfo = activityInfo.applicationInfo
                 if (activityInfo.packageName == packageName) return@mapNotNull null
-                // Keep the main NOVA PING tunnel restricted to apps Android identifies as games.
-                // The broader user-app fallback belongs only to the dedicated WireGuard setup screen.
-                if (appInfo.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) {
-                    return@mapNotNull null
-                }
                 InstalledLaunchableApp(
                     label = resolveInfo.loadLabel(packageManager).toString(),
                     packageName = activityInfo.packageName
-                )
+                ) to appInfo
             }
-            .distinctBy { it.packageName }
+            .distinctBy { it.first.packageName }
+
+        // Prefer apps explicitly categorized by Android as games.
+        val games = launchableApps
+            .filter { (_, appInfo) ->
+                appInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
+            }
+            .map { it.first }
+        if (games.isNotEmpty()) {
+            return games.sortedBy { it.label.lowercase(Locale.getDefault()) }
+        }
+
+        // Some Android/OEM builds do not expose CATEGORY_GAME reliably.
+        // If none are classified, expose launchable user apps as a fallback.
+        return launchableApps
+            .filter { (_, appInfo) ->
+                appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0
+            }
+            .map { it.first }
             .sortedBy { it.label.lowercase(Locale.getDefault()) }
     }
 
@@ -3904,27 +3923,6 @@ class MainActivity : Activity() {
             vpnConsentStatus.text = "Impossible d'arrêter le tunnel : ${error.message ?: "erreur Android"}"
         }
     }
-
-    /** Renders game choices explicitly so Android theme defaults cannot hide their text. */
-    private fun gameSelectionAdapter(items: List<String>): ArrayAdapter<String> =
-        object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items) {
-            private fun gameTextView(convertView: View?, parent: ViewGroup, position: Int): TextView =
-                (convertView as? TextView ?: TextView(this@MainActivity)).apply {
-                    text = getItem(position).orEmpty()
-                    setTextColor(NovaVisualTokens.textPrimary)
-                    textSize = 14f
-                    gravity = Gravity.CENTER_VERTICAL
-                    minHeight = dp(48)
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
-                    maxLines = 1
-                }
-
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
-                gameTextView(convertView, parent, position)
-
-            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
-                gameTextView(convertView, parent, position)
-        }
 
     private fun dashboardMetric(title: String, initialValue: String): Pair<LinearLayout, TextView> {
         val tile = LinearLayout(this).apply {
