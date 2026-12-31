@@ -1,4 +1,4 @@
-import { withSupabase } from "npm:@supabase/server@1";
+import { withSupabase } from "npm:@supabase/server@1.10.0";
 import {
   jsonResponse,
   methodNotAllowed,
