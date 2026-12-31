@@ -108,9 +108,9 @@ Before any write endpoint is approved, tests must prove:
 
 Migration `20261231093000_billing_state_transitions_v1.sql` now implements the structural transition guards for orders, transactions, refunds, and provider events. It rejects unlisted transitions, prevents terminal-state reopening, requires a succeeded capture before an order can move to paid, requires successful refunds to cover the full capture before a transaction/order can move to refunded, and protects provider-event identity/digest and refund identity/terms from mutation.
 
-The PostgreSQL 17 regression suite includes `supabase/tests/billing_state_transitions_v1.sql` and the two-session harness `supabase/tests/billing_concurrency_v1.py`. The harness starts independent `psql` processes and exercises competing refund reservations, duplicate provider-event identities, and competing successful captures against disposable PostgreSQL only. Run `52946496873` passed on HEAD `31ccd5bd0bc9eeb73f0cb25c1138a1fb196e3e1d`, including all three concurrency scenarios.
+The PostgreSQL 17 regression suite includes `supabase/tests/billing_state_transitions_v1.sql`, the two-session harness `supabase/tests/billing_concurrency_v1.py`, and `supabase/tests/billing_atomic_orchestration_v1.sql`. The concurrency harness exercises competing refund reservations, duplicate provider-event identities, and competing successful captures. The atomic test defines a session-local `pg_temp` simulation (not a production function or endpoint), injects failures after event claim, capture, order payment, entitlement creation, and event finalization, and checks that every intermediate write rolls back. It also checks exact-event replay and digest mismatch rejection. Earlier concurrency run `52946496873` passed on HEAD `31ccd5bd0bc9eeb73f0cb25c1138a1fb196e3e1d`; the new atomic suite is awaiting CI.
 
-These guards do not authenticate a provider, verify a merchant account, prove that a provider response is genuine, or make separate database writes atomic. A trusted server-side orchestration operation is still absent. The guards are therefore not permission to enable checkout, webhook, refund, or entitlement write endpoints.
+The test-only orchestration simulation demonstrates PostgreSQL transaction rollback and event replay mechanics, but it is deliberately not a production implementation. It does not authenticate a provider, verify merchant-account identity, prove a provider response genuine, or implement a remote status lookup/reconciliation flow. A trusted server-side orchestration operation remains absent. The product rule for extending an already-active subscription is also unresolved; the test covers only a new entitlement from one paid order. These tests are not permission to enable checkout, webhook, refund, or entitlement write endpoints.
 
 ## 7. Implementation gates
 
@@ -120,8 +120,8 @@ This design is not yet a migration or endpoint. Before implementation:
 - Obtain authoritative provider documentation for webhook signatures, merchant/account identifiers, event ordering, retries, refund semantics, and status lookup.
 - Resolve the existing product policy for extending an already-active subscription.
 - Confirm the exact transition semantics against the selected provider's real state model.
-- Implement the transition guards and orchestration only on a disposable PostgreSQL/Supabase test environment first.
-- Add two-session concurrency tests and rollback injection tests; sequential SQL tests are not sufficient.
+- Implement and review any future provider-specific orchestration only after authoritative provider and merchant-account requirements are available; keep its first implementation on disposable PostgreSQL/Supabase test infrastructure.
+- The current two-session concurrency tests and rollback-injection simulation are test evidence only, not provider integration or a production orchestration implementation.
 - Run the complete migration suite, SQL regression tests, and Supabase security review.
 - Obtain a separate explicit review before any live Supabase migration or provider integration.
 
