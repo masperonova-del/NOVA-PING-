@@ -609,6 +609,163 @@ def test_c08():
     print("PASS C08: client loss at five pre-commit checkpoints rolls back every write")
     print("PASS C08: committed transaction survives lost client response; retry returns same entitlement without duplicates")
 
+
+
+def seed_c10_case(label):
+    user, order, events, digests = seed_case(label, 2)
+    transaction = str(uuid.uuid4())
+    subscription = str(uuid.uuid4())
+    refunds = [str(uuid.uuid4()), str(uuid.uuid4())]
+    run(f"""
+      insert into billing.transactions(
+        id,order_id,provider_code,provider_transaction_id,amount_minor,currency,status,created_at
+      ) values (
+        '{transaction}','{order}','test_provider','{label}-capture-ref',1000,'XAF','pending',clock_timestamp()
+      );
+      update billing.transactions set status='succeeded',verified_at=clock_timestamp()
+       where id='{transaction}';
+      update billing.orders set status='paid',paid_at=clock_timestamp()
+       where id='{order}' and status='pending';
+      insert into billing.subscriptions(
+        id,user_id,plan_id,source_order_id,status,starts_at,ends_at
+      ) select '{subscription}',user_id,plan_id,id,'active',clock_timestamp(),
+               clock_timestamp()+make_interval(days=>duration_days_snapshot::integer)
+          from billing.orders where id='{order}';
+      insert into billing.refunds(
+        id,transaction_id,idempotency_key,amount_minor,currency,status,reason_code
+      ) values
+        ('{refunds[0]}','{transaction}','{label}-refund-idem-01',500,'XAF','pending','{label}_refund_1'),
+        ('{refunds[1]}','{transaction}','{label}-refund-idem-02',500,'XAF','pending','{label}_refund_2');
+    """, app=f"{label}_seed")
+    return order, transaction, events, refunds, subscription
+
+def start_c10_ordered_worker(app, event_id, order_id, refund_id, subscription_id, gate=False):
+    env = dict(os.environ, PGAPPNAME=app)
+    p = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
+    p.stdin.write("\\\\set VERBOSITY verbose\\n")
+    p.stdin.write("begin;\\n")
+    p.stdin.write(
+        f"update billing.provider_events set processing_status='processing' where id='{event_id}';\\n"
+    )
+    p.stdin.write(f"select id from billing.orders where id='{order_id}' for update;\\n")
+    p.stdin.write("\\\\echo C10_ORDER_LOCKED\\n")
+    if gate:
+        p.stdin.write(f"select pg_advisory_xact_lock({GATE});\\n")
+    p.stdin.write(f"update billing.refunds set status='succeeded' where id='{refund_id}';\\n")
+    p.stdin.write(
+        f"select id from billing.subscriptions where id='{subscription_id}' for update;\\n"
+    )
+    p.stdin.write("\\\\echo C10_ORDERED_DONE\\n")
+    p.stdin.write("commit;\\n")
+    p.stdin.close()
+    return p
+
+def test_c10():
+    # Valid global order: event -> order -> refund row -> transaction row
+    # (acquired by the refund reservation trigger) -> subscription.
+    order, transaction, events, refunds, subscription = seed_c10_case("c10_ordered")
+    gate = start_controller()
+    a = start_c10_ordered_worker(
+        "billing_c10_ordered_a", events[0], order, refunds[0], subscription, gate=True
+    )
+    read_marker(a, "C10_ORDER_LOCKED")
+    wait_for_lock("billing_c10_ordered_a")
+    b = start_c10_ordered_worker(
+        "billing_c10_ordered_b", events[1], order, refunds[1], subscription, gate=False
+    )
+    wait_for_lock("billing_c10_ordered_b")
+    release_controller(gate)
+    finish(a)
+    finish(b)
+    ordered_state = scalar(f"""
+      select
+        (select count(*) from billing.refunds
+          where transaction_id='{transaction}' and status='succeeded') || ':' ||
+        (select sum(amount_minor) from billing.refunds
+          where transaction_id='{transaction}' and status='succeeded') || ':' ||
+        (select status from billing.transactions where id='{transaction}') || ':' ||
+        (select status from billing.orders where id='{order}') || ':' ||
+        (select count(*) from billing.subscriptions where id='{subscription}') || ':' ||
+        (select count(*) from billing.provider_events
+          where id in ('{events[0]}','{events[1]}') and processing_status='processing')
+    """)
+    if ordered_state != "2:1000:succeeded:paid:1:2":
+        raise RuntimeError(f"C10 consistent lock order produced unexpected state: {ordered_state}")
+    print("PASS C10: two independent workers follow event/order/refund/transaction/subscription order without deadlock")
+
+    # Deliberately reversed path: A locks refund then waits for transaction;
+    # B locks transaction then waits for refund. PostgreSQL must detect the
+    # cycle and abort one whole transaction with SQLSTATE 40P01.
+    _, deadlock_tx, _, deadlock_refunds, _ = seed_c10_case("c10_deadlock_probe")
+    refund_id = deadlock_refunds[0]
+    baseline_version = scalar(
+        f"select refund_reservation_version from billing.transactions where id='{deadlock_tx}'"
+    )
+    gate = start_controller()
+    env_a = dict(os.environ, PGAPPNAME="billing_c10_deadlock_a")
+    a = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, bufsize=1, env=env_a)
+    a.stdin.write("\\\\set VERBOSITY verbose\\n")
+    a.stdin.write("begin;\\n")
+    a.stdin.write(f"select id from billing.refunds where id='{refund_id}' for update;\\n")
+    a.stdin.write("\\\\echo C10_A_REFUND_LOCKED\\n")
+    a.stdin.write(f"select pg_advisory_xact_lock({GATE});\\n")
+    a.stdin.write(
+        f"update billing.transactions set refund_reservation_version=refund_reservation_version+1 "
+        f"where id='{deadlock_tx}';\\n"
+    )
+    a.stdin.write("commit;\\n")
+    a.stdin.close()
+    read_marker(a, "C10_A_REFUND_LOCKED")
+    wait_for_lock("billing_c10_deadlock_a")
+
+    env_b = dict(os.environ, PGAPPNAME="billing_c10_deadlock_b")
+    b = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, bufsize=1, env=env_b)
+    b.stdin.write("\\\\set VERBOSITY verbose\\n")
+    b.stdin.write("begin;\\n")
+    b.stdin.write(
+        f"update billing.transactions set refund_reservation_version=refund_reservation_version+1 "
+        f"where id='{deadlock_tx}';\\n"
+    )
+    b.stdin.write("\\\\echo C10_B_TRANSACTION_LOCKED\\n")
+    b.stdin.write(f"select id from billing.refunds where id='{refund_id}' for update;\\n")
+    b.stdin.write("commit;\\n")
+    b.stdin.close()
+    read_marker(b, "C10_B_TRANSACTION_LOCKED")
+    wait_for_lock("billing_c10_deadlock_b")
+    release_controller(gate)
+
+    try:
+        out_a, err_a = a.communicate(timeout=20)
+        code_a = a.returncode
+        out_b, err_b = b.communicate(timeout=20)
+        code_b = b.returncode
+    except subprocess.TimeoutExpired:
+        a.kill()
+        b.kill()
+        raise RuntimeError("C10 intentional deadlock probe exceeded 20-second timeout")
+    errors = err_a + err_b
+    successes = (code_a == 0) + (code_b == 0)
+    if successes != 1 or "40P01" not in errors:
+        raise RuntimeError(
+            "C10 reversed lock order did not produce exactly one SQLSTATE 40P01 victim: "
+            f"A(exit={code_a}) {out_a} {err_a}; B(exit={code_b}) {out_b} {err_b}"
+        )
+    final_probe = scalar(f"""
+      select r.status || ':' || t.status || ':' ||
+             (t.refund_reservation_version -
+               {int(baseline_version)})::text
+        from billing.refunds r
+        join billing.transactions t on t.id=r.transaction_id
+       where r.id='{refund_id}'
+    """)
+    if final_probe != "pending:succeeded:1":
+        raise RuntimeError(f"C10 deadlock victim did not roll back atomically: {final_probe}")
+    print("PASS C10: reversed transaction/refund lock order is detected as SQLSTATE 40P01; one whole transaction rolls back")
+
+
 def main():
     test_c01()
     test_c02()
@@ -617,7 +774,8 @@ def main():
     test_c04()
     test_c05()
     test_c08()
-    print("PASS: C01/C02/C03/C04/C05/C06/C08 advanced concurrency tests ran only against disposable PostgreSQL.")
+    test_c10()
+    print("PASS: C01/C02/C03/C04/C05/C06/C08/C10 advanced concurrency tests ran only against disposable PostgreSQL.")
 
 if __name__ == "__main__":
     main()
