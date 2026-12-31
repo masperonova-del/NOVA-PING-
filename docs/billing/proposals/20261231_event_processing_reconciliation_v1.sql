@@ -211,8 +211,8 @@ begin
        (j.state = 'leased' and j.lease_expires_at <= pg_catalog.now())
      )
      order by j.available_at, j.created_at
-     for update of j skip locked
      limit p_limit
+     for update of j skip locked
   ), claimed as (
     update billing.event_processing_jobs j
        set state = 'leased',
@@ -452,8 +452,8 @@ begin
        or (t.state = 'leased' and t.lease_expires_at <= pg_catalog.now())
      )
      order by t.available_at, t.created_at
-     for update of t skip locked
      limit p_limit
+     for update of t skip locked
   ), claimed as (
     update billing.reconciliation_tasks t
        set state = 'leased',
