@@ -220,6 +220,7 @@ def test_cks07():
     _, order_id, _ = fixture_order()
     first = reserve(order_id)
     with connect() as conn:
+        conn.execute("update billing.checkout_sessions set status='ready' where id=%s", (first,))
         conn.execute("update billing.checkout_sessions set status='expired' where id=%s", (first,))
     second = reserve(order_id)
     with connect() as conn:
