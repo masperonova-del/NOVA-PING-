@@ -17,6 +17,8 @@ jobs:
         uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - name: Type-check billing Edge Function entrypoints
+        run: deno check supabase/functions/billing-plans/index.ts supabase/functions/billing-subscription/index.ts supabase/functions/billing-history/index.ts
       - name: Type-check billing helpers and tests
         run: deno check supabase/functions/_shared/billing-http.ts supabase/functions/_tests/billing-http_test.ts
       - name: Run billing Edge tests
