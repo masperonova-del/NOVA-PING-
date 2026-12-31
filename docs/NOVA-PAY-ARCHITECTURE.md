@@ -249,7 +249,7 @@ The migration draft adds:
 - a transaction trigger requiring the transaction provider, amount, and currency to match the source order;
 - a provider-event trigger requiring its provider code to match the associated order;
 - a subscription trigger requiring a paid source order and exact duration from the order snapshot;
-- a transaction-row lock while reserving requested/pending/succeeded refunds, so concurrent refund reservations cannot exceed the captured amount;
+- a transaction-row version increment while reserving requested/pending/succeeded refunds, so competing writers serialize on the transaction row and stricter isolation can reject stale writers for retry;
 - an immutable order financial snapshot after payment activity starts, plus at most one successful/refunded capture per order and required provider-side transaction identity for a successful capture;
 - a required per-transaction refund idempotency key, unique within that transaction.
 
@@ -257,6 +257,6 @@ The migration draft adds:
 
 **Explicit remaining gate:** this draft does not yet implement the complete monotonic state-transition graph or atomic provider-event-to-entitlement orchestration. Those remain mandatory before any checkout, webhook, refund, or entitlement write endpoint exists. It also does not validate a real provider merchant-account identity; no provider has been selected or integrated.
 
-The SQL regression script creates synthetic test identities and financial rows inside one transaction and rolls everything back. It is intended only for a disposable local/test Supabase database after the migrations are applied. It has not been run against the connected NOVA PING project. The proposed migration has not been applied to any Supabase project.
+The SQL regression script creates synthetic test identities and financial rows inside one transaction and rolls everything back. A GitHub Actions workflow applies the complete Billing migration sequence to disposable PostgreSQL 17 and runs this script. The test verifies sequential reservation accounting and version increments; it is not a two-session concurrency stress test and has not been run against the connected NOVA PING project. The proposed migration has not been applied to any Supabase project.
 
 No live payment flow, provider credentials, Edge Function deployment, or Android integration is part of this work.
