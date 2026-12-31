@@ -207,6 +207,7 @@ def test_fin04_wrong_capture_fails_closed():
     print("PASS FIN-04 missing/wrong capture identity fails without partial writes")
 
 
+# FIN-14 rollback fault injection runs in the same disposable PostgreSQL transaction boundary.
 def test_fin14_failure_rolls_back_every_write():
     ids = fixture_capture()
     trigger_name = f"test_fail_finalizer_{uuid.uuid4().hex}"
