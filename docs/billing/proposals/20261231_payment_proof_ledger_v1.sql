@@ -361,9 +361,11 @@ begin
     from billing.transactions t
    where t.id = new.transaction_id;
 
-  select v.provider_code, v.provider_account_key, v.provider_environment
+  select v.provider_code, v.provider_account_key, v.provider_environment,
+         e.order_id
     into receipt
     from billing.provider_event_verifications v
+    join billing.provider_events e on e.id = v.provider_event_row_id
    where v.id = new.verification_receipt_id;
 
   select o.provider_code, o.provider_account_key, o.provider_environment,
@@ -382,6 +384,7 @@ begin
      or tx.provider_environment is distinct from source_order.provider_environment
      or tx.amount_minor is distinct from source_order.amount_minor
      or tx.currency is distinct from source_order.currency
+     or receipt.order_id is distinct from new.order_id
      or receipt.provider_code is distinct from source_order.provider_code
      or receipt.provider_account_key is distinct from source_order.provider_account_key
      or receipt.provider_environment is distinct from source_order.provider_environment then
