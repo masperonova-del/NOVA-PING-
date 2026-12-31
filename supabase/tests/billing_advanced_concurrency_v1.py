@@ -529,7 +529,7 @@ def wait_for_pg_sleep(app, timeout=10):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         state = scalar(
-            "select coalesce(wait_event,'') from pg_stat_activity "
+            "select coalesce(max(wait_event),'') from pg_stat_activity "
             f"where application_name='{app}'"
         )
         if state == "PgSleep":
