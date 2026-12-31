@@ -92,6 +92,11 @@ begin
     raise exception 'transaction provider does not match order' using errcode = '23514';
   end if;
 
+  if new.status in ('succeeded', 'refunded')
+     and (new.provider_transaction_id is null or source_order.provider_reference is null) then
+    raise exception 'successful capture requires provider transaction and order references' using errcode = '23514';
+  end if;
+
   if new.amount_minor is distinct from source_order.amount_minor
      or new.currency is distinct from source_order.currency then
     raise exception 'transaction amount or currency does not match order' using errcode = '23514';
