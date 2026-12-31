@@ -38,7 +38,7 @@ begin
     into source_order
     from billing.orders as o
    where o.id = new.order_id
-   for key share;
+   for share;
 
   if not found then
     raise exception 'billing order not found' using errcode = '23503';
@@ -81,7 +81,7 @@ begin
     into source_provider_code
     from billing.orders as o
    where o.id = new.order_id
-   for key share;
+   for share;
 
   if not found then
     raise exception 'billing order not found' using errcode = '23503';
@@ -115,7 +115,7 @@ begin
     into source_order
     from billing.orders as o
    where o.id = new.source_order_id
-   for key share;
+   for share;
 
   if not found then
     raise exception 'billing source order not found' using errcode = '23503';
