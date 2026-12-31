@@ -118,9 +118,9 @@ def test_fin11_refund_record_blocks_finalization():
         with conn.transaction():
             conn.execute(
                 """insert into billing.refunds
-                   (transaction_id,amount_minor,currency,status,reason_code)
-                   values (%s,1000,'XAF','requested','customer_request')""",
-                (ids["transaction"],),
+                   (transaction_id,amount_minor,currency,idempotency_key,status,reason_code)
+                   values (%s,1000,'XAF',%s,'requested','customer_request')""",
+                (ids["transaction"], f"refund-test-{uuid.uuid4().hex}"),
             )
     assert_rejected_without_partial_writes(ids, "FIN-11 refund record blocks capture finalization")
 
