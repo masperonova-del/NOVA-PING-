@@ -22,6 +22,11 @@ internal object NovaVisualTokens {
     val accentCyan = Color.rgb(112, 215, 247)
     val accentSoft = Color.rgb(30, 73, 108)
     val accentSilver = Color.rgb(205, 221, 239)
+
+    // Navigation selection: restrained cyan-to-blue emphasis with readable text.
+    val navigationSelectedTop = Color.rgb(42, 132, 205)
+    val navigationSelectedBottom = Color.rgb(20, 67, 119)
+    val navigationSelectedText = Color.rgb(250, 253, 255)
     val textPrimary = Color.rgb(242, 247, 255)
     val textMuted = Color.rgb(145, 165, 190)
     val textQuiet = Color.rgb(103, 126, 154)
