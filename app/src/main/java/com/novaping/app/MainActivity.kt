@@ -763,7 +763,9 @@ class MainActivity : Activity() {
         ).apply { setPadding(0, dp(6), 0, dp(10)) })
         installedGameApps = loadInstalledLaunchableApps()
         vpnGameSpinner = Spinner(this).apply {
-            adapter = gameSelectionAdapter(installedGameApps.map { it.label })
+            adapter = gameSelectionAdapter(
+                installedGameApps.map { it.label }.ifEmpty { listOf("Aucune application de jeu détectée") }
+            )
             isEnabled = installedGameApps.isNotEmpty()
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(
@@ -3903,20 +3905,25 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Keeps selected and dropdown game names readable on NOVA PING's dark surfaces. */
+    /** Renders game choices explicitly so Android theme defaults cannot hide their text. */
     private fun gameSelectionAdapter(items: List<String>): ArrayAdapter<String> =
         object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
-                (super.getView(position, convertView, parent) as TextView).apply {
+            private fun gameTextView(convertView: View?, parent: ViewGroup, position: Int): TextView =
+                (convertView as? TextView ?: TextView(this@MainActivity)).apply {
+                    text = getItem(position).orEmpty()
                     setTextColor(NovaVisualTokens.textPrimary)
+                    textSize = 14f
+                    gravity = Gravity.CENTER_VERTICAL
+                    minHeight = dp(48)
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    maxLines = 1
                 }
 
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                gameTextView(convertView, parent, position)
+
             override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
-                (super.getDropDownView(position, convertView, parent) as TextView).apply {
-                    setTextColor(NovaVisualTokens.textPrimary)
-                }
-        }.apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                gameTextView(convertView, parent, position)
         }
 
     private fun dashboardMetric(title: String, initialValue: String): Pair<LinearLayout, TextView> {
