@@ -643,21 +643,21 @@ def start_c10_ordered_worker(app, event_id, order_id, refund_id, subscription_id
     env = dict(os.environ, PGAPPNAME=app)
     p = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
-    p.stdin.write("\\\\set VERBOSITY verbose\\n")
-    p.stdin.write("begin;\\n")
+    p.stdin.write("\\set VERBOSITY verbose\n")
+    p.stdin.write("begin;\n")
     p.stdin.write(
-        f"update billing.provider_events set processing_status='processing' where id='{event_id}';\\n"
+        f"update billing.provider_events set processing_status='processing' where id='{event_id}';\n"
     )
-    p.stdin.write(f"select id from billing.orders where id='{order_id}' for update;\\n")
-    p.stdin.write("\\\\echo C10_ORDER_LOCKED\\n")
+    p.stdin.write(f"select id from billing.orders where id='{order_id}' for update;\n")
+    p.stdin.write("\\\\echo C10_ORDER_LOCKED\n")
     if gate:
-        p.stdin.write(f"select pg_advisory_xact_lock({GATE});\\n")
-    p.stdin.write(f"update billing.refunds set status='succeeded' where id='{refund_id}';\\n")
+        p.stdin.write(f"select pg_advisory_xact_lock({GATE});\n")
+    p.stdin.write(f"update billing.refunds set status='succeeded' where id='{refund_id}';\n")
     p.stdin.write(
-        f"select id from billing.subscriptions where id='{subscription_id}' for update;\\n"
+        f"select id from billing.subscriptions where id='{subscription_id}' for update;\n"
     )
-    p.stdin.write("\\\\echo C10_ORDERED_DONE\\n")
-    p.stdin.write("commit;\\n")
+    p.stdin.write("\\\\echo C10_ORDERED_DONE\n")
+    p.stdin.write("commit;\n")
     p.stdin.close()
     return p
 
@@ -706,16 +706,16 @@ def test_c10():
     env_a = dict(os.environ, PGAPPNAME="billing_c10_deadlock_a")
     a = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True, bufsize=1, env=env_a)
-    a.stdin.write("\\\\set VERBOSITY verbose\\n")
-    a.stdin.write("begin;\\n")
-    a.stdin.write(f"select id from billing.refunds where id='{refund_id}' for update;\\n")
-    a.stdin.write("\\\\echo C10_A_REFUND_LOCKED\\n")
-    a.stdin.write(f"select pg_advisory_xact_lock({GATE});\\n")
+    a.stdin.write("\\set VERBOSITY verbose\n")
+    a.stdin.write("begin;\n")
+    a.stdin.write(f"select id from billing.refunds where id='{refund_id}' for update;\n")
+    a.stdin.write("\\\\echo C10_A_REFUND_LOCKED\n")
+    a.stdin.write(f"select pg_advisory_xact_lock({GATE});\n")
     a.stdin.write(
         f"update billing.transactions set refund_reservation_version=refund_reservation_version+1 "
-        f"where id='{deadlock_tx}';\\n"
+        f"where id='{deadlock_tx}';\n"
     )
-    a.stdin.write("commit;\\n")
+    a.stdin.write("commit;\n")
     a.stdin.close()
     read_marker(a, "C10_A_REFUND_LOCKED")
     wait_for_lock("billing_c10_deadlock_a")
@@ -723,15 +723,15 @@ def test_c10():
     env_b = dict(os.environ, PGAPPNAME="billing_c10_deadlock_b")
     b = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True, bufsize=1, env=env_b)
-    b.stdin.write("\\\\set VERBOSITY verbose\\n")
-    b.stdin.write("begin;\\n")
+    b.stdin.write("\\set VERBOSITY verbose\n")
+    b.stdin.write("begin;\n")
     b.stdin.write(
         f"update billing.transactions set refund_reservation_version=refund_reservation_version+1 "
-        f"where id='{deadlock_tx}';\\n"
+        f"where id='{deadlock_tx}';\n"
     )
-    b.stdin.write("\\\\echo C10_B_TRANSACTION_LOCKED\\n")
-    b.stdin.write(f"select id from billing.refunds where id='{refund_id}' for update;\\n")
-    b.stdin.write("commit;\\n")
+    b.stdin.write("\\\\echo C10_B_TRANSACTION_LOCKED\n")
+    b.stdin.write(f"select id from billing.refunds where id='{refund_id}' for update;\n")
+    b.stdin.write("commit;\n")
     b.stdin.close()
     read_marker(b, "C10_B_TRANSACTION_LOCKED")
     wait_for_lock("billing_c10_deadlock_b")
