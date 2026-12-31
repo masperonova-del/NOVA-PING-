@@ -15,6 +15,15 @@ alter table billing.orders
   references billing.plans (id, code, duration_days)
   on update restrict on delete restrict;
 
+-- A refund request needs its own stable idempotency key before a provider ID exists.
+-- This migration intentionally fails if legacy refund rows exist without a safe backfill.
+alter table billing.refunds
+  add column idempotency_key text not null
+  check (char_length(idempotency_key) between 16 and 128);
+
+create unique index refunds_transaction_idempotency_unique
+  on billing.refunds (transaction_id, idempotency_key);
+
 -- A subscription must reference the same owner and plan as its source order.
 alter table billing.orders
   add constraint orders_id_user_plan_unique
