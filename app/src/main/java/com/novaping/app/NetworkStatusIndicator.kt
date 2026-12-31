@@ -31,6 +31,39 @@ class NetworkStatusIndicator(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        syncAnimator()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        syncAnimator()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        syncAnimator()
+    }
+
+    override fun onDetachedFromWindow() {
+        animator?.cancel()
+        animator = null
+        super.onDetachedFromWindow()
+    }
+
+    private fun syncAnimator() {
+        val shouldAnimate = isAttachedToWindow &&
+            isShown &&
+            windowVisibility == View.VISIBLE &&
+            ValueAnimator.areAnimatorsEnabled()
+
+        if (!shouldAnimate) {
+            animator?.cancel()
+            animator = null
+            phase = 0f
+            invalidate()
+            return
+        }
+
         if (animator == null) {
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = 1500L
@@ -42,13 +75,7 @@ class NetworkStatusIndicator(context: Context) : View(context) {
                 }
             }
         }
-        animator?.start()
-    }
-
-    override fun onDetachedFromWindow() {
-        animator?.cancel()
-        animator = null
-        super.onDetachedFromWindow()
+        if (animator?.isStarted != true) animator?.start()
     }
 
     override fun onDraw(canvas: Canvas) {
