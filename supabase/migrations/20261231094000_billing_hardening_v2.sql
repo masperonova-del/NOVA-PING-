@@ -210,18 +210,26 @@ language plpgsql
 set search_path = pg_catalog
 as $function$
 begin
-  if tg_table_name = 'orders' and new.status in ('failed', 'cancelled', 'expired', 'refunded') then
-    raise exception 'orders must be created in a non-terminal state'
-      using errcode = '23514';
-  elsif tg_table_name = 'transactions' and new.status in ('failed', 'cancelled', 'refunded') then
-    raise exception 'transactions must be created pending; terminal states require a transition'
-      using errcode = '23514';
-  elsif tg_table_name = 'refunds' and new.status in ('failed', 'succeeded') then
-    raise exception 'refunds must be created requested or pending; terminal states require a transition'
-      using errcode = '23514';
-  elsif tg_table_name = 'provider_events' and new.processing_status <> 'received' then
-    raise exception 'provider events must be created received; processing states require a transition'
-      using errcode = '23514';
+  if tg_table_name = 'orders' then
+    if new.status in ('failed', 'cancelled', 'expired', 'refunded') then
+      raise exception 'orders must be created in a non-terminal state'
+        using errcode = '23514';
+    end if;
+  elsif tg_table_name = 'transactions' then
+    if new.status in ('failed', 'cancelled', 'refunded') then
+      raise exception 'transactions must be created pending; terminal states require a transition'
+        using errcode = '23514';
+    end if;
+  elsif tg_table_name = 'refunds' then
+    if new.status in ('failed', 'succeeded') then
+      raise exception 'refunds must be created requested or pending; terminal states require a transition'
+        using errcode = '23514';
+    end if;
+  elsif tg_table_name = 'provider_events' then
+    if new.processing_status <> 'received' then
+      raise exception 'provider events must be created received; processing states require a transition'
+        using errcode = '23514';
+    end if;
   end if;
 
   return new;
