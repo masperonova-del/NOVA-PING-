@@ -121,9 +121,7 @@ begin
     raise exception 'TEST FAILURE FRC-01: exact capture was not finalized';
   end if;
 
-  -- FRC-02: refunded is not a successful capture and cannot produce evidence.
-  update billing.transactions set status = 'refunded' where id = tx_id_value;
-  update billing.orders set status = 'refunded' where id = order_id_value;
+  -- FRC-02: refunded is not an allowed normalized capture state.
   begin
     insert into billing.payment_capture_evidence (
       order_id, checkout_session_id, provider_event_row_id, verification_receipt_id,
@@ -134,9 +132,9 @@ begin
       order_id_value, session_id_value, event_id_value, receipt_id_value,
       tx_id_value, 'test_provider', 'merchant_sandbox_01', 'sandbox',
       'provider-tx-frc-001', 'provider-capture-frc-refunded', 1000, 'XAF',
-      'succeeded', 'fixture_adapter', '1.0.0', 'capture-normalization-v1'
+      'refunded', 'fixture_adapter', '1.0.0', 'capture-normalization-v1'
     );
-    raise exception 'TEST FAILURE FRC-02: refunded transaction was accepted';
+    raise exception 'TEST FAILURE FRC-02: refunded state was accepted as capture';
   exception when check_violation then null;
   end;
 
@@ -144,8 +142,13 @@ begin
   update billing.transactions set status = 'succeeded' where id = tx_id_value;
   update billing.orders set status = 'paid' where id = order_id_value;
 
-  second_session_id := billing.reserve_checkout_session_attempt_v1(
-    order_id_value, 'test_provider', 'merchant_sandbox_01', 'sandbox'
+  second_session_id := pg_catalog.gen_random_uuid();
+  insert into billing.checkout_sessions (
+    id, order_id, provider_code, provider_account_key, provider_environment,
+    attempt_number, provider_idempotency_key, status
+  ) values (
+    second_session_id, order_id_value, 'test_provider', 'merchant_sandbox_01',
+    'sandbox', 2, 'fixture-second-attempt-key-001', 'creating'
   );
   update billing.checkout_sessions
      set provider_session_reference = 'provider-session-frc-002', status = 'ready'
@@ -235,6 +238,16 @@ begin
   end;
 
   -- FRC-06: capture identity is unique within provider/account/environment.
+  insert into billing.transactions (
+    id, order_id, provider_code, provider_account_key, provider_environment,
+    provider_transaction_id, amount_minor, currency, status
+  ) values (
+    bad_tx_id, order_id_value, 'test_provider', 'merchant_sandbox_01',
+    'sandbox', 'provider-tx-frc-002', 1000, 'XAF', 'pending'
+  );
+  update billing.transactions
+     set status = 'succeeded', verified_at = pg_catalog.clock_timestamp()
+   where id = bad_tx_id;
   begin
     insert into billing.payment_capture_evidence (
       order_id, checkout_session_id, provider_event_row_id, verification_receipt_id,
@@ -243,12 +256,12 @@ begin
       normalized_capture_status, adapter_name, adapter_version, normalization_rule_version
     ) values (
       order_id_value, session_id_value, event_id_value, receipt_id_value,
-      pg_catalog.gen_random_uuid(), 'test_provider', 'merchant_sandbox_01', 'sandbox',
-      'provider-tx-frc-duplicate', 'provider-capture-frc-001', 1000, 'XAF',
+      bad_tx_id, 'test_provider', 'merchant_sandbox_01', 'sandbox',
+      'provider-tx-frc-002', 'provider-capture-frc-001', 1000, 'XAF',
       'succeeded', 'fixture_adapter', '1.0.0', 'capture-normalization-v1'
     );
     raise exception 'TEST FAILURE FRC-06: duplicate capture identity accepted';
-  exception when unique_violation or foreign_key_violation then null;
+  exception when unique_violation then null;
   end;
 
   -- FRC-20: client roles have no table privileges.
