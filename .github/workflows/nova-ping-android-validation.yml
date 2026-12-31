@@ -1,6 +1,9 @@
 name: NOVA PING Android validation
 
 on:
+  push:
+    branches:
+      - feat/futuristic-motion-lifecycle-v2
   pull_request:
     branches:
       - feat/futuristic-visual-system-v1
