@@ -1206,15 +1206,15 @@ class MainActivity : Activity() {
                 button.background = GradientDrawable().apply {
                     orientation = GradientDrawable.Orientation.TL_BR
                     colors = if (selected) {
-                        intArrayOf(NovaVisualTokens.accent, Color.rgb(25, 83, 139))
+                        intArrayOf(NovaVisualTokens.navigationSelectedTop, NovaVisualTokens.navigationSelectedBottom)
                     } else {
                         intArrayOf(NovaVisualTokens.panelRaised, NovaVisualTokens.panelInset)
                     }
                     cornerRadius = dp(NovaVisualTokens.radiusNavigationDp).toFloat()
                     setStroke(dp(1), if (selected) NovaVisualTokens.accentBorder else NovaVisualTokens.borderDefault)
                 }
-                button.setTextColor(if (selected) Color.WHITE else mutedColor)
-                button.elevation = if (selected) dp(3).toFloat() else 0f
+                button.setTextColor(if (selected) NovaVisualTokens.navigationSelectedText else mutedColor)
+                button.elevation = if (selected) dp(2).toFloat() else 0f
             }
             pageScroll.scrollTo(0, 0)
             val selectedPage = pageContainers.getValue(selectedKey)
@@ -1232,26 +1232,26 @@ class MainActivity : Activity() {
                 isAllCaps = false
                 textSize = 10f
                 minWidth = 0
-                minHeight = dp(42)
-                setPadding(dp(3), dp(6), dp(3), dp(6))
+                minHeight = dp(48)
+                setPadding(dp(2), dp(7), dp(2), dp(7))
                 typeface = Typeface.DEFAULT_BOLD
                 background = GradientDrawable().apply {
                     orientation = GradientDrawable.Orientation.TL_BR
                     colors = if (key == "ACCUEIL") {
-                        intArrayOf(NovaVisualTokens.accent, Color.rgb(25, 83, 139))
+                        intArrayOf(NovaVisualTokens.navigationSelectedTop, NovaVisualTokens.navigationSelectedBottom)
                     } else {
                         intArrayOf(NovaVisualTokens.panelRaised, NovaVisualTokens.panelInset)
                     }
                     cornerRadius = dp(NovaVisualTokens.radiusNavigationDp).toFloat()
                     setStroke(dp(1), if (key == "ACCUEIL") NovaVisualTokens.accentBorder else NovaVisualTokens.borderDefault)
                 }
-                setTextColor(if (key == "ACCUEIL") Color.WHITE else mutedColor)
+                setTextColor(if (key == "ACCUEIL") NovaVisualTokens.navigationSelectedText else mutedColor)
                 contentDescription = "$title, onglet ${if (key == "ACCUEIL") "sélectionné" else "non sélectionné"}"
-                elevation = if (key == "ACCUEIL") dp(3).toFloat() else 0f
+                elevation = if (key == "ACCUEIL") dp(2).toFloat() else 0f
                 setOnClickListener { updateNavigation(key) }
             }
             tabButtons[key] = button
-            navigation.addView(button, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            navigation.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
                 if (key != "DONNÉES") marginEnd = dp(6)
             })
         }
