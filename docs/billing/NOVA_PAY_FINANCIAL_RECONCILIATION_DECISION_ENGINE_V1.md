@@ -163,3 +163,13 @@ The existing CKS-08 disposable atomic-finalization fixture has been updated to s
 A source-backed design specification now exists at `docs/billing/NOVA_PAY_ATOMIC_FINALIZER_DESIGN_V1.md`. It records the confirmed order, transaction, checkout-session, subscription and finalization constraints; defines the six-ID evidence input; specifies row-lock/revalidation requirements; reuses the tested per-user subscription serialization policy; and defines rollback, idempotency and independent-connection acceptance tests.
 
 This is deliberately a design artifact, not executable finalizer SQL. Source review exposed lock-order interactions between capture-evidence insertion, the finalization guard, order/session state triggers and per-user entitlement serialization. Those writers must be reviewed together before a finalizer is implemented. The finalizer remains unimplemented, and FIN-01–FIN-14 have not run. The existing CKS-08 fixture is not a substitute for those tests.
+
+## 13. Verified-capture finalizer proposal checkpoint
+
+A proposal-only function draft now exists at `docs/billing/proposals/20261231_atomic_verified_capture_finalizer_v1.sql`. It performs exact six-ID proof revalidation under a consistent row-lock order, serializes per-user entitlement decisions, and writes the paid order, entitlement, immutable finalization and completed checkout attempt in one transaction. Exact retries return the existing finalization; conflicting evidence is rejected.
+
+The initial independent-connection tests are in `docs/billing/proposals/test_atomic_verified_capture_finalizer_v1.py`. The disposable PostgreSQL 17 workflow was extended to apply the SQL proposal and run those tests. This wiring is committed, but no passing CI run has yet been observed for the current head.
+
+The initial tests cover exact success, idempotent retry, two concurrent connections, wrong capture rejection without partial state, and function privilege scope. They do not yet cover the full FIN-01–FIN-14 matrix, rollback injection, cross-order races, all plan-policy branches, or stale worker lease acknowledgments.
+
+The same-plan extension / different-plan rejection behavior is copied from an existing disposable policy fixture and remains an unapproved product decision. This SQL is a test proposal only and must not be applied to live Supabase.
