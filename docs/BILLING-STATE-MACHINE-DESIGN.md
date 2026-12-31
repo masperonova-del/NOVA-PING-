@@ -171,3 +171,23 @@ This design is not yet a migration or endpoint. Before implementation:
 - Obtain a separate explicit review before any live Supabase migration or provider integration.
 
 No schema changes, live Supabase writes, provider calls, Edge deployments, or Android changes are performed by this design document.
+
+
+## 6.1 Hardening v2 follow-up (PR #131)
+
+A separate draft branch, `feature/billing-hardening-v2`, adds a follow-up migration `20261231094000_billing_hardening_v2.sql`. It is intentionally layered after Billing Integrity v1 and is not applied to the deployed Supabase project.
+
+The follow-up adds:
+- Immutable transaction-to-order/provider/amount/currency identity. A provider transaction ID may be assigned once and is immutable thereafter; a verification timestamp is immutable once set.
+- Immutable provider-event order binding once assigned.
+- Immutable subscription owner, plan, source order, and entitlement interval after insertion.
+- Additional order owner/plan snapshot/market immutability after payment activity begins.
+- Initial-state guards preventing orders, transactions, refunds, and provider events from being inserted directly in terminal states.
+- Deferred commit-time checks: a paid order must have a succeeded/refunded capture; a succeeded transaction must carry verification evidence; a refunded transaction/order must have successful refund totals equal to the capture/order amount.
+- A provider refund ID may be assigned once and cannot later be rebound.
+
+A verified capture may exist while its order remains pending as a recoverable intermediate state; the existing order transition guard still requires a succeeded capture before the order can become paid. This is deliberate so a later server-side reconciliation process can finalize an order after an interrupted local update.
+
+The regression suite `supabase/tests/billing_hardening_v2.sql` covers these additional invariants and is included in the disposable PostgreSQL 17 workflow. CI must pass the full existing suite, including C01-C10, before this follow-up can be considered validated.
+
+This migration is schema hardening only. It does not implement provider authenticity, merchant account verification, a production orchestration worker, outbox dispatch, remote reconciliation, or production refund execution. PR #131 remains a draft targeting `feature/billing-integrity-v1`; no live migration, provider activity, or merge is authorized by this work.
