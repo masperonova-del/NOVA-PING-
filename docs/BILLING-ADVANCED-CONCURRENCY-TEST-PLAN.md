@@ -15,7 +15,7 @@ The current suite already covers:
 - Sequential replay of a processed event and rejection of a mismatched digest.
 - Rollback injection at five points inside one test-only PostgreSQL transaction.
 
-These checks do **not** yet prove that two workers can safely execute the same orchestration concurrently, that different success events cannot grant twice, or that a remote provider operation can be recovered after an ambiguous network result. The atomic helper is a session-local `pg_temp` simulation; it assumes a pre-verified provider result.
+These checks do **not** yet prove that two workers can safely execute the same production orchestration, that different success events cannot grant twice, or that a remote provider operation can be recovered after an ambiguous network result. The atomic helper is a session-local `pg_temp` simulation; it assumes a pre-verified provider result.
 
 ## Implementation progress
 
@@ -25,7 +25,8 @@ These checks do **not** yet prove that two workers can safely execute the same o
 - **C05:** automated tests cover a partial refund that must leave the capture/order active, then two independent workers completing valid refund reservations whose sum equals the captured amount. The parent transaction row lock serializes the results; the capture/order transition to `refunded` is asserted only after both refund results commit.
 - **C06:** automated two-worker source-order entitlement replay test is present.
 - **C08:** automated connection-loss tests terminate independent clients at five uncommitted checkpoints (event claim, capture insert, order paid, entitlement insert, event finalized) and assert full rollback. A separate committed-but-lost-response case retries the same event and verifies the existing entitlement is returned without duplicate effects. All helpers are test-only and run on disposable PostgreSQL. Both workers attempt an insert without relying on the advisory-lock path; the unique `source_order_id` constraint makes the second attempt wait and resolve to the existing subscription. Both sessions must return the same subscription ID, with one exact-duration row. This validates the database uniqueness backstop and a test-only `ON CONFLICT` replay pattern, not a production grant RPC.
-- These are test-only simulations against disposable PostgreSQL 17. They do not implement provider signature verification or a production webhook receiver.
+- **C10:** two independent workers execute a consistent event → order → refund → transaction (the refund trigger locks the parent transaction) → subscription sequence. A deliberately reversed refund/transaction acquisition creates a controlled cycle; PostgreSQL must abort exactly one whole transaction with SQLSTATE `40P01`, and the surviving transaction plus final row state are verified. This proves the database deadlock detector and the test harness, not a production retry policy.
+- These are test-only simulations against disposable PostgreSQL 17. They do not implement provider signature verification or a production webhook receiver. C10 verifies the PostgreSQL deadlock detector and one test-only lock sequence; it does not prove every production code path follows that order or retries `40P01`/serialization failures.
 
 ## 2. Test scenarios to add
 
@@ -127,13 +128,14 @@ These checks do **not** yet prove that two workers can safely execute the same o
 
 ### C10 — Lock-order and deadlock regression
 
-**Setup:** use at least two sessions to contend on event, order, transaction, refund, and subscription rows using the documented global lock order. Include intentionally reversed test paths to prove the harness can detect a deadlock, then assert production-intended test paths do not deadlock.
+**Setup:** use at least two independent sessions. The test-only path acquires locks in this sequence: provider event → order → refund row → transaction row (the refund reservation trigger updates the parent transaction) → subscription. A second scenario deliberately reverses the refund/transaction pair: worker A holds the refund row while worker B holds the transaction row, then each requests the other's lock.
 
 **Expected:**
-- All valid paths use one consistent lock order.
-- Deadlock/serialization failures are retried as bounded whole-transaction retries.
-- No retry is limited to the last SQL statement.
-- Test timeouts fail the CI job rather than hanging it.
+- Two valid workers using the same sequence complete without a deadlock and preserve refund totals and entitlement state.
+- The deliberately reversed path produces exactly one PostgreSQL deadlock victim with SQLSTATE `40P01`; the other transaction completes.
+- The victim's entire transaction rolls back; no partial reservation or financial state remains.
+- Process and lock waits are bounded so CI fails rather than hanging.
+- A bounded whole-transaction retry policy remains a production requirement; this test does not implement or claim to validate that policy.
 
 ## 3. Test harness requirements
 
@@ -155,7 +157,7 @@ These checks do **not** yet prove that two workers can safely execute the same o
 5. C04 out-of-order success/failure.
 6. C05 concurrent refund completion.
 7. C08 crash/retry boundaries — automated test coverage added; production orchestration/recovery remains unimplemented.
-8. C10 lock-order/deadlock tests.
+8. C10 lock-order/deadlock tests — automated test coverage added; production retry orchestration remains unimplemented.
 9. C09 outbox/fake-provider ambiguity tests.
 10. C07 full event-to-entitlement concurrency.
 
