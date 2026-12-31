@@ -24,7 +24,7 @@ alter table billing.orders
     (request_fingerprint_version is not null
       and request_fingerprint_version between 1 and 32767
       and request_fingerprint is not null
-      and request_fingerprint ~ '^[0-9a-f]{64}$')
+      and request_fingerprint ~ '^[0-9a-f]{64}$')),
   add constraint orders_provider_account_environment_pair_v1
   check (
     (provider_account_key is null and provider_environment is null)
