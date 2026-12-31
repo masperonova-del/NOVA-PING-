@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C01/C02 two-worker tests. Disposable PostgreSQL only; never targets deployed Supabase."""
+"""C01/C02/C03 two-worker tests. Disposable PostgreSQL only; never targets deployed Supabase."""
 import os
 import select
 import subprocess
@@ -67,6 +67,22 @@ def start_worker(app, event_id, digest):
                          stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
     p.stdin.write("begin;\n")
     p.stdin.write(f"select billing_test.process_verified_test_event_v1('{event_id}','{digest}',{GATE});\n")
+    p.stdin.write("commit;\n")
+    p.stdin.close()
+    return p
+
+def start_identity_insert_worker(app, event_id, provider_event_id, digest, gate=False):
+    env = dict(os.environ, PGAPPNAME=app)
+    p = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
+    p.stdin.write("begin;\n")
+    p.stdin.write(
+        "insert into billing.provider_events "
+        "(id,provider_code,provider_event_id,payload_digest,processing_status) "
+        f"values ('{event_id}','test_provider','{provider_event_id}','{digest}','received');\n"
+    )
+    if gate:
+        p.stdin.write(f"select pg_advisory_xact_lock({GATE});\n")
     p.stdin.write("commit;\n")
     p.stdin.close()
     return p
@@ -154,10 +170,63 @@ def test_c02():
         raise RuntimeError(f"C02 losing event was not retained for reconciliation: {losing_status}")
     print("PASS C02: distinct success events targeting one order; one capture/entitlement, loser retained as received")
 
+def test_c03():
+    event_id = str(uuid.uuid4())
+    provider_event_id = "c03-conflicting-payload-" + uuid.uuid4().hex
+    digest_a = "a" * 64
+    digest_b = "b" * 64
+    before = scalar(
+        "select (select count(*) from billing.orders) || ':' || "
+        "(select count(*) from billing.transactions) || ':' || "
+        "(select count(*) from billing.subscriptions)"
+    )
+
+    gate = start_controller()
+    a = start_identity_insert_worker(
+        "billing_c03_worker_a", event_id, provider_event_id, digest_a, gate=True
+    )
+    wait_for_lock("billing_c03_worker_a")
+    b = start_identity_insert_worker(
+        "billing_c03_worker_b", str(uuid.uuid4()), provider_event_id, digest_b
+    )
+    wait_for_lock("billing_c03_worker_b")
+    release_controller(gate)
+
+    finish(a)
+    _, err_b = finish(b, expected_success=False)
+    if "duplicate key" not in err_b.lower() and "unique constraint" not in err_b.lower():
+        raise RuntimeError(f"C03 conflicting delivery failed unexpectedly: {err_b}")
+
+    row = scalar(
+        "select payload_digest || ':' || processing_status "
+        "from billing.provider_events "
+        f"where provider_code='test_provider' and provider_event_id='{provider_event_id}'"
+    )
+    if row != digest_a + ":received":
+        raise RuntimeError(f"C03 winning identity/digest was changed: {row}")
+
+    after = scalar(
+        "select (select count(*) from billing.orders) || ':' || "
+        "(select count(*) from billing.transactions) || ':' || "
+        "(select count(*) from billing.subscriptions)"
+    )
+    if after != before:
+        raise RuntimeError(f"C03 conflicting delivery caused financial/entitlement writes: {before} -> {after}")
+
+    count = scalar(
+        "select count(*) from billing.provider_events "
+        f"where provider_code='test_provider' and provider_event_id='{provider_event_id}'"
+    )
+    if count != "1":
+        raise RuntimeError(f"C03 expected one immutable event identity, found {count}")
+
+    print("PASS C03: same provider event identity with conflicting digests; second insert rejected, first digest preserved, no financial writes")
+
 def main():
     test_c01()
     test_c02()
-    print("PASS: C01/C02 advanced two-worker tests ran only against disposable PostgreSQL.")
+    test_c03()
+    print("PASS: C01/C02/C03 advanced concurrency tests ran only against disposable PostgreSQL.")
 
 if __name__ == "__main__":
     main()
