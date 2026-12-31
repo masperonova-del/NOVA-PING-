@@ -145,6 +145,18 @@ begin
     transaction_id, 'refund-idempotency-key-0001', 600, 'XAF', 'requested', 'test_partial'
   );
 
+  -- A repeated refund request key for the same transaction must fail.
+  begin
+    insert into billing.refunds (
+      transaction_id, idempotency_key, amount_minor, currency, status, reason_code
+    ) values (
+      transaction_id, 'refund-idempotency-key-0001', 1, 'XAF', 'requested', 'test_duplicate'
+    );
+    raise exception 'TEST FAILURE: duplicate refund idempotency key was accepted';
+  exception when unique_violation then
+    null;
+  end;
+
   insert into billing.refunds (
     transaction_id, idempotency_key, amount_minor, currency, status, reason_code
   ) values (
@@ -160,18 +172,6 @@ begin
     );
     raise exception 'TEST FAILURE: over-refund reservation was accepted';
   exception when check_violation then
-    null;
-  end;
-
-  -- A repeated refund request key for the same transaction must fail.
-  begin
-    insert into billing.refunds (
-      transaction_id, idempotency_key, amount_minor, currency, status, reason_code
-    ) values (
-      transaction_id, 'refund-idempotency-key-0001', 1, 'XAF', 'requested', 'test_duplicate'
-    );
-    raise exception 'TEST FAILURE: duplicate refund idempotency key was accepted';
-  exception when unique_violation then
     null;
   end;
 
