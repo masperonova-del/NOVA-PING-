@@ -195,6 +195,60 @@ def test_inactive_plan_and_missing_eligible_price_fail_closed():
     print("PASS W01-05: inactive plans and absent eligible GA/XAF prices fail closed")
 
 
+def test_inactive_and_expired_prices_fail_closed():
+    user_id = create_user()
+    inactive_plan, inactive_plan_id = create_catalogue(price=False)
+    expired_plan, expired_plan_id = create_catalogue(price=False)
+    with connect() as conn:
+        conn.execute(
+            """insert into billing.plan_prices
+               (plan_id,market_code,currency,amount_minor,active,valid_from)
+               values (%s,'GA','XAF',1250,false,now()-interval '1 day')""",
+            (inactive_plan_id,),
+        )
+        conn.execute(
+            """insert into billing.plan_prices
+               (plan_id,market_code,currency,amount_minor,active,valid_from,valid_until)
+               values (%s,'GA','XAF',1250,true,now()-interval '2 days',now()-interval '1 day')""",
+            (expired_plan_id,),
+        )
+    expect_sqlstate(
+        "P1002",
+        lambda: call_create(user_id, inactive_plan, f"w01-inactive-price-{uuid.uuid4().hex}"),
+    )
+    expect_sqlstate(
+        "P1002",
+        lambda: call_create(user_id, expired_plan, f"w01-expired-price-{uuid.uuid4().hex}"),
+    )
+    print("PASS W01-06: inactive and expired prices fail closed")
+
+
+def test_order_creation_has_no_payment_or_entitlement_side_effects():
+    user_id = create_user()
+    plan_code, _ = create_catalogue()
+    idem = f"w01-side-effects-{uuid.uuid4().hex}"
+    with connect() as conn:
+        before = conn.execute(
+            """select
+                 (select count(*) from billing.transactions),
+                 (select count(*) from billing.provider_events),
+                 (select count(*) from billing.subscriptions),
+                 (select count(*) from billing.checkout_sessions)"""
+        ).fetchone()
+    created = call_create(user_id, plan_code, idem)
+    with connect() as conn:
+        after = conn.execute(
+            """select
+                 (select count(*) from billing.transactions),
+                 (select count(*) from billing.provider_events),
+                 (select count(*) from billing.subscriptions),
+                 (select count(*) from billing.checkout_sessions)"""
+        ).fetchone()
+    assert before == after
+    assert created[1] == "created"
+    print("PASS W01-07: order creation does not create payment, event, subscription or checkout rows")
+
+
 def test_future_price_is_not_eligible():
     user_id = create_user()
     plan_code, plan_id = create_catalogue(price=False)
@@ -306,6 +360,8 @@ if __name__ == "__main__":
         test_same_key_different_plan_is_conflict,
         test_inactive_plan_and_missing_eligible_price_fail_closed,
         test_future_price_is_not_eligible,
+        test_inactive_and_expired_prices_fail_closed,
+        test_order_creation_has_no_payment_or_entitlement_side_effects,
         test_expired_existing_order_is_replayed_not_replaced,
         test_same_idempotency_key_is_scoped_to_user,
         test_concurrent_exact_retries_create_one_order,
