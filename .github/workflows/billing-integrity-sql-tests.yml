@@ -73,3 +73,6 @@ jobs:
 
       - name: Run rollback-only integrity regression tests
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_integrity_v1.sql
+
+      - name: Run rollback-only state transition tests
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_state_transitions_v1.sql
