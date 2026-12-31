@@ -1,0 +1,38 @@
+name: Radio Audit Harness CI
+
+on:
+  push:
+    branches: [ "test/radio-signal-standalone-harness-v1" ]
+    paths:
+      - "radio-audit/**"
+      - "settings.gradle.kts"
+      - ".github/workflows/radio-audit-ci.yml"
+      - "build.gradle.kts"
+  workflow_dispatch:
+
+jobs:
+  build-radio-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Run unit tests
+        run: gradle :radio-audit:testDebugUnitTest
+      - name: Build standalone diagnostic APK
+        run: gradle :radio-audit:assembleDebug
+      - name: Upload standalone diagnostic APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-radio-audit-debug
+          path: radio-audit/build/outputs/apk/debug/radio-audit-debug.apk
+          if-no-files-found: error
+          retention-days: 7
