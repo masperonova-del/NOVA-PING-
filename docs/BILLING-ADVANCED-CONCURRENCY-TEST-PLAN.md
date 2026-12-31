@@ -23,7 +23,8 @@ These checks do **not** yet prove that two workers can safely execute the same o
 - **C03:** automated concurrent same-provider-event identity / different-digest test is present in the same test file. It verifies that the unique identity admits only one immutable digest, the conflicting insert is rejected, and order/transaction/subscription counts do not change.
 - **C04:** automated tests exercise both notification commit orders. A success committed first leaves the order paid and causes a later failure notification to be ignored; a failure committed first closes the order and a later success is rejected while its event remains `received` for reconciliation.
 - **C05:** automated tests cover a partial refund that must leave the capture/order active, then two independent workers completing valid refund reservations whose sum equals the captured amount. The parent transaction row lock serializes the results; the capture/order transition to `refunded` is asserted only after both refund results commit.
-- **C06:** automated two-worker source-order entitlement replay test is present. Both workers attempt an insert without relying on the advisory-lock path; the unique `source_order_id` constraint makes the second attempt wait and resolve to the existing subscription. Both sessions must return the same subscription ID, with one exact-duration row. This validates the database uniqueness backstop and a test-only `ON CONFLICT` replay pattern, not a production grant RPC.
+- **C06:** automated two-worker source-order entitlement replay test is present.
+- **C08:** automated connection-loss tests terminate independent clients at five uncommitted checkpoints (event claim, capture insert, order paid, entitlement insert, event finalized) and assert full rollback. A separate committed-but-lost-response case retries the same event and verifies the existing entitlement is returned without duplicate effects. All helpers are test-only and run on disposable PostgreSQL. Both workers attempt an insert without relying on the advisory-lock path; the unique `source_order_id` constraint makes the second attempt wait and resolve to the existing subscription. Both sessions must return the same subscription ID, with one exact-duration row. This validates the database uniqueness backstop and a test-only `ON CONFLICT` replay pattern, not a production grant RPC.
 - These are test-only simulations against disposable PostgreSQL 17. They do not implement provider signature verification or a production webhook receiver.
 
 ## 2. Test scenarios to add
@@ -153,7 +154,7 @@ These checks do **not** yet prove that two workers can safely execute the same o
 4. C06 concurrent source-order grant replay.
 5. C04 out-of-order success/failure.
 6. C05 concurrent refund completion.
-7. C08 crash/retry boundaries.
+7. C08 crash/retry boundaries — automated test coverage added; production orchestration/recovery remains unimplemented.
 8. C10 lock-order/deadlock tests.
 9. C09 outbox/fake-provider ambiguity tests.
 10. C07 full event-to-entitlement concurrency.
