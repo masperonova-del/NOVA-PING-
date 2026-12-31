@@ -6,7 +6,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
-import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
@@ -16,8 +16,7 @@ import java.util.concurrent.Executors
  * is requested or retained. Permission/security failures are reported as unavailable.
  */
 class RadioSignalCollector(
-    context: Context,
-    private val callbackExecutor: Executor = Executors.newSingleThreadExecutor()
+    context: Context
 ) : AutoCloseable {
 
     sealed class StartResult {
@@ -30,10 +29,13 @@ class RadioSignalCollector(
     private val appContext = context.applicationContext
     private val telephonyManager =
         appContext.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+    private val callbackExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private var listener: TelephonyCallback? = null
     private var isStarted = false
+    private var isClosed = false
 
     fun start(onReading: (RadioSignalReading) -> Unit): StartResult {
+        if (isClosed) return StartResult.Failed("CollectorClosed")
         if (isStarted) return StartResult.Started
         if (!appContext.packageManager.hasSystemFeature(
                 PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS
@@ -50,15 +52,9 @@ class RadioSignalCollector(
 
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val initial = manager.signalStrength
-                onReading(
-                    RadioSignalReading.from(
-                        level = initial?.level,
-                        observedAtElapsedMs = if (initial == null) null else SystemClock.elapsedRealtime(),
-                        nowElapsedMs = SystemClock.elapsedRealtime(),
-                        maxAgeMs = MAX_SAMPLE_AGE_MS
-                    )
-                )
+                // Android documents this as the most recent cached modem reading.
+                // Its actual age is unknown, so it must not be labelled fresh.
+                onReading(RadioSignalReading.cached(manager.signalStrength?.level))
             } else {
                 onReading(unavailable())
             }
@@ -98,6 +94,7 @@ class RadioSignalCollector(
     }
 
     override fun close() {
+        if (isClosed) return
         val manager = telephonyManager
         val activeListener = listener
         if (manager != null && activeListener != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -105,6 +102,8 @@ class RadioSignalCollector(
         }
         listener = null
         isStarted = false
+        isClosed = true
+        callbackExecutor.shutdownNow()
     }
 
     private fun unavailable() = RadioSignalReading(
