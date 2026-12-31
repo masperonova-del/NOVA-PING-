@@ -63,3 +63,38 @@ Inspected the V5 pull-request diff and the current `MainActivity.kt` / `NovaVisu
 - If no device evidence supports a proposed change, leave that area unchanged.
 
 No application source code is changed by this audit update.
+
+
+## Phase 1 — deeper page-assembly audit
+
+Inspected the exact V5 source ranges in `MainActivity.kt` (source blob `c32842be3d9b9c58e0eb5e9049e9b79007c9de30`).
+
+### Confirmed destination mapping
+
+- ACCUEIL: dashboard, Wi-Fi Lock, Mobile Data Lock, network stability monitoring.
+- JEUX: Game Intelligence, destination comparison, Route Engine.
+- TUNNEL: VPN application/game controls, endpoint observations and phase markers, internal VPN diagnostics, HEV engine status.
+- DONNÉES: local history, measurement details/exports, roadmap and transparency notice.
+
+The mapping is performed by classifying existing section-heading TextViews and moving the already-created child views into four page containers. Existing views and listeners are intentionally retained. Do not replace this with a page rebuild or recreate controls during navigation.
+
+### Confirmed shell and navigation constraints
+
+- Brand header and four destination tabs are outside the single page ScrollView.
+- Page changes toggle existing page visibility, reset the scroll position, and invoke the existing reveal/pulse motion.
+- The four tabs use equal weights and 48dp minimum/actual height; retain their order, labels, content descriptions, and touch area.
+- Preserve the page scroll host and existing entrance/reveal animation lifecycle.
+
+### Additional safe-review findings
+
+- ACCUEIL has several dense explanatory paragraphs and action stacks in Wi-Fi Lock, Mobile Data Lock, and network monitoring. These are candidates for later visual grouping, but do not remove or collapse content without a full visibility/accessibility check.
+- JEUX currently exposes explicit caveats that no match server is verified and that published connectivity ports do not prove a match-server IP. Keep these explanations visible and semantically unchanged.
+- TUNNEL contains controls whose enabled state depends on live VPN/service state. Any styling must derive from the existing state and must not alter enablement, click listeners, request flow, or lifecycle.
+- DONNÉES includes CSV/report export actions and detailed measurement dialogs. Preserve every action and its current ordering and target.
+- The dashboard's three metric tiles remain the only identified narrow horizontal metric row. No responsive rearrangement is approved without device evidence.
+
+### Implementation gate update
+
+Source inspection now confirms the destination mapping and navigation constraints. It does not establish that any particular label clips or that any screen is visually crowded on the TECNO CK6. Therefore, V6 implementation remains limited to code-provable, presentation-only corrections; layout changes requiring viewport evidence remain deferred.
+
+No application source code has been changed by this deeper audit.
