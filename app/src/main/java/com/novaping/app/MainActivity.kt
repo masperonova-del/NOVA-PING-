@@ -3875,7 +3875,7 @@ class MainActivity : Activity() {
 
     private fun actionButtonBackground(): GradientDrawable =
         GradientDrawable().apply {
-            setColor(Color.rgb(17, 29, 47))
+            setColor(NovaVisualTokens.panelAction)
             cornerRadius = dp(NovaVisualTokens.radiusSmallDp).toFloat()
             setStroke(dp(1), NovaVisualTokens.borderAction)
         }
@@ -3890,7 +3890,7 @@ class MainActivity : Activity() {
     private fun sectionTitle(value: String): TextView =
         label(value, 11f, accentColor, true, Gravity.START).apply {
             letterSpacing = 0.10f
-            setPadding(dp(2), dp(22), 0, dp(10))
+            setPadding(dp(2), dp(NovaVisualTokens.sectionTopInsetDp), 0, dp(NovaVisualTokens.sectionBottomInsetDp))
         }
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
