@@ -1,22 +1,22 @@
-# NOVA PAY — Payment Core Architecture (V1)
+# NOVA PING Billing — Subscription Architecture (V1)
 
-**Status:** design baseline; implementation is gated on restoring and auditing the dedicated NOVA PING Supabase project and completing merchant/provider onboarding.
+**Status:** architecture baseline; the isolated Billing schema v1 is applied to the dedicated NOVA PING Supabase project. Provider onboarding and payment integration remain gated.
 **Product:** NOVA PING Android
 **Commercial model:** prepaid subscriptions, voluntary renewal
 **Initial market:** Gabon (XAF); later international markets with explicit market/currency configuration.
 
 ## 1. Non-negotiable boundaries
 
-- NOVA PAY is a billing module for NOVA PING. It is not a separate consumer wallet and does not store customer funds.
+- Billing is an in-app module for NOVA PING. It is not a separate consumer wallet and does not store customer funds.
 - Do not reuse the Supabase project named `nova-pay`: it belongs to the separate AUREX/NOVA PAY history and is outside this repository's scope.
-- The dedicated Supabase project named `nova-ping` exists but is currently inactive. Do not restore, migrate, or write to it until its current schema, ownership, billing implications, and project access are reviewed.
+- The dedicated Supabase project `nova-ping` has been restored and audited. It is `ACTIVE_HEALTHY` on the Free organization; the pre-implementation database measured 11 MB. Keep all billing data isolated from AUREX.
 - Do not modify Android VPN, routing, measurement, game-observation, or network-diagnostic behavior as part of payment work.
 - Do not modify `main` directly. Work on this isolated branch and use a reviewed pull request.
 - No real-money checkout or production provider credentials until a legally authorized merchant representative has completed provider onboarding and approved the contract.
 
 ## 2. Target architecture
 
-Use the existing dedicated NOVA PING Supabase project as the intended single source of truth, subject to the activation gate above:
+Use the dedicated NOVA PING Supabase project as the single source of truth:
 
 - **Supabase Auth:** identifies the signed-in NOVA PING user.
 - **Postgres:** stores plans, orders, provider events, transactions, subscriptions, and refund records.
@@ -186,7 +186,7 @@ Use provider sandbox/test mode and test users only. Never run live-money tests a
 ### Gate A — repository and project audit
 - Confirm branch ancestry and open PR stack.
 - Inspect the dedicated NOVA PING Supabase project schema, Auth configuration, migrations, Edge Functions, RLS, and project billing status.
-- The project is currently reported as `INACTIVE`; do not restore it until the owner has reviewed any cost/plan implications.
+- The project is `ACTIVE_HEALTHY` on the Free organization; the database was 11 MB before Billing v1.
 - Do not use the separate `nova-pay` project.
 
 ### Gate B — provider and merchant readiness
@@ -217,6 +217,6 @@ Use provider sandbox/test mode and test users only. Never run live-money tests a
 - The default branch is an older Android-only baseline (its Gradle metadata reports app version 1.5.2); the recent 1.23 development work exists on separate feature branches and open draft PRs.
 - The repository tree contains no existing Cloudflare Worker, Wrangler configuration, Supabase config, backend service, or payment module.
 - The GitHub worktree contains numerous open draft PRs, including UI work. This payment branch is intentionally based on the recorded default-branch commit and does not depend on or merge those stacks.
-- Supabase project `nova-ping` (`vhrmmtriijhaoxixaafp`, eu-west-1) exists but is `INACTIVE`.
+- Supabase project `nova-ping` (`vhrmmtriijhaoxixaafp`, eu-west-1) is `ACTIVE_HEALTHY` on the Free organization.
 - A separate project named `nova-pay` is `ACTIVE_HEALTHY`; it is excluded from this work because it belongs to the separate AUREX/NOVA PAY boundary.
-- No Supabase project has been restored, no database schema has been changed, no secrets have been created, and no payment provider has been connected.
+- Billing v1 adds seven tables in the private `billing` schema, RLS on all seven tables, explicit client-deny policies for financial/catalog internals, two owner-read policies, three inactive plan records, and foreign-key indexes.\n- No prices, orders, transactions, subscriptions, refunds, provider events, secrets, Edge Functions, or payment-provider integrations have been created. No Android networking or VPN behavior has been changed.
