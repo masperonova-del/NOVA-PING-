@@ -231,10 +231,10 @@ class MainActivity : Activity() {
         applyVpnUiState(state, if (state == savedState) savedError else null)
     }
 
-    private val backgroundColor = Color.rgb(10, 15, 27)
-    private val panelColor = Color.rgb(21, 29, 47)
-    private val accentColor = Color.rgb(64, 160, 255)
-    private val mutedColor = Color.rgb(160, 174, 195)
+    private val backgroundColor = NovaVisualTokens.background
+    private val panelColor = NovaVisualTokens.panel
+    private val accentColor = NovaVisualTokens.accent
+    private val mutedColor = NovaVisualTokens.textMuted
     private val preferences by lazy { getSharedPreferences("nova_ping_history", Context.MODE_PRIVATE) }
     private val wifiLockPreferences by lazy { getSharedPreferences("nova_wifi_lock", Context.MODE_PRIVATE) }
     private val mobileDataLockPreferences by lazy { getSharedPreferences("nova_mobile_data_lock", Context.MODE_PRIVATE) }
@@ -3852,9 +3852,9 @@ class MainActivity : Activity() {
             minimumHeight = dp(58)
             setPadding(dp(10), dp(9), dp(8), dp(9))
             background = GradientDrawable().apply {
-                setColor(Color.rgb(13, 22, 38))
-                cornerRadius = dp(11).toFloat()
-                setStroke(dp(1), Color.rgb(39, 58, 82))
+                setColor(NovaVisualTokens.panelRaised)
+                cornerRadius = dp(NovaVisualTokens.radiusMetricDp).toFloat()
+                setStroke(dp(1), NovaVisualTokens.borderStrong)
             }
         }
         tile.addView(label(title, 9f, mutedColor, true, Gravity.START))
@@ -3868,23 +3868,23 @@ class MainActivity : Activity() {
 
     private fun resultDetailBackground(): GradientDrawable =
         GradientDrawable().apply {
-            setColor(Color.rgb(12, 20, 34))
-            cornerRadius = dp(10).toFloat()
-            setStroke(dp(1), Color.rgb(31, 46, 67))
+            setColor(NovaVisualTokens.panelInset)
+            cornerRadius = dp(NovaVisualTokens.radiusSmallDp).toFloat()
+            setStroke(dp(1), NovaVisualTokens.borderSubtle)
         }
 
     private fun actionButtonBackground(): GradientDrawable =
         GradientDrawable().apply {
             setColor(Color.rgb(17, 29, 47))
-            cornerRadius = dp(10).toFloat()
-            setStroke(dp(1), Color.rgb(53, 78, 108))
+            cornerRadius = dp(NovaVisualTokens.radiusSmallDp).toFloat()
+            setStroke(dp(1), NovaVisualTokens.borderAction)
         }
 
     private fun primaryActionButtonBackground(): GradientDrawable =
         GradientDrawable().apply {
             setColor(accentColor)
-            cornerRadius = dp(11).toFloat()
-            setStroke(dp(1), Color.rgb(94, 157, 255))
+            cornerRadius = dp(NovaVisualTokens.radiusMetricDp).toFloat()
+            setStroke(dp(1), NovaVisualTokens.accentBorder)
         }
 
     private fun sectionTitle(value: String): TextView =
@@ -3897,18 +3897,18 @@ class MainActivity : Activity() {
         orientation = LinearLayout.VERTICAL
         clipChildren = false
         clipToPadding = false
-        setPadding(dp(14), dp(14), dp(14), dp(14))
+        setPadding(dp(NovaVisualTokens.cardInsetDp), dp(NovaVisualTokens.cardInsetDp), dp(NovaVisualTokens.cardInsetDp), dp(NovaVisualTokens.cardInsetDp))
         background = GradientDrawable().apply {
             setColor(panelColor)
-            cornerRadius = dp(16).toFloat()
-            setStroke(dp(1), Color.rgb(37, 53, 76))
+            cornerRadius = dp(NovaVisualTokens.radiusCardDp).toFloat()
+            setStroke(dp(1), NovaVisualTokens.borderDefault)
         }
         elevation = dp(1).toFloat()
         clipToOutline = false
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(10) }
+        ).apply { bottomMargin = dp(NovaVisualTokens.cardBottomGapDp) }
     }
 
     private fun label(value: String, size: Float, color: Int, bold: Boolean, gravityValue: Int): TextView =
