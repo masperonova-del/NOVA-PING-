@@ -90,35 +90,47 @@ begin
 
   -- Pending/requested refunds reserve capacity, not only succeeded refunds.
   insert into billing.refunds (
-    transaction_id, amount_minor, currency, status, reason_code
+    transaction_id, idempotency_key, amount_minor, currency, status, reason_code
   ) values (
-    transaction_id, 600, 'XAF', 'requested', 'test_partial'
+    transaction_id, 'refund-idempotency-key-0001', 600, 'XAF', 'requested', 'test_partial'
   );
 
   insert into billing.refunds (
-    transaction_id, amount_minor, currency, status, reason_code
+    transaction_id, idempotency_key, amount_minor, currency, status, reason_code
   ) values (
-    transaction_id, 400, 'XAF', 'pending', 'test_remainder'
+    transaction_id, 'refund-idempotency-key-0002', 400, 'XAF', 'pending', 'test_remainder'
   );
 
   -- A further reservation would exceed the captured amount and must fail.
   begin
     insert into billing.refunds (
-      transaction_id, amount_minor, currency, status, reason_code
+      transaction_id, idempotency_key, amount_minor, currency, status, reason_code
     ) values (
-      transaction_id, 1, 'XAF', 'requested', 'test_overrun'
+      transaction_id, 'refund-idempotency-key-0003', 1, 'XAF', 'requested', 'test_overrun'
     );
     raise exception 'TEST FAILURE: over-refund reservation was accepted';
   exception when check_violation then
     null;
   end;
 
+  -- A repeated refund request key for the same transaction must fail.
+  begin
+    insert into billing.refunds (
+      transaction_id, idempotency_key, amount_minor, currency, status, reason_code
+    ) values (
+      transaction_id, 'refund-idempotency-key-0001', 1, 'XAF', 'failed', 'test_duplicate'
+    );
+    raise exception 'TEST FAILURE: duplicate refund idempotency key was accepted';
+  exception when unique_violation then
+    null;
+  end;
+
   -- A refund in a different currency must fail.
   begin
     insert into billing.refunds (
-      transaction_id, amount_minor, currency, status, reason_code
+      transaction_id, idempotency_key, amount_minor, currency, status, reason_code
     ) values (
-      transaction_id, 1, 'USD', 'failed', 'test_currency'
+      transaction_id, 'refund-idempotency-key-0004', 1, 'USD', 'failed', 'test_currency'
     );
     raise exception 'TEST FAILURE: refund currency mismatch was accepted';
   exception when check_violation then
