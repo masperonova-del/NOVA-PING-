@@ -111,10 +111,11 @@ begin
   -- A provider event must point to the exact matching order/provider/session.
   insert into billing.provider_events (
     provider_code, provider_event_id, order_id, checkout_session_id,
+    provider_account_key, provider_environment,
     payload_digest, processing_status
   ) values (
     'test_provider', 'checkout-session-event-001', order_id_value,
-    session_one, repeat('b', 64), 'received'
+    session_one, 'merchant_sandbox_01', 'sandbox', repeat('b', 64), 'received'
   );
 
   begin
