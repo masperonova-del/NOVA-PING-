@@ -1,0 +1,79 @@
+package com.novaping.radioaudit
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
+import android.telephony.TelephonyCallback
+import android.telephony.TelephonyManager
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+class RadioSignalCollector(context: Context) : AutoCloseable {
+    sealed class StartResult {
+        data object Started : StartResult()
+        data object Unsupported : StartResult()
+        data object PermissionDenied : StartResult()
+        data class Failed(val reason: String) : StartResult()
+    }
+
+    private val appContext = context.applicationContext
+    private val manager = appContext.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor()
+    private var callback: TelephonyCallback? = null
+    private var started = false
+    private var closed = false
+
+    fun start(onReading: (RadioSignalReading) -> Unit): StartResult {
+        if (closed) return StartResult.Failed("CollectorClosed")
+        if (started) return StartResult.Started
+        if (!appContext.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS)) {
+            onReading(RadioSignalReading.cached(null))
+            return StartResult.Unsupported
+        }
+        val telephony = manager ?: return StartResult.Unsupported
+        return try {
+            val cachedLevel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                telephony.signalStrength?.level
+            } else null
+            onReading(RadioSignalReading.cached(cachedLevel))
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val listener = object : TelephonyCallback(), TelephonyCallback.SignalStrengthsListener {
+                    override fun onSignalStrengthsChanged(signalStrength: android.telephony.SignalStrength) {
+                        val receivedAt = SystemClock.elapsedRealtime()
+                        onReading(RadioSignalReading.callback(signalStrength.level, receivedAt))
+                    }
+                }
+                callback = listener
+                telephony.registerTelephonyCallback(executor, listener)
+            }
+            started = true
+            StartResult.Started
+        } catch (_: SecurityException) {
+            unregisterSafely()
+            onReading(RadioSignalReading.cached(null))
+            StartResult.PermissionDenied
+        } catch (error: RuntimeException) {
+            unregisterSafely()
+            onReading(RadioSignalReading.cached(null))
+            StartResult.Failed(error.javaClass.simpleName)
+        }
+    }
+
+    override fun close() {
+        if (closed) return
+        unregisterSafely()
+        started = false
+        closed = true
+        executor.shutdownNow()
+    }
+
+    private fun unregisterSafely() {
+        val active = callback
+        if (active != null && manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { manager.unregisterTelephonyCallback(active) }
+        }
+        callback = null
+    }
+}
