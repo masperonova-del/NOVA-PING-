@@ -130,7 +130,7 @@ def grant_sql(order_id):
 
 
 def concurrent_success(sql_a, sql_b):
-    a_sql = "BEGIN;\n" + sql_a + "\n\\\\echo LOCK_HELD\nSELECT pg_sleep(1.5);\nCOMMIT;\n"
+    a_sql = "BEGIN;\n" + sql_a + "\n\\echo LOCK_HELD\nSELECT pg_sleep(1.5);\nCOMMIT;\n"
     a = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True, bufsize=1)
     a.stdin.write(a_sql)
