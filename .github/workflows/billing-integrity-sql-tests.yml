@@ -79,3 +79,6 @@ jobs:
 
       - name: Run two-session concurrency regression tests
         run: python3 supabase/tests/billing_concurrency_v1.py
+
+      - name: Run test-only atomic orchestration and rollback injection tests
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_atomic_orchestration_v1.sql
