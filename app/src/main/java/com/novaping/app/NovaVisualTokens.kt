@@ -1,0 +1,36 @@
+package com.novaping.app
+
+import android.graphics.Color
+
+/**
+ * Shared visual tokens for the NOVA PING Android interface.
+ *
+ * Presentation-only values: these tokens must never influence network state,
+ * measurement, routing, or VPN behavior.
+ */
+internal object NovaVisualTokens {
+    // Core surfaces
+    val background = Color.rgb(10, 15, 27)
+    val panel = Color.rgb(21, 29, 47)
+    val panelRaised = Color.rgb(13, 22, 38)
+    val panelInset = Color.rgb(12, 20, 34)
+
+    // Text and accents
+    val accent = Color.rgb(64, 160, 255)
+    val accentBorder = Color.rgb(94, 157, 255)
+    val textPrimary = Color.WHITE
+    val textMuted = Color.rgb(160, 174, 195)
+
+    // Borders
+    val borderSubtle = Color.rgb(31, 46, 67)
+    val borderDefault = Color.rgb(37, 53, 76)
+    val borderStrong = Color.rgb(39, 58, 82)
+    val borderAction = Color.rgb(53, 78, 108)
+
+    // Geometry in density-independent pixels; convert with Resources.displayMetrics.
+    const val radiusSmallDp = 10
+    const val radiusMetricDp = 11
+    const val radiusCardDp = 16
+    const val cardInsetDp = 14
+    const val cardBottomGapDp = 10
+}
