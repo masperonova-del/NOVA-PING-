@@ -11,6 +11,7 @@ data class RadioSignalReading(
 ) {
     enum class Availability {
         AVAILABLE,
+        AGE_UNKNOWN,
         UNAVAILABLE,
         STALE,
         INVALID
@@ -19,6 +20,15 @@ data class RadioSignalReading(
     companion object {
         const val MIN_LEVEL = 0
         const val MAX_LEVEL = 4
+
+        /** A modem-cached snapshot has no trustworthy sample timestamp. */
+        fun cached(level: Int?): RadioSignalReading {
+            if (level == null) return RadioSignalReading(null, null, Availability.UNAVAILABLE)
+            if (level !in MIN_LEVEL..MAX_LEVEL) {
+                return RadioSignalReading(null, null, Availability.INVALID)
+            }
+            return RadioSignalReading(level, null, Availability.AGE_UNKNOWN)
+        }
 
         fun from(
             level: Int?,
