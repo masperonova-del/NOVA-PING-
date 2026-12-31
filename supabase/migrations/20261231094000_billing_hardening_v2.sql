@@ -169,7 +169,7 @@ begin
     end if;
 
   elsif tg_table_name = 'provider_events' then
-    if new.processing_status in ('processed', 'ignored') and new.processed_at is null then
+    if new.processing_status = 'processed' and new.processed_at is null then
       raise exception 'terminal provider event requires processed_at'
         using errcode = '23514';
     end if;
