@@ -62,14 +62,20 @@ def fixture_capture():
                 (order_id, user_id, plan_id, idem, PROVIDER,
                  f"merchant-ref-{uuid.uuid4().hex}", uuid.uuid4().hex * 2, ACCOUNT),
             )
+            provider_session_reference = f"provider-session-{uuid.uuid4().hex}"
             conn.execute(
                 """insert into billing.checkout_sessions
                    (id,order_id,provider_code,provider_account_key,provider_environment,
-                    attempt_number,provider_idempotency_key,provider_session_reference,status)
-                   values (%s,%s,%s,%s,'sandbox',1,%s,%s,'ready')""",
+                    attempt_number,provider_idempotency_key,status)
+                   values (%s,%s,%s,%s,'sandbox',1,%s,'creating')""",
                 (session_id, order_id, PROVIDER, ACCOUNT,
-                 f"provider-idem-{uuid.uuid4().hex}",
-                 f"provider-session-{uuid.uuid4().hex}"),
+                 f"provider-idem-{uuid.uuid4().hex}"),
+            )
+            conn.execute(
+                """update billing.checkout_sessions
+                      set provider_session_reference=%s,status='ready'
+                    where id=%s""",
+                (provider_session_reference, session_id),
             )
             conn.execute(
                 """insert into billing.provider_events
