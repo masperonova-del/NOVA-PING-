@@ -1,0 +1,163 @@
+# NOVA PING Billing — Advanced Concurrency Test Plan
+
+**Status:** test specification only; no production implementation.
+**Target:** `feature/billing-integrity-v1` (PR #126).
+**Execution boundary:** disposable PostgreSQL 17 in CI only. No deployed Supabase writes, provider calls, credentials, checkout, webhook endpoint, or real refund.
+**Purpose:** close concurrency and recovery gaps not covered by the current SQL regression suite.
+
+## 1. Existing evidence and limits
+
+The current suite already covers:
+- Two concurrent refund reservations competing for the same captured balance.
+- Two concurrent inserts for one provider event identity (unique constraint permits one row).
+- Two concurrent successful captures for one order (one capture survives).
+- Two same-plan subscription grants serialized by a test-only per-user advisory lock.
+- Sequential replay of a processed event and rejection of a mismatched digest.
+- Rollback injection at five points inside one test-only PostgreSQL transaction.
+
+These checks do **not** yet prove that two workers can safely execute the same orchestration concurrently, that different success events cannot grant twice, or that a remote provider operation can be recovered after an ambiguous network result. The atomic helper is a session-local `pg_temp` simulation; it assumes a pre-verified provider result.
+
+## 2. Test scenarios to add
+
+### C01 — Same event delivered to two workers simultaneously
+
+**Setup:** one pending order and one `received` provider event with a fixed digest. Start two independent database sessions invoking the same test-only processing operation with the same event identity and digest.
+
+**Expected:**
+- Exactly one transaction/capture, one paid-order transition, and one source-order entitlement effect.
+- The event ends in `processed`.
+- Both workers return the same durable outcome, or the losing worker returns an explicit already-processed/idempotent result.
+- No duplicate side effects and no unhandled deadlock.
+- A retry after the first worker commits returns the prior outcome.
+
+**Failure variants:** worker A aborts before commit; worker A loses its connection before commit. The second worker must be able to process the event after rollback, without partial rows.
+
+### C02 — Two distinct success events target the same order
+
+**Setup:** one pending order; two distinct provider event IDs and digests both refer to that order. Run both processing attempts concurrently.
+
+**Expected:**
+- At most one successful capture and one entitlement effect for the order.
+- The order is paid once; `paid_at` is set once and remains immutable.
+- The losing event is not silently marked successful. It is retained for safe reconciliation or classified as a conflict according to the eventual provider contract.
+- No second provider transaction or second entitlement is created.
+
+**Additional variant:** both events claim the same provider transaction ID. The test must prove provider transaction identity is unique within the provider's documented identity scope.
+
+### C03 — Same event ID, different payload digest under concurrency
+
+**Setup:** two workers submit the same `provider_code/provider_event_id`, but different payload digests.
+
+**Expected:**
+- One immutable event identity/digest wins insertion.
+- The conflicting delivery is rejected and surfaced as a security/reconciliation anomaly.
+- The original digest and event row remain unchanged.
+- No order, transaction, or entitlement write occurs from the conflicting delivery.
+
+### C04 — Out-of-order success and failure notifications
+
+**Setup:** one pending order receives distinct success and failure events. Exercise both commit orders.
+
+**Expected:**
+- If success commits first, the later failure cannot downgrade the paid order or successful transaction.
+- If failure commits first and the state is terminal under the selected provider contract, the later success must not silently reopen it; it must enter explicit reconciliation.
+- Results must follow the selected provider's documented event ordering and status lookup semantics. Until a provider is selected, tests assert fail-closed behavior, not a provider-specific resolution.
+
+### C05 — Two refunds complete concurrently
+
+**Setup:** one succeeded capture of 1,000 minor units and two valid refund rows whose amounts together equal 1,000. Run both provider-result applications concurrently. Add an over-refund variant where their sum exceeds 1,000.
+
+**Expected:**
+- Successful refund totals never exceed the captured amount.
+- The transaction/order become refunded only after successful refunds total exactly the captured amount.
+- A partial refund leaves the transaction/order in their non-refunded state.
+- Replaying either refund event does not count the refund twice.
+- A failed refund releases its reservation according to the existing policy.
+
+### C06 — Concurrent replay of one source order entitlement grant
+
+**Setup:** one paid source order; two workers attempt the same entitlement grant simultaneously.
+
+**Expected:**
+- One durable grant/extension record tied to the source order.
+- Both workers observe the same resulting entitlement.
+- The plan duration is applied exactly once.
+- The uniqueness invariant is the final defense even if a worker bypasses the expected advisory-lock path.
+
+### C07 — Two orders and two event workers contend for one user entitlement
+
+**Setup:** two distinct paid same-plan orders and distinct success events for the same user. Run event processing concurrently, not merely the isolated grant helper.
+
+**Expected:**
+- Both orders can be applied once.
+- The entitlement periods are contiguous, non-overlapping, and equal the sum of the two duration snapshots.
+- Lock acquisition follows one documented order and bounded retry behavior.
+- A different-plan conflict leaves entitlement rows unchanged.
+
+### C08 — Worker crash and retry boundaries
+
+**Setup:** inject termination/connection loss before transaction start, after event row lock, after capture insert, after order update, after entitlement insert, and after event finalization but before commit.
+
+**Expected:**
+- Before commit: all database effects roll back together.
+- After commit but before the worker receives the response: retry returns the committed result without duplicating effects.
+- The test distinguishes a database rollback from a committed transaction with a lost response.
+- No event remains indefinitely in `processing` without an explicit lease/recovery policy.
+
+### C09 — Outbox dispatch and ambiguous provider response (fake adapter only)
+
+**Setup:** model a durable outbox row and a fake provider adapter in tests. Simulate timeout after the fake provider has accepted a request but before the application receives the response.
+
+**Expected:**
+- The outbox operation remains durably retryable.
+- Retries use the same provider idempotency key where supported.
+- The fake provider records one logical operation, not multiple charges/refunds.
+- A status lookup/reconciliation resolves the ambiguous outcome before local state is finalized.
+- No real provider network call is permitted in this suite.
+
+### C10 — Lock-order and deadlock regression
+
+**Setup:** use at least two sessions to contend on event, order, transaction, refund, and subscription rows using the documented global lock order. Include intentionally reversed test paths to prove the harness can detect a deadlock, then assert production-intended test paths do not deadlock.
+
+**Expected:**
+- All valid paths use one consistent lock order.
+- Deadlock/serialization failures are retried as bounded whole-transaction retries.
+- No retry is limited to the last SQL statement.
+- Test timeouts fail the CI job rather than hanging it.
+
+## 3. Test harness requirements
+
+- Every scenario uses independent PostgreSQL sessions/processes; no single-session imitation of concurrency.
+- Use deterministic barriers (advisory locks or explicit marker rows) rather than relying only on sleeps.
+- Add bounded statement and process timeouts.
+- Each test owns isolated fixture IDs and cleans up through a transaction rollback or disposable database reset.
+- Assert final row counts, statuses, identity/digest immutability, sums, timestamps, and entitlement interval boundaries.
+- Capture SQLSTATE and classify expected conflicts separately from unexpected database errors.
+- Avoid asserting exact lock timing; assert ordering and final invariants.
+- Keep provider signature verification and provider API behavior outside this PostgreSQL-only suite. Those require a separately selected provider's authoritative test vectors and sandbox contract.
+
+## 4. Implementation order
+
+1. C01 same-event two-worker processing.
+2. C02 distinct success events for one order.
+3. C03 digest conflict under concurrency.
+4. C06 concurrent source-order grant replay.
+5. C04 out-of-order success/failure.
+6. C05 concurrent refund completion.
+7. C08 crash/retry boundaries.
+8. C10 lock-order/deadlock tests.
+9. C09 outbox/fake-provider ambiguity tests.
+10. C07 full event-to-entitlement concurrency.
+
+C01–C06 and C08/C10 are database-only test work. C09 requires only a fake adapter and disposable storage; it must not contact a real provider.
+
+## 5. Exit criteria before any production orchestration
+
+- All applicable scenarios pass repeatedly on PostgreSQL 17 with independent sessions.
+- The tests fail when the relevant lock, uniqueness invariant, idempotency check, or rollback boundary is deliberately removed in a local mutation test.
+- Every event outcome has a defined retry/reconciliation path.
+- Provider-specific signature, replay-window, merchant-account, status-lookup, and idempotency rules are backed by authoritative documentation and test vectors.
+- A separate security review approves the server-only execution boundary and secret handling.
+- A separate explicit approval is obtained before any live migration, provider integration, or payment activation.
+
+**This document does not authorize production code, live Supabase changes, provider onboarding, real payment/refund operations, or PR merge.**
