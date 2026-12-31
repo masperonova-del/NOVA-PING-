@@ -10,6 +10,7 @@ on:
   workflow_dispatch:
 
 # Proposal validation only; never connects to live Supabase.
+# Financial reconciliation fixtures are synthetic and use disposable PostgreSQL only.
 
 permissions:
   contents: read
