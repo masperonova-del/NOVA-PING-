@@ -1,42 +1,42 @@
 import {
+  assertEquals,
+  assert,
+} from "jsr:@std/assert@1.0.19";
+import {
   jsonResponse,
   methodNotAllowed,
   parseHistoryLimit,
   rpcResponse,
 } from "../_shared/billing-http.ts";
 
-function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
-}
-
-function assertEquals<T>(actual: T, expected: T, message: string): void {
+function assertEqualsLocal<T>(actual: T, expected: T, message: string): void {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
     throw new Error(`${message}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
   }
 }
 
 Deno.test("GET is the only accepted method", () => {
-  assertEquals(methodNotAllowed(new Request("https://example.test", { method: "GET" })), null, "GET");
+  assertEqualsLocal(methodNotAllowed(new Request("https://example.test", { method: "GET" })), null, "GET");
   for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
     const response = methodNotAllowed(new Request("https://example.test", { method }));
     assert(response instanceof Response, `${method} must be rejected`);
-    assertEquals(response.status, 405, `${method} status`);
-    assertEquals(response.headers.get("cache-control"), "no-store", "no-store header");
+    assertEqualsLocal(response.status, 405, `${method} status`);
+    assertEqualsLocal(response.headers.get("cache-control"), "no-store", "no-store header");
   }
 });
 
 Deno.test("history limit defaults to 20 and clamps to 1..50", () => {
-  assertEquals(parseHistoryLimit(null), { ok: true, value: 20 }, "default");
-  assertEquals(parseHistoryLimit("1"), { ok: true, value: 1 }, "minimum");
-  assertEquals(parseHistoryLimit("50"), { ok: true, value: 50 }, "maximum");
-  assertEquals(parseHistoryLimit("0"), { ok: true, value: 1 }, "lower clamp");
-  assertEquals(parseHistoryLimit("-8"), { ok: true, value: 1 }, "negative clamp");
-  assertEquals(parseHistoryLimit("500"), { ok: true, value: 50 }, "upper clamp");
+  assertEqualsLocal(parseHistoryLimit(null), { ok: true, value: 20 }, "default");
+  assertEqualsLocal(parseHistoryLimit("1"), { ok: true, value: 1 }, "minimum");
+  assertEqualsLocal(parseHistoryLimit("50"), { ok: true, value: 50 }, "maximum");
+  assertEqualsLocal(parseHistoryLimit("0"), { ok: true, value: 1 }, "lower clamp");
+  assertEqualsLocal(parseHistoryLimit("-8"), { ok: true, value: 1 }, "negative clamp");
+  assertEqualsLocal(parseHistoryLimit("500"), { ok: true, value: 50 }, "upper clamp");
 });
 
 Deno.test("history limit rejects malformed and unsafe values", () => {
   for (const raw of ["", "1.5", "abc", "1e2", "9007199254740992"]) {
-    assertEquals(parseHistoryLimit(raw), { ok: false }, `reject ${raw}`);
+    assertEqualsLocal(parseHistoryLimit(raw), { ok: false }, `reject ${raw}`);
   }
 });
 
@@ -46,9 +46,9 @@ Deno.test("RPC errors become generic no-store 503 responses", async () => {
     "history_unavailable",
     (data) => ({ orders: data ?? [] }),
   );
-  assertEquals(response.status, 503, "status");
-  assertEquals(response.headers.get("cache-control"), "no-store", "cache header");
-  assertEquals(await response.json(), { error: "history_unavailable" }, "generic error body");
+  assertEqualsLocal(response.status, 503, "status");
+  assertEqualsLocal(response.headers.get("cache-control"), "no-store", "cache header");
+  assertEqualsLocal(await response.json(), { error: "history_unavailable" }, "generic error body");
 });
 
 Deno.test("successful RPC data is shaped without leaking error details", async () => {
@@ -57,8 +57,8 @@ Deno.test("successful RPC data is shaped without leaking error details", async (
     "history_unavailable",
     (data) => ({ orders: data ?? [] }),
   );
-  assertEquals(response.status, 200, "status");
-  assertEquals(await response.json(), { orders: [{ status: "paid" }] }, "response body");
+  assertEqualsLocal(response.status, 200, "status");
+  assertEqualsLocal(await response.json(), { orders: [{ status: "paid" }] }, "response body");
 });
 
 Deno.test("all endpoints require user auth and call only their fixed read RPC", async () => {
@@ -79,7 +79,7 @@ Deno.test("all endpoints require user auth and call only their fixed read RPC", 
 
 Deno.test("JSON helper emits stable content type and no-store cache policy", async () => {
   const response = jsonResponse({ ok: true });
-  assertEquals(response.headers.get("content-type"), "application/json; charset=utf-8", "content type");
-  assertEquals(response.headers.get("cache-control"), "no-store", "cache control");
-  assertEquals(await response.json(), { ok: true }, "body");
+  assertEqualsLocal(response.headers.get("content-type"), "application/json; charset=utf-8", "content type");
+  assertEqualsLocal(response.headers.get("cache-control"), "no-store", "cache control");
+  assertEqualsLocal(await response.json(), { ok: true }, "body");
 });
