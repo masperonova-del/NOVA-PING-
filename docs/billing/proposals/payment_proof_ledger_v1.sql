@@ -115,6 +115,22 @@ begin
     null;
   end;
 
+  -- Amount mismatch remains invalid even when account/environment are correct.
+  begin
+    insert into billing.transactions (
+      id, order_id, provider_code, provider_account_key,
+      provider_environment, provider_transaction_id,
+      amount_minor, currency, status
+    ) values (
+      pg_catalog.gen_random_uuid(), order_id_value, 'test_provider',
+      'merchant_sandbox_01', 'sandbox', 'provider-tx-wrong-amount',
+      999, 'XAF', 'pending'
+    );
+    raise exception 'TEST FAILURE: wrong-amount transaction was accepted';
+  exception when check_violation then
+    null;
+  end;
+
   insert into billing.transactions (
     id, order_id, provider_code, provider_account_key,
     provider_environment, provider_transaction_id,
