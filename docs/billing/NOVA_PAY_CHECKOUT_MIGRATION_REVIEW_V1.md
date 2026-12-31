@@ -66,7 +66,7 @@ A replacement attempt receives a new provider idempotency key and incremented at
 
 ## 6. Mandatory disposable-PostgreSQL concurrency tests
 
-The SQL regression file covers sequential invariants. The following tests require two or more independent database connections and belong in a Python integration harness:
+The SQL regression file covers sequential invariants. The following tests require two or more independent database connections. A Python/psycopg harness now exists at `docs/billing/proposals/test_checkout_concurrency_v1.py` and is wired into the disposable PostgreSQL 17 workflow. Its result is pending; do not treat the scenarios as passed until the workflow is green:
 
 ### CKS-01 — simultaneous identical reservation
 
@@ -124,7 +124,7 @@ The provider-account key is opaque and must map to adult/company-managed merchan
 
 1. Review this SQL against the exact migration head and all existing regression tests.
 2. Run the proposal only on a disposable PostgreSQL 17/Supabase-compatible database.
-3. Add and pass the independent-connection concurrency harness.
+3. Pass all eight independent-connection scenarios in the Python harness. CKS-06 models local crash/recovery around a durable reservation; it does not call or emulate a real provider.
 4. Add fingerprint comparison to the trusted checkout service before any provider call.
 5. Review legacy-row rollout, backup and rollback.
 6. Only after these gates may a real migration be considered for an explicitly authorized deployment.
