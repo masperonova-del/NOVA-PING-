@@ -84,7 +84,15 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/checkout_idempotency_sessions_v1.sql
 
+      - name: Install disposable PostgreSQL test client
+        run: |
+          python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4"
+
+      - name: Run eight independent-connection concurrency and recovery scenarios
+        run: |
+          python docs/billing/proposals/test_checkout_concurrency_v1.py
+
       - name: Report validation scope
         run: |
-          echo "PASS: existing Billing migrations + proposal migration + proposal regression SQL completed on disposable PostgreSQL 17."
+          echo "PASS: existing Billing migrations + proposal migration + sequential SQL regressions + eight multi-connection scenarios completed on disposable PostgreSQL 17."
           echo "This job does not connect to Supabase and does not execute provider/payment operations."
