@@ -104,7 +104,7 @@ begin
   end if;
 
   select count(distinct s.plan_id)::integer,
-         min(s.plan_id),
+         (array_agg(distinct s.plan_id))[1],
          max(s.ends_at)
     into active_plan_count, active_plan_id, latest_end
     from billing.subscriptions s
