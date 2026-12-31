@@ -257,3 +257,33 @@ This design can move to implementation review only when:
 - webhook authentication, replay, concurrency and crash recovery tests pass.
 
 Until then, NOVA PAY remains at contract/design stage. The existing checkout concurrency tests do not validate webhook authenticity or real payment evidence.
+
+## 11. SQL proposal v1 — review status
+
+A separate proposal-only SQL artifact now translates the logical model into a reviewable PostgreSQL design:
+
+- `docs/billing/proposals/20261231_payment_proof_ledger_v1.sql`
+- `docs/billing/proposals/payment_proof_ledger_v1.sql`
+
+The schema proposal adds:
+- account/environment identity to provider events and transactions;
+- a preflight that refuses to replace provider-wide uniqueness until every existing provider identity has been classified and backfilled;
+- account/environment-scoped uniqueness for provider event IDs, provider transaction IDs and provider order references;
+- immutable event-authentication receipts tied to the exact persisted raw-body digest;
+- append-only provider status observations;
+- relational account/environment and order/session matching guards;
+- a unique finalization ledger tied to the same order, successful capture and authenticated event receipt;
+- a deferred entitlement-existence check so finalization cannot commit without the source-order subscription;
+- no direct client access to evidence or finalization tables.
+
+### Important trust-boundary limits
+
+This SQL cannot authenticate a webhook, prove that a verifier implementation is correct, or stop a compromised `service_role` from forging evidence. It checks that a trusted server's recorded evidence is internally consistent. Only provider-specific server code can verify the exact raw request or authenticated status response using the selected provider's official protocol. The database must never accept a client-supplied `verified=true` flag as proof.
+
+The proposal intentionally retains nullable account/environment fields for legacy compatibility at the table level, while the preflight prevents the identity-scope cutover if old provider identities remain unclassified. A production migration would require a reviewed backfill and a provider-specific identity-scope decision.
+
+### Disposable validation
+
+The checkout proposal workflow now applies this additional SQL proposal and runs its regression suite on disposable PostgreSQL 17. The new cases cover event digest binding, account/environment mismatch, amount mismatch, immutable evidence, duplicate finalization and the requirement that an entitlement exists at commit. The workflow does not connect to Supabase or contact a provider.
+
+**Status:** authored and queued for CI validation; no live migration, deployment, provider setup or payment has occurred.
