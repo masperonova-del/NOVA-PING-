@@ -1,0 +1,106 @@
+-- Test-only shared orchestration helper for C01/C02.
+-- Installed only in the disposable PostgreSQL 17 CI database and dropped after tests.
+-- This is not production code and does not verify a real provider result.
+create schema billing_test;
+
+create or replace function billing_test.process_verified_test_event_v1(
+  p_event_id uuid,
+  p_expected_digest text,
+  p_gate_key bigint default null
+) returns uuid
+language plpgsql
+set search_path = pg_catalog
+as $function$
+declare
+  e record;
+  o record;
+  v_transaction_id uuid;
+  v_subscription_id uuid;
+  v_now timestamptz;
+begin
+  select id, provider_code, order_id, payload_digest, processing_status
+    into e
+    from billing.provider_events
+   where id = p_event_id
+   for update;
+
+  if not found then
+    raise exception 'test event not found' using errcode = 'P0002';
+  end if;
+  if e.payload_digest is distinct from p_expected_digest then
+    raise exception 'test event digest mismatch' using errcode = '23514';
+  end if;
+
+  if e.processing_status = 'processed' then
+    select id into v_subscription_id
+      from billing.subscriptions where source_order_id = e.order_id;
+    if v_subscription_id is null then
+      raise exception 'processed event has no test entitlement' using errcode = '23514';
+    end if;
+    return v_subscription_id;
+  end if;
+  if e.processing_status <> 'received' then
+    raise exception 'test event is not claimable' using errcode = '23514';
+  end if;
+
+  update billing.provider_events
+     set processing_status = 'processing'
+   where id = p_event_id;
+
+  select id, user_id, plan_id, duration_days_snapshot, amount_minor,
+         currency, provider_code, provider_reference, status, expires_at
+    into o
+    from billing.orders
+   where id = e.order_id
+   for update;
+
+  -- Test controller holds this advisory key until the competing worker is observed
+  -- waiting on the relevant row lock. This is a deterministic two-session barrier.
+  if p_gate_key is not null then
+    perform pg_advisory_xact_lock(p_gate_key);
+  end if;
+
+  if not found or o.status <> 'pending'
+     or o.expires_at <= clock_timestamp()
+     or o.provider_code is distinct from e.provider_code then
+    raise exception 'test order is not eligible for capture' using errcode = '23514';
+  end if;
+
+  -- The provider result is assumed pre-verified for this database-only test.
+  insert into billing.transactions (
+    order_id, provider_code, provider_transaction_id,
+    amount_minor, currency, status, created_at
+  ) values (
+    o.id, o.provider_code, 'test-only-' || p_event_id::text,
+    o.amount_minor, o.currency, 'pending', clock_timestamp()
+  ) returning id into v_transaction_id;
+
+  update billing.transactions
+     set status = 'succeeded', verified_at = clock_timestamp()
+   where id = v_transaction_id;
+
+  update billing.orders
+     set status = 'paid', paid_at = clock_timestamp()
+   where id = o.id and status = 'pending';
+  if not found then
+    raise exception 'test order conditional paid transition failed' using errcode = '23514';
+  end if;
+
+  v_now := clock_timestamp();
+  insert into billing.subscriptions (
+    user_id, plan_id, source_order_id, status, starts_at, ends_at
+  ) values (
+    o.user_id, o.plan_id, o.id, 'active', v_now,
+    v_now + make_interval(days => o.duration_days_snapshot::integer)
+  ) returning id into v_subscription_id;
+
+  update billing.provider_events
+     set processing_status = 'processed', processed_at = clock_timestamp()
+   where id = p_event_id and processing_status = 'processing';
+  if not found then
+    raise exception 'test event finalization failed' using errcode = '23514';
+  end if;
+
+  return v_subscription_id;
+end;
+$function$;
