@@ -415,4 +415,4 @@ The endpoint:
 
 The public RPC bridge exists because the Billing schema is intentionally non-public. The bridge is in the exposed `public` schema but executable only by `service_role`; it is SECURITY INVOKER and delegates to the inner SECURITY DEFINER routine. This preserves the private Billing schema boundary without granting API-client roles access.
 
-The candidate Edge Function is source-only and has not been deployed, runtime-checked, or integration-tested. No live project or secret was accessed.
+The candidate Edge Function is source-only and has not been deployed or integration-tested against a live project. Its TypeScript check passed in GitHub Actions run #87 using Deno 2.9.10; the full disposable PostgreSQL validation job, including all 14 W-01 tests and the existing checkout/finalizer suites, also completed successfully. The HTTP body-size and Content-Length validation is therefore type-checked, but request/response behavior has not been exercised against a running Supabase Edge Runtime. No live project or secret was accessed.
