@@ -149,3 +149,67 @@ Inspected V5 `MainActivity.kt` source lines 640–1008. Findings below are sourc
 ### Current implementation decision
 
 No Kotlin change is authorized by this audit alone. The source proves content density and competing visual emphasis, but does not prove a device-specific rendering defect. V6 may proceed with a narrowly scoped presentation pass only after the exact component helpers and shared token usage are checked. All functional state, listeners, persistence, VPN consent, service behavior, diagnostics, and measurement semantics remain frozen.
+
+
+## Phase 3 — ACCUEIL and DONNÉES audit
+
+Inspected V5 `MainActivity.kt` source ranges 240–640 and 1000–1450, plus the shared helper implementations and `NovaVisualTokens.kt` (blob `f99428ae7d46b803745b2465012fd5c31dd07ce8`). Findings are source-based; no claim of physical-screen clipping is made.
+
+### ACCUEIL — verified content and hierarchy
+
+1. The dashboard card begins with network state, then three equal-weight metric tiles: TRANSPORT, INTERNET, and RÉSEAU FACTURÉ.
+2. The three tiles share a single horizontal row, each with a 70dp minimum height, 12dp/10dp horizontal padding, and a one-line title. This remains a viewport-sensitive area; do not rearrange without device evidence.
+3. The radar is 176dp high and carries the explicit disclosure that it visualizes Android state and measures neither ping nor game servers. Preserve the wording and its distinction.
+4. Wi-Fi Lock has a long explanatory paragraph, current preferred-network status, and five actions: detect networks, choose locking mode, open Wi-Fi settings, toggle the lock, and verify current network. The mode dialog explicitly says intelligent mode is not implemented and keeps manual mode selected. Do not make it appear implemented through styling or copy.
+5. Mobile Data Lock explains its tunnel-specific mobile-network preference and Android boundaries, then shows Android network status, tunnel transport status, a toggle, and Internet settings action.
+6. Network monitoring explains foreground/background behavior and possible Android sleep delays, then exposes live status, start/stop action, and recent event history.
+7. The three feature cards are separate and ordered Wi-Fi Lock → Mobile Data Lock → Surveillance réseau.
+
+**Safe V6 candidates**
+- Use restrained subsection/title hierarchy inside the existing cards so explanatory copy, current status, and action clusters are easier to distinguish.
+- Normalize vertical rhythm between the long description, status labels, and action buttons without moving controls or changing their behavior.
+- Review long paragraphs for line length and readability, but preserve all technical caveats and wording unless a separately reviewed copy change is approved.
+- Keep the dashboard metrics row unchanged until physical viewport evidence establishes a real problem.
+
+### DONNÉES — verified content and hierarchy
+
+1. HISTORIQUE LOCAL displays a heading stating “10 dernières comparaisons”, a history text area, and the action to compare the two latest comparable sessions.
+2. DÉTAILS DES MESURES explains that individual attempts from the latest comparison and five attempts per DNS/TCP/TLS/HTTP phase can be consulted. It exposes three actions: HTTPS measures, DNS/TCP/TLS/HTTP phases, and CSV export.
+3. FEUILLE DE ROUTE presents five numbered roadmap items covering network diagnostics, Game Intelligence, Route Engine, Decision Engine, and future NOVA BOOST gated on real validated gains.
+4. The final transparency notice states that HTTPS includes service response time and is not game-server ping, history is stored only on-device, and this version does not modify the connection.
+5. The history, detail, export, roadmap, and transparency elements are classified into DONNÉES by the existing page assembler. Preserve this order and all action targets.
+
+**Safe V6 candidates**
+- Give the history heading, history content, and comparison action a clearer visual grouping while retaining the ten-session statement and existing action.
+- Visually distinguish the three measurement-detail actions as one related group without changing their order or click targets.
+- Improve the readability of the five roadmap entries using spacing and consistent text treatment; retain numbering, sequence, and wording.
+- Keep the transparency statement visible and legible; do not demote it to hidden, collapsed, or low-contrast fine print.
+
+### Shared helper and token audit
+
+- `card()` is a shared vertical LinearLayout with 17dp padding, 20dp radius, 2dp elevation, and 12dp bottom margin. A global change would affect every destination; prefer local, explicit treatment only after impact review.
+- `label()` applies text size/color/gravity, disables font padding, and disables automatic hyphenation on supported Android versions. Avoid global typography changes that could alter wrapping or accessibility unexpectedly.
+- `sectionTitle()` centralizes cyan color, letter spacing, and top/bottom insets. It is the safest shared hierarchy point to evaluate, but any change affects all four tabs.
+- `actionButtonBackground()` and `primaryActionButtonBackground()` are separate visual roles. Preserve each control's existing listener, enabled state, dimensions, and semantic priority; do not globally promote secondary actions.
+- `dashboardMetric()` owns the compact metric tile geometry and typography. Any responsive change here affects the three dashboard tiles and requires a physical-device check.
+- `NovaVisualTokens.kt` already centralizes dark surfaces, blue/cyan accents, semantic status colors, borders, radii, and spacing. V6 should reuse these tokens rather than introduce a parallel palette or duplicate constants.
+- Status colors are semantic: info, success, warning, error, and neutral. They must continue to reflect supplied application state only, never inferred or decorative activity.
+
+### Cross-cutting implementation gates
+
+| Area | Assessment | Gate |
+|---|---|---|
+| Section/subsection title treatment | Low–medium | Confirm shared impact across all four pages |
+| Local spacing within an existing card | Low–medium | Preserve child order, listeners, and visibility |
+| Shared card geometry | Medium | No global change without full four-page impact review |
+| Global label typography | Medium | Check wrapping, accessibility, and all destinations |
+| Metric tile geometry | Medium | Physical TECNO CK6 evidence required |
+| Action hierarchy | Medium | Preserve existing semantic priority and behavior |
+| Hiding/collapsing content or controls | Out of scope | Do not implement |
+| Changing data, status mapping, or behavior | Prohibited | No V6 scope |
+
+### Phase 1 audit completion decision
+
+The source audit now covers ACCUEIL, JEUX, TUNNEL, DONNÉES, page assembly/navigation, shared helpers, and visual tokens. The audit identifies presentation opportunities but does not prove a device-specific rendering defect. Because the user cannot currently provide device screenshots, viewport-dependent layout changes remain deferred.
+
+**Recommended next stage:** prepare a narrowly scoped V6 implementation plan that only uses code-verifiable, presentation-only adjustments. Prefer local subsection hierarchy and carefully bounded spacing over global geometry or responsive rearrangement. Do not change Kotlin until each proposed edit is mapped to exact source lines and checked against the frozen behavior list. No application source code has been changed by this audit.
