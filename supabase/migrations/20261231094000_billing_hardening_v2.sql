@@ -10,18 +10,29 @@ language plpgsql
 set search_path = pg_catalog
 as $function$
 begin
-  if (
-    new.user_id is distinct from old.user_id
-    or new.plan_id is distinct from old.plan_id
-    or new.plan_code_snapshot is distinct from old.plan_code_snapshot
-    or new.duration_days_snapshot is distinct from old.duration_days_snapshot
-    or new.market_code is distinct from old.market_code
-  ) and (
-    old.status <> 'created'
-    or exists (select 1 from billing.transactions t where t.order_id = old.id)
-    or exists (select 1 from billing.provider_events e where e.order_id = old.id)
-  ) then
-    raise exception 'order owner, plan snapshot and market are immutable after payment activity begins'
+  if new.user_id is distinct from old.user_id
+     or new.plan_id is distinct from old.plan_id
+     or new.plan_code_snapshot is distinct from old.plan_code_snapshot
+     or new.duration_days_snapshot is distinct from old.duration_days_snapshot
+     or new.market_code is distinct from old.market_code
+     or new.amount_minor is distinct from old.amount_minor
+     or new.currency is distinct from old.currency
+     or new.idempotency_key is distinct from old.idempotency_key
+     or new.created_at is distinct from old.created_at
+     or new.expires_at is distinct from old.expires_at then
+    raise exception 'order identity, price snapshot, idempotency key and lifecycle timestamps are immutable'
+      using errcode = '23514';
+  end if;
+
+  if old.provider_code is not null
+     and new.provider_code is distinct from old.provider_code then
+    raise exception 'order provider identity is immutable once assigned'
+      using errcode = '23514';
+  end if;
+
+  if old.provider_reference is not null
+     and new.provider_reference is distinct from old.provider_reference then
+    raise exception 'order provider reference is immutable once assigned'
       using errcode = '23514';
   end if;
 
@@ -30,7 +41,8 @@ end;
 $function$;
 
 create trigger orders_identity_immutable_v2
-before update of user_id, plan_id, plan_code_snapshot, duration_days_snapshot, market_code
+before update of user_id, plan_id, plan_code_snapshot, duration_days_snapshot, market_code,
+  amount_minor, currency, idempotency_key, created_at, expires_at, provider_code, provider_reference
 on billing.orders
 for each row execute function billing.guard_order_identity_immutability_v2();
 
@@ -43,8 +55,9 @@ begin
   if new.order_id is distinct from old.order_id
      or new.provider_code is distinct from old.provider_code
      or new.amount_minor is distinct from old.amount_minor
-     or new.currency is distinct from old.currency then
-    raise exception 'transaction order and financial identity are immutable'
+     or new.currency is distinct from old.currency
+     or new.created_at is distinct from old.created_at then
+    raise exception 'transaction order, financial identity and creation timestamp are immutable'
       using errcode = '23514';
   end if;
 
@@ -97,8 +110,9 @@ begin
      or new.plan_id is distinct from old.plan_id
      or new.source_order_id is distinct from old.source_order_id
      or new.starts_at is distinct from old.starts_at
-     or new.ends_at is distinct from old.ends_at then
-    raise exception 'subscription owner, plan, source order and entitlement period are immutable'
+     or new.ends_at is distinct from old.ends_at
+     or new.created_at is distinct from old.created_at then
+    raise exception 'subscription owner, plan, source order, entitlement period and creation timestamp are immutable'
       using errcode = '23514';
   end if;
 
@@ -323,3 +337,65 @@ revoke delete, truncate on table
 from service_role;
 
 revoke all on function billing.prevent_billing_ledger_delete_v2() from public, anon, authenticated;
+
+
+create or replace function billing.guard_provider_event_audit_immutability_v2()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+begin
+  if new.metadata is distinct from old.metadata
+     or new.received_at is distinct from old.received_at then
+    raise exception 'provider event metadata and received timestamp are immutable'
+      using errcode = '23514';
+  end if;
+
+  if old.processed_at is not null
+     and new.processed_at is distinct from old.processed_at then
+    raise exception 'provider event processed timestamp is immutable once assigned'
+      using errcode = '23514';
+  end if;
+
+  if new.processed_at is not null and new.processing_status <> 'processed' then
+    raise exception 'processed_at is only valid for processed provider events'
+      using errcode = '23514';
+  end if;
+
+  if old.processing_status in ('processed', 'ignored')
+     and new.failure_code is distinct from old.failure_code then
+    raise exception 'terminal provider event failure code is immutable'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$function$;
+
+create trigger provider_events_audit_immutable_v2
+before update of metadata, received_at, processed_at, failure_code
+on billing.provider_events
+for each row execute function billing.guard_provider_event_audit_immutability_v2();
+
+create or replace function billing.guard_refund_audit_immutability_v2()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+begin
+  if new.reason_code is distinct from old.reason_code
+     or new.created_at is distinct from old.created_at then
+    raise exception 'refund reason and creation timestamp are immutable'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$function$;
+
+create trigger refunds_audit_immutable_v2
+before update of reason_code, created_at
+on billing.refunds
+for each row execute function billing.guard_refund_audit_immutability_v2();
+
+revoke all on function billing.guard_provider_event_audit_immutability_v2() from public, anon, authenticated;
+revoke all on function billing.guard_refund_audit_immutability_v2() from public, anon, authenticated;
