@@ -122,6 +122,7 @@ def test_cks03():
     _, order_id, _ = fixture_order()
     first = reserve(order_id)
     with connect() as conn:
+        conn.execute("update billing.checkout_sessions set status='ready' where id=%s", (first,))
         conn.execute("update billing.checkout_sessions set status='expired' where id=%s", (first,))
     a, b = race_reserve(order_id)
     assert a == b and a != first, (a, b, first)
