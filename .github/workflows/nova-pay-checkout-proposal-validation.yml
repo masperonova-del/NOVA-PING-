@@ -125,7 +125,11 @@ jobs:
         run: |
           python docs/billing/proposals/test_atomic_verified_capture_finalizer_v1.py
 
+      - name: Run negative verified-capture evidence tests
+        run: |
+          python docs/billing/proposals/test_atomic_verified_capture_negative_evidence_v1.py
+
       - name: Report validation scope
         run: |
-          echo "PASS: existing Billing migrations + checkout, payment-proof, event-processing, financial-reconciliation and atomic-finalizer proposal migrations + SQL regressions + checkout and finalizer independent-connection tests completed on disposable PostgreSQL 17."
-          echo "This job does not connect to Supabase and does not execute provider/payment operations. Finalizer tests cover the implemented disposable scenarios only; they do not certify production readiness or provider authenticity."
+          echo "PASS: existing Billing migrations + checkout, payment-proof, event-processing, financial-reconciliation and atomic-finalizer proposal migrations + SQL regressions + checkout, finalizer concurrency/recovery and negative-evidence tests completed on disposable PostgreSQL 17."
+          echo "This job does not connect to Supabase and does not execute provider/payment operations. Passing tests do not certify production readiness or provider authenticity."
