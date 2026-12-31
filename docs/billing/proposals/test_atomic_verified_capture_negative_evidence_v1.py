@@ -93,7 +93,6 @@ def test_fin09_provider_scope_mismatches():
 
 def test_fin10_expired_order_rejected():
     ids = base.fixture_capture()
-    tamper("orders", "expires_at", ids["order"], None)
     with base.connect() as conn:
         with conn.transaction():
             conn.execute(
