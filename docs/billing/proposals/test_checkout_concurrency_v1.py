@@ -146,13 +146,9 @@ def test_cks04():
 
 
 def test_cks05():
-    user_id, order_id, idem = fixture_order()
-    # Remove the fixture order, then race two distinct request fingerprints against
-    # the same (user_id, idempotency_key), mirroring the durable uniqueness boundary.
-    with connect() as conn:
-        conn.execute("delete from billing.orders where id=%s", (order_id,))
-        conn.execute("delete from auth.users where id=%s", (user_id,))
+    # Create only an auth identity; immutable ledger rows are never deleted.
     user_id = uuid.uuid4()
+    idem = f"checkout-fingerprint-{uuid.uuid4().hex}"
     with connect() as conn:
         with conn.cursor() as cur:
             cur.execute(
