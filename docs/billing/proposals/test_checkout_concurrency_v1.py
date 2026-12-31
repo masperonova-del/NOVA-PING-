@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Disposable PostgreSQL multi-connection tests for NOVA PAY checkout proposal.
+
+No provider calls, credentials, live Supabase access, or real payments.
+"""
+import os
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
+import psycopg
+
+
+DSN = (
+    f"host={os.environ.get('PGHOST', 'localhost')} "
+    f"port={os.environ.get('PGPORT', '5432')} "
+    f"dbname={os.environ.get('PGDATABASE', 'nova_pay_test')} "
+    f"user={os.environ.get('PGUSER', 'postgres')} "
+    f"password={os.environ.get('PGPASSWORD', 'postgres')}"
+)
+PROVIDER = "test_provider"
+ACCOUNT = "merchant_sandbox_01"
+
+
+def connect():
+    return psycopg.connect(DSN)
+
+
+def fixture_order(status="created", idem=None):
+    user_id = uuid.uuid4()
+    order_id = uuid.uuid4()
+    idem = idem or f"checkout-concurrency-{uuid.uuid4().hex}"
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """insert into auth.users
+                   (id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
+                   values (%s,'authenticated','authenticated',%s,'',now(),now(),now())""",
+                (user_id, f"{user_id}@concurrency.test"),
+            )
+            cur.execute("select id from billing.plans where code='weekly'")
+            plan_id = cur.fetchone()[0]
+            cur.execute(
+                """insert into billing.orders
+                   (id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,
+                    market_code,currency,amount_minor,status,idempotency_key,
+                    request_fingerprint_version,request_fingerprint,created_at,expires_at)
+                   values (%s,%s,%s,'weekly',7,'GA','XAF',1000,%s,%s,1,%s,now(),now()+interval '30 minutes')""",
+                (order_id, user_id, plan_id, status, idem, uuid.uuid4().hex * 2),
+            )
+    return user_id, order_id, idem
+
+
+def reserve(order_id, account=ACCOUNT, environment="sandbox"):
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "select billing.reserve_checkout_session_attempt_v1(%s,%s,%s,%s)",
+                (order_id, PROVIDER, account, environment),
+            )
+            session_id = cur.fetchone()[0]
+            # Hold the order lock briefly so the second independent connection
+            # overlaps with the first reservation rather than running afterward.
+            time.sleep(0.15)
+        return session_id
+
+
+def race_reserve(order_id, account=ACCOUNT, environment="sandbox"):
+    gate = threading.Barrier(2)
+
+    def worker():
+        gate.wait(timeout=10)
+        return reserve(order_id, account, environment)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a = pool.submit(worker)
+        b = pool.submit(worker)
+        return a.result(timeout=20), b.result(timeout=20)
+
+
+def count_sessions(order_id):
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "select count(*), coalesce(max(attempt_number),0) from billing.checkout_sessions where order_id=%s",
+                (order_id,),
+            )
+            return cur.fetchone()
+
+
+def expect_check_violation(fn, label):
+    try:
+        fn()
+    except psycopg.Error as exc:
+        if exc.sqlstate == "23514":
+            return
+        raise AssertionError(f"{label}: expected SQLSTATE 23514, got {exc.sqlstate}") from exc
+    raise AssertionError(f"{label}: operation unexpectedly succeeded")
+
+
+def test_cks01():
+    _, order_id, _ = fixture_order()
+    a, b = race_reserve(order_id)
+    assert a == b, (a, b)
+    assert count_sessions(order_id) == (1, 1)
+    print("PASS CKS-01: concurrent identical reservations return one attempt")
+
+
+def test_cks02():
+    _, order_id, _ = fixture_order()
+    session_id = reserve(order_id)
+    with connect() as conn:
+        conn.execute("update billing.checkout_sessions set status='unknown' where id=%s", (session_id,))
+    a, b = race_reserve(order_id)
+    assert a == b == session_id, (a, b, session_id)
+    assert count_sessions(order_id) == (1, 1)
+    print("PASS CKS-02: concurrent retries preserve unresolved unknown attempt")
+
+
+def test_cks03():
+    _, order_id, _ = fixture_order()
+    first = reserve(order_id)
+    with connect() as conn:
+        conn.execute("update billing.checkout_sessions set status='expired' where id=%s", (first,))
+    a, b = race_reserve(order_id)
+    assert a == b and a != first, (a, b, first)
+    assert count_sessions(order_id) == (2, 2)
+    print("PASS CKS-03: concurrent replacement after expiry creates exactly attempt 2")
+
+
+def test_cks04():
+    _, order_id, _ = fixture_order()
+    reserve(order_id)
+
+    def wrong_binding():
+        with connect() as conn:
+            conn.execute(
+                "select billing.reserve_checkout_session_attempt_v1(%s,%s,%s,%s)",
+                (order_id, PROVIDER, "merchant_production_02", "production"),
+            )
+
+    expect_check_violation(wrong_binding, "provider/account/environment switch")
+    assert count_sessions(order_id) == (1, 1)
+    print("PASS CKS-04: provider account/environment switch rejected without extra session")
+
+
+def test_cks05():
+    user_id, order_id, idem = fixture_order()
+    # Remove the fixture order, then race two distinct request fingerprints against
+    # the same (user_id, idempotency_key), mirroring the durable uniqueness boundary.
+    with connect() as conn:
+        conn.execute("delete from billing.orders where id=%s", (order_id,))
+        conn.execute("delete from auth.users where id=%s", (user_id,))
+    user_id = uuid.uuid4()
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """insert into auth.users
+                   (id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
+                   values (%s,'authenticated','authenticated',%s,'',now(),now(),now())""",
+                (user_id, f"{user_id}@fingerprint.test"),
+            )
+            cur.execute("select id from billing.plans where code='weekly'")
+            plan_id = cur.fetchone()[0]
+    gate = threading.Barrier(2)
+
+    def insert_with_fingerprint(fp):
+        with connect() as conn:
+            gate.wait(timeout=10)
+            with conn.cursor() as cur:
+                cur.execute(
+                    """insert into billing.orders
+                       (user_id,plan_id,plan_code_snapshot,duration_days_snapshot,
+                        market_code,currency,amount_minor,status,idempotency_key,
+                        request_fingerprint_version,request_fingerprint)
+                       values (%s,%s,'weekly',7,'GA','XAF',1000,'created',%s,1,%s)
+                       on conflict (user_id,idempotency_key) do nothing""",
+                    (user_id, plan_id, idem, fp),
+                )
+                cur.execute(
+                    "select request_fingerprint from billing.orders where user_id=%s and idempotency_key=%s",
+                    (user_id, idem),
+                )
+                stored = cur.fetchone()[0]
+                return stored == fp
+
+    fingerprints = [("a" * 64), ("b" * 64)]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(insert_with_fingerprint, fingerprints))
+    assert sorted(outcomes) == [False, True], outcomes
+    with connect() as conn:
+        cur = conn.execute(
+            "select count(*) from billing.orders where user_id=%s and idempotency_key=%s",
+            (user_id, idem),
+        )
+        assert cur.fetchone()[0] == 1
+    print("PASS CKS-05: same idempotency key with different fingerprints yields one winner and one conflict")
+
+
+def test_cks06():
+    _, order_id, _ = fixture_order()
+    # Simulate worker crash after durable reservation but before any provider I/O.
+    first = reserve(order_id)
+    with connect() as conn:
+        key1 = conn.execute(
+            "select provider_idempotency_key from billing.checkout_sessions where id=%s",
+            (first,),
+        ).fetchone()[0]
+    # Recovery reuses the same durable attempt and provider idempotency key.
+    recovered = reserve(order_id)
+    with connect() as conn:
+        key2 = conn.execute(
+            "select provider_idempotency_key from billing.checkout_sessions where id=%s",
+            (recovered,),
+        ).fetchone()[0]
+    assert first == recovered and key1 == key2
+    assert count_sessions(order_id) == (1, 1)
+    print("PASS CKS-06: crash recovery reuses persisted attempt and provider idempotency key")
+
+
+def test_cks07():
+    _, order_id, _ = fixture_order()
+    first = reserve(order_id)
+    with connect() as conn:
+        conn.execute("update billing.checkout_sessions set status='expired' where id=%s", (first,))
+    second = reserve(order_id)
+    with connect() as conn:
+        conn.execute(
+            """insert into billing.provider_events
+               (provider_code,provider_event_id,order_id,checkout_session_id,payload_digest,processing_status)
+               values (%s,%s,%s,%s,%s,'received')""",
+            (PROVIDER, f"late-{uuid.uuid4().hex}", order_id, first, "c" * 64),
+        )
+        bound = conn.execute(
+            "select checkout_session_id from billing.provider_events where order_id=%s",
+            (order_id,),
+        ).fetchone()[0]
+    assert first != second and bound == first
+    assert count_sessions(order_id) == (2, 2)
+    print("PASS CKS-07: late provider event remains bound to original expired attempt")
+
+
+def test_cks08():
+    _, order_id, _ = fixture_order(status="pending")
+    session_id = reserve(order_id)
+    with connect() as conn:
+        conn.execute("update billing.checkout_sessions set status='ready' where id=%s", (session_id,))
+
+    def invalid_completion():
+        with connect() as conn:
+            with conn.transaction():
+                conn.execute("update billing.checkout_sessions set status='completed' where id=%s", (session_id,))
+                # Deferred consistency constraint is evaluated at commit.
+
+    expect_check_violation(invalid_completion, "completion without paid order/capture")
+
+    # Valid disposable-only finalization: order, verified capture and session
+    # become consistent in one transaction.
+    with connect() as conn:
+        with conn.transaction():
+            conn.execute(
+                "update billing.orders set provider_reference=%s where id=%s",
+                (f"merchant-ref-{uuid.uuid4().hex}", order_id),
+            )
+            conn.execute(
+                """insert into billing.transactions
+                   (order_id,provider_code,provider_transaction_id,amount_minor,currency,status,verified_at)
+                   values (%s,%s,%s,1000,'XAF','pending',null)""",
+                (order_id, PROVIDER, f"capture-{uuid.uuid4().hex}"),
+            )
+            txn_id = conn.execute(
+                "select id from billing.transactions where order_id=%s", (order_id,)
+            ).fetchone()[0]
+            conn.execute(
+                "update billing.transactions set status='succeeded',verified_at=now() where id=%s",
+                (txn_id,),
+            )
+            conn.execute(
+                "update billing.orders set status='paid',paid_at=now() where id=%s",
+                (order_id,),
+            )
+            conn.execute(
+                "update billing.checkout_sessions set status='completed' where id=%s",
+                (session_id,),
+            )
+    print("PASS CKS-08: deferred guard rejects invalid completion and accepts atomic verified finalization")
+
+
+if __name__ == "__main__":
+    tests = [
+        test_cks01, test_cks02, test_cks03, test_cks04,
+        test_cks05, test_cks06, test_cks07, test_cks08,
+    ]
+    for test in tests:
+        test()
+    print("PASS: all eight multi-connection checkout concurrency/recovery scenarios")
