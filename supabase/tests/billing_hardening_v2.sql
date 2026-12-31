@@ -81,6 +81,21 @@ begin
     null;
   end;
 
+  -- Price and idempotency snapshots are immutable even before payment activity.
+  begin
+    update billing.orders set amount_minor=amount_minor+1 where id=unpaid_order;
+    raise exception 'TEST FAILURE: unpaid order amount snapshot changed';
+  exception when check_violation then
+    null;
+  end;
+  begin
+    update billing.orders set idempotency_key='rewritten-order-idempotency-key'
+     where id=unpaid_order;
+    raise exception 'TEST FAILURE: order idempotency key changed';
+  exception when check_violation then
+    null;
+  end;
+
   -- Transaction order/provider/amount/currency identity cannot be reassigned.
   begin
     update billing.transactions set order_id=order_b where id=tx_a;
@@ -127,6 +142,33 @@ begin
   begin
     update billing.provider_events set order_id=order_b where id=event_a;
     raise exception 'TEST FAILURE: provider event order binding changed';
+  exception when check_violation then
+    null;
+  end;
+
+  begin
+    update billing.provider_events set metadata='{"rewritten":true}'::jsonb where id=event_a;
+    raise exception 'TEST FAILURE: provider event metadata changed';
+  exception when check_violation then
+    null;
+  end;
+  begin
+    update billing.provider_events set received_at=received_at+interval '1 second' where id=event_a;
+    raise exception 'TEST FAILURE: provider event received_at changed';
+  exception when check_violation then
+    null;
+  end;
+  update billing.provider_events set processing_status='processing' where id=event_a;
+  update billing.provider_events set processing_status='processed',processed_at=now_value where id=event_a;
+  begin
+    update billing.provider_events set processed_at=processed_at+interval '1 second' where id=event_a;
+    raise exception 'TEST FAILURE: provider event processed_at changed';
+  exception when check_violation then
+    null;
+  end;
+  begin
+    update billing.provider_events set failure_code='rewritten' where id=event_a;
+    raise exception 'TEST FAILURE: terminal provider event failure_code changed';
   exception when check_violation then
     null;
   end;
@@ -194,6 +236,13 @@ begin
   ) values (
     tx_a,'hardening-refund-key-000001',1000,'XAF','requested','test_identity'
   );
+  begin
+    update billing.refunds set reason_code='rewritten_reason'
+     where transaction_id=tx_a;
+    raise exception 'TEST FAILURE: refund reason_code changed';
+  exception when check_violation then
+    null;
+  end;
   update billing.refunds set provider_refund_id='hardening-provider-refund-001'
    where transaction_id=tx_a;
   begin
