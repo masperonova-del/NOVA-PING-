@@ -2,9 +2,9 @@ import {
   assertEquals,
   assert,
 } from "jsr:@std/assert";
-import BillingPlans from "../../billing-plans/index.ts";
-import BillingSubscription from "../../billing-subscription/index.ts";
-import BillingHistory from "../../billing-history/index.ts";
+import BillingPlans from "../billing-plans/index.ts";
+import BillingSubscription from "../billing-subscription/index.ts";
+import BillingHistory from "../billing-history/index.ts";
 import {
   createUserToken,
   installTestSupabaseEnv,
@@ -79,12 +79,10 @@ Deno.test("authenticated Billing Edge Functions integration contract", async () 
       Authorization: `Bearer ${tokenB}`,
     };
 
-    // Missing bearer token must be rejected before any RPC request.
     const unauthenticated = await BillingPlans.fetch(new Request(plansUrl));
     assert(unauthenticated.status >= 400, "missing token must be rejected");
     assertEquals(calls.length, 0, "unauthenticated request must not reach RPC");
 
-    // Plans: authenticated JWT reaches only the fixed catalogue RPC.
     const plansResponse = await BillingPlans.fetch(new Request(plansUrl, {
       headers: authHeadersA,
     }));
@@ -97,7 +95,6 @@ Deno.test("authenticated Billing Edge Functions integration contract", async () 
     assertEquals(calls.at(-1)?.name, "billing_list_plans_v1", "plans RPC");
     assertEquals(calls.at(-1)?.authorization, `Bearer ${tokenA}`, "user A JWT forwarded");
 
-    // Subscription: null is a valid empty state.
     const subscriptionResponse = await BillingSubscription.fetch(new Request(subscriptionUrl, {
       headers: authHeadersB,
     }));
@@ -106,7 +103,6 @@ Deno.test("authenticated Billing Edge Functions integration contract", async () 
     assertEquals(calls.at(-1)?.name, "billing_get_subscription_v1", "subscription RPC");
     assertEquals(calls.at(-1)?.authorization, `Bearer ${tokenB}`, "user B JWT forwarded");
 
-    // History rejects invalid values before reaching PostgREST.
     const beforeInvalidLimit = calls.length;
     const invalidLimit = await BillingHistory.fetch(new Request(`${historyUrl}?limit=1.5`, {
       headers: authHeadersA,
@@ -114,7 +110,6 @@ Deno.test("authenticated Billing Edge Functions integration contract", async () 
     assertEquals(invalidLimit.status, 400, "invalid limit status");
     assertEquals(calls.length, beforeInvalidLimit, "invalid limit must not call RPC");
 
-    // Oversized valid integer is clamped server-side to 50.
     const historyResponse = await BillingHistory.fetch(new Request(`${historyUrl}?limit=500`, {
       headers: authHeadersA,
     }));
@@ -124,7 +119,6 @@ Deno.test("authenticated Billing Edge Functions integration contract", async () 
     assertEquals(calls.at(-1)?.body, { p_limit: 50 }, "history upper bound");
     assertEquals(calls.at(-1)?.authorization, `Bearer ${tokenA}`, "history user JWT forwarded");
 
-    // The same endpoint must not accept writes, even with a valid user token.
     const beforeMethod = calls.length;
     const postResponse = await BillingHistory.fetch(new Request(historyUrl, {
       method: "POST",
@@ -134,7 +128,6 @@ Deno.test("authenticated Billing Edge Functions integration contract", async () 
     assertEquals(postResponse.status, 405, "POST status");
     assertEquals(calls.length, beforeMethod, "POST must not call RPC");
 
-    // A backend error must be hidden behind the stable public error contract.
     globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       if (request.url.includes("/rest/v1/rpc/billing_get_history_v1")) {
