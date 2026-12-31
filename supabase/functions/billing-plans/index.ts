@@ -1,5 +1,5 @@
 import { withSupabase } from "npm:@supabase/server@1";
-import { jsonResponse, methodNotAllowed, rpcResponse } from "../_shared/billing-http.ts";
+import { methodNotAllowed, rpcResponse } from "../_shared/billing-http.ts";
 
 export default {
   fetch: withSupabase({ auth: "user" }, async (req, ctx) => {
