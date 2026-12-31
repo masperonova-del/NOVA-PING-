@@ -286,4 +286,4 @@ The proposal intentionally retains nullable account/environment fields for legac
 
 The checkout proposal workflow now applies this additional SQL proposal and runs its regression suite on disposable PostgreSQL 17. The new cases cover event digest binding, account/environment mismatch, amount mismatch, immutable evidence, duplicate finalization and the requirement that an entitlement exists at commit. The workflow does not connect to Supabase or contact a provider.
 
-**Status:** authored and queued for CI validation; no live migration, deployment, provider setup or payment has occurred.
+**Status:** proposal SQL and regression suite passed in [GitHub Actions run #24](https://github.com/masperonova-del/NOVA-PING-/actions/runs/53021516103) on disposable PostgreSQL 17; no live migration, deployment, provider setup or payment has occurred.
