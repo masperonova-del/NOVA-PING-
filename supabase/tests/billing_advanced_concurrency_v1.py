@@ -649,14 +649,14 @@ def start_c10_ordered_worker(app, event_id, order_id, refund_id, subscription_id
         f"update billing.provider_events set processing_status='processing' where id='{event_id}';\n"
     )
     p.stdin.write(f"select id from billing.orders where id='{order_id}' for update;\n")
-    p.stdin.write("\\\\echo C10_ORDER_LOCKED\n")
+    p.stdin.write("\\echo C10_ORDER_LOCKED\n")
     if gate:
         p.stdin.write(f"select pg_advisory_xact_lock({GATE});\n")
     p.stdin.write(f"update billing.refunds set status='succeeded' where id='{refund_id}';\n")
     p.stdin.write(
         f"select id from billing.subscriptions where id='{subscription_id}' for update;\n"
     )
-    p.stdin.write("\\\\echo C10_ORDERED_DONE\n")
+    p.stdin.write("\\echo C10_ORDERED_DONE\n")
     p.stdin.write("commit;\n")
     p.stdin.close()
     return p
@@ -709,7 +709,7 @@ def test_c10():
     a.stdin.write("\\set VERBOSITY verbose\n")
     a.stdin.write("begin;\n")
     a.stdin.write(f"select id from billing.refunds where id='{refund_id}' for update;\n")
-    a.stdin.write("\\\\echo C10_A_REFUND_LOCKED\n")
+    a.stdin.write("\\echo C10_A_REFUND_LOCKED\n")
     a.stdin.write(f"select pg_advisory_xact_lock({GATE});\n")
     a.stdin.write(
         f"update billing.transactions set refund_reservation_version=refund_reservation_version+1 "
@@ -729,7 +729,7 @@ def test_c10():
         f"update billing.transactions set refund_reservation_version=refund_reservation_version+1 "
         f"where id='{deadlock_tx}';\n"
     )
-    b.stdin.write("\\\\echo C10_B_TRANSACTION_LOCKED\n")
+    b.stdin.write("\\echo C10_B_TRANSACTION_LOCKED\n")
     b.stdin.write(f"select id from billing.refunds where id='{refund_id}' for update;\n")
     b.stdin.write("commit;\n")
     b.stdin.close()
