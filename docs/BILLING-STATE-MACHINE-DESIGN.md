@@ -71,12 +71,50 @@ The future server-side operation must follow this sequence:
 5. Validate that the order is still pending, has not expired under the server's policy, and that provider code, merchant account, provider reference, amount, and currency match exactly.
 6. Insert or validate the one full-capture transaction. Enforce uniqueness of provider transaction identity and one successful capture per order.
 7. Transition the order from pending to paid, setting paid_at once. A conditional update must affect exactly one row; otherwise abort and reconcile rather than guessing.
-8. Create exactly one subscription using the source order's owner, plan, duration snapshot, and server timestamps. If the product policy extends an existing subscription, define and test that extension rule separately before implementation; do not silently overwrite an existing entitlement.
+8. Apply the subscription policy in §3.1 under a per-user entitlement lock. Create exactly one entitlement effect for the source order; an event or order replay must never apply the duration twice.
 9. Mark the provider event processed and commit.
 10. Any error before commit rolls back all database effects. A retry must safely re-enter through the event idempotency check.
 
 The database function should be private, narrowly executable by a trusted server role only, use a fixed safe search_path, schema-qualify objects, and reject missing authentication/authorization context as applicable. No public or authenticated-client RPC should be able to mark an order paid or grant an entitlement.
 
+## 3.1. Subscription policy v1 — design contract
+
+This policy is a product rule proposal for test planning; it is not an implemented grant path.
+
+### Time model
+
+- Store and compare timestamps as `timestamptz`; use UTC as the application/database contract.
+- Entitlement periods are half-open intervals: `[starts_at, ends_at)`. The start instant is included; the end instant is excluded.
+- A plan's snapshotted `duration_days` means an exact number of 24-hour days in v1, not a calendar-month calculation. The computed duration is `duration_days × 24 hours`.
+- The server clock is authoritative. Client/device clocks never determine entitlement start or expiry.
+- Example: a 30-day entitlement starting at 2027-01-01 00:00:00 UTC ends at 2027-01-31 00:00:00 UTC. The final included instant is immediately before the end timestamp.
+
+### Purchase decisions
+
+| Existing entitlement for the same user and plan | New paid order decision | New interval |
+|---|---|---|
+| No active entitlement | Grant | `[server_now, server_now + duration)` |
+| Active entitlement, same plan | Extend | `[existing.ends_at, existing.ends_at + duration)` |
+| Expired entitlement | Grant a new period | `[server_now, server_now + duration)` |
+| Active entitlement, different plan | Reject/defer the new entitlement in v1 | No entitlement write |
+| Paused or pending entitlement | Reject/defer in v1 | No entitlement write |
+
+“Active” means `starts_at <= server_now AND server_now < ends_at`, with the entitlement status also eligible under the eventual schema. V1 does not define pause/resume, overlapping plans, upgrades, downgrades, prorations, or automatic renewal. A different-plan purchase can be reconsidered only through a separately reviewed product rule.
+
+For an active same-plan extension, the new period begins exactly at the existing exclusive `ends_at`; this preserves continuous access without overlapping periods. For an expired period, the new grant starts at server time rather than appending to a date already in the past.
+
+### Idempotency and concurrency
+
+- A paid source order may affect entitlement exactly once. Enforce this with a database uniqueness invariant keyed by the source order (or an equivalent durable grant/extension ledger).
+- Replaying the same verified provider event, replaying the same paid order, or retrying after an uncertain server response must return the already-committed result; it must not add the duration again.
+- Serialize entitlement decisions for the same user and plan using a documented per-entitlement lock. Re-read the current entitlement after acquiring the lock, then validate and write within the same database transaction.
+- Two distinct paid orders for the same user/plan must serialize. If both are valid same-plan purchases, the second committed decision extends from the end produced by the first; it must not overwrite or overlap it.
+- A conflicting different-plan purchase while an active plan exists must fail closed and leave all entitlement records unchanged.
+- Lock acquisition, source-order uniqueness, and the entitlement write must be atomic with the payment-confirmation transaction. Never hold a database lock during a provider network request.
+
+### Refund interaction — deliberately gated
+
+V1 must not automatically revoke or shorten an entitlement merely because a refund event arrives. A refund can race with use of the entitlement or with a later extension, and blindly revoking the current entitlement could remove time paid for by another order. The provider-specific refund policy and the exact treatment of already-started or extended periods remain a separate approval gate. Until that policy is defined and tested, a successful refund updates refund/payment records only; entitlement correction requires a separately authorized, auditable decision. No automatic renewal or recurring charge is permitted by this policy.
 ## 4. Locking and race handling
 
 - Use one documented lock order for every writer, for example provider event → order → transaction → subscription/refund rows. All payment/refund paths must follow the same order to reduce deadlocks.
@@ -95,7 +133,12 @@ Before any write endpoint is approved, tests must prove:
 - A paid order has exactly one successful full-capture transaction.
 - A transaction cannot become succeeded unless the provider identity, merchant account, order reference, amount, and currency all match.
 - A subscription cannot be granted unless the matching order is paid in the same committed transaction.
+- A new entitlement starts at server time; an active same-plan extension starts exactly at the previous exclusive `ends_at`; an expired entitlement restarts at server time.
+- Different-plan purchases during an active entitlement and paused/pending entitlements fail closed without writes.
+- Two distinct same-plan paid orders serialized concurrently produce adjacent, non-overlapping periods whose combined duration equals the sum of their snapshots.
+- Replaying one source order or provider event does not extend an entitlement a second time.
 - Duplicate webhook delivery creates no duplicate transaction, subscription, or extension.
+- A refund does not automatically revoke or shorten an entitlement under v1 until the separate refund/entitlement policy is approved.
 - Reusing an event ID with a different payload digest is rejected and flagged for reconciliation.
 - An out-of-order failure/cancellation event cannot downgrade a paid order.
 - A failure at each intermediate orchestration step rolls back every earlier effect.
@@ -118,7 +161,9 @@ This design is not yet a migration or endpoint. Before implementation:
 
 - Select and contractually onboard a provider through an authorized merchant representative.
 - Obtain authoritative provider documentation for webhook signatures, merchant/account identifiers, event ordering, retries, refund semantics, and status lookup.
-- Resolve the existing product policy for extending an already-active subscription.
+- Review and approve the subscription policy in §3.1, including the exact-24-hour duration convention and different-plan rejection rule.
+- Add disposable-database tests for new grants, active same-plan extension, expired restart, different-plan rejection, paused/pending rejection, duplicate-order replay, and two concurrent same-plan orders.
+- Define a separate auditable refund/entitlement correction policy before implementing automatic entitlement changes after refunds.
 - Confirm the exact transition semantics against the selected provider's real state model.
 - Implement and review any future provider-specific orchestration only after authoritative provider and merchant-account requirements are available; keep its first implementation on disposable PostgreSQL/Supabase test infrastructure.
 - The current two-session concurrency tests and rollback-injection simulation are test evidence only, not provider integration or a production orchestration implementation.
