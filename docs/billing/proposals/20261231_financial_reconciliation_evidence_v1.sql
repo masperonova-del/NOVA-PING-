@@ -212,7 +212,8 @@ begin
       using errcode = '23514';
   end if;
 
-  if new.provider_transaction_id is distinct from t.provider_transaction_id
+  if t.checkout_session_id is distinct from new.checkout_session_id
+     or new.provider_transaction_id is distinct from t.provider_transaction_id
      or new.captured_amount_minor is distinct from o.amount_minor
      or new.captured_amount_minor is distinct from t.amount_minor
      or new.currency is distinct from o.currency
@@ -394,8 +395,6 @@ begin
      or capture.provider_account_key is distinct from source_order.provider_account_key
      or capture.provider_environment is distinct from source_order.provider_environment
      or tx.provider_transaction_id is distinct from capture.provider_transaction_id
-     or capture.checkout_session_id is null
-     or capture.provider_transaction_id is distinct from tx.provider_transaction_id
      or capture.captured_amount_minor is distinct from source_order.amount_minor
      or capture.currency is distinct from source_order.currency
      or capture.normalized_capture_status is distinct from 'succeeded'
