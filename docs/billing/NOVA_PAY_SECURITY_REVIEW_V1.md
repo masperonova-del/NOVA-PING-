@@ -54,3 +54,34 @@ Same-plan extension and different-active-plan rejection are encoded from disposa
 ## Non-actions
 
 This review changes proposal files and tests only. It does not authorize merging PR #132, modifying `main`, applying Supabase migrations, configuring a merchant account, deploying functions or processing real payments.
+
+
+## SEC-06 — Broad direct-write privileges on core billing tables
+
+**Severity:** High — production least-privilege blocker  
+**Evidence:** the core Billing migration enables RLS and then grants `ALL` on every table in schema `billing` to `service_role`. The hardening v2 migration removes only `DELETE` and `TRUNCATE` from `orders`, `transactions`, `provider_events`, `subscriptions` and `refunds`. Consequently, `service_role` retains broad direct `INSERT`/`UPDATE` authority on those financial tables. The checkout-session proposal likewise grants `ALL` to `service_role` and revokes only `DELETE`/`TRUNCATE`, leaving direct `INSERT`/`UPDATE`.
+
+**Why this matters:** RLS is not a boundary against the Supabase service role. Triggers and constraints protect selected identities and transitions, but a backend process holding this credential can still perform permitted direct writes without invoking the verified-capture finalizer. In particular, direct writes to orders/subscriptions can alter entitlement state through paths other than the atomic finalizer.
+
+**Current writer inventory:** the checked-in Billing Edge Functions are GET-only read endpoints (`billing-history`, `billing-plans`, `billing-subscription`) that call read RPCs. No checkout creation, provider ingress, payment worker or refund writer was found in the reviewed `supabase/functions` tree. The proposal's reservation and finalization routines are `SECURITY DEFINER`; the finalizer is service_role-executable. This makes a least-privilege redesign feasible, but the future provider and order-creation writers must be designed first.
+
+**Recommendation — do not blindly revoke grants yet:** define narrow, purpose-specific `SECURITY DEFINER` entry points for order creation, provider/session transitions, capture evidence ingestion, refunds and subscription lifecycle operations. Then revoke direct `INSERT`/`UPDATE` on the protected tables from `service_role` where no approved writer requires them. Keep read access narrowly scoped. Add role-level regression tests proving the service role cannot directly set an order paid, create or extend a subscription, forge a successful transaction, or directly transition a checkout session around the approved routines. Test the approved routines still work.
+
+**Disposition:** unresolved; no grant changes made because the provider/order/refund writer contract is not implemented and its required operations have not yet been inventoried. This is a production blocker, not a claim that an unauthenticated client can currently write these rows.
+
+## Table-by-table permission observations
+
+| Table | Current proposal/core access for service_role | Assessment |
+|---|---|---|
+| `orders` | Core `ALL`; hardening removes DELETE/TRUNCATE | Direct INSERT/UPDATE remain |
+| `transactions` | Core `ALL`; hardening removes DELETE/TRUNCATE | Direct INSERT/UPDATE remain |
+| `subscriptions` | Core `ALL`; hardening removes DELETE/TRUNCATE | Direct INSERT/UPDATE remain; entitlement-sensitive |
+| `checkout_sessions` | Proposal `ALL`; DELETE/TRUNCATE revoked | Direct INSERT/UPDATE remain |
+| `payment_finalizations` | SELECT only after SEC-01 correction | Direct INSERT denied; FIN-16 passed |
+| `provider_event_verifications` | SELECT/INSERT; UPDATE/DELETE/TRUNCATE revoked | Server-only append path; depends on trusted verifier |
+| `provider_status_observations` | SELECT/INSERT; UPDATE/DELETE/TRUNCATE revoked | Server-only append path |
+| Event/reconciliation queue tables | All table privileges revoked from service_role | Narrow SECURITY DEFINER routines granted |
+
+## Updated security disposition
+
+The finalization-ledger bypass identified in SEC-01 is corrected and FIN-16 passed in CI run #67 at commit `7671a608b182921aeaffc6d861013785ac7f7247`. SEC-06 remains open. The current branch also contains a documentation-only commit after that tested head; no claim is made that CI #67 tested the latest documentation commit.
