@@ -213,3 +213,68 @@ Inspected V5 `MainActivity.kt` source ranges 240–640 and 1000–1450, plus the
 The source audit now covers ACCUEIL, JEUX, TUNNEL, DONNÉES, page assembly/navigation, shared helpers, and visual tokens. The audit identifies presentation opportunities but does not prove a device-specific rendering defect. Because the user cannot currently provide device screenshots, viewport-dependent layout changes remain deferred.
 
 **Recommended next stage:** prepare a narrowly scoped V6 implementation plan that only uses code-verifiable, presentation-only adjustments. Prefer local subsection hierarchy and carefully bounded spacing over global geometry or responsive rearrangement. Do not change Kotlin until each proposed edit is mapped to exact source lines and checked against the frozen behavior list. No application source code has been changed by this audit.
+
+
+## Phase 2 — bounded implementation plan (no Kotlin changes yet)
+
+### Objective
+
+Deliver a restrained visual refinement on top of the validated V5 baseline. This is not a redesign. It must improve scanability without changing the existing view tree's functional identity, page order, app state, or any operation.
+
+### Proposed implementation sequence
+
+**V6-A — local subsection hierarchy**
+- Add a presentation-only helper only if source review confirms it can be applied locally without changing existing section-title semantics.
+- Apply it only to identified internal groups in JEUX, TUNNEL, and DONNÉES: methodology/result boundaries, consent/observation/phase groups, and history/detail/roadmap groups.
+- Do not replace or alter the existing sectionTitle() helper globally in this first pass.
+- Reuse existing NovaVisualTokens colors. No new palette and no decorative status colors.
+
+**V6-B — bounded local spacing**
+- Adjust only explicit child padding/margins within existing cards where adjacent explanation/status/action groups are present.
+- Preserve child insertion order, parent containers, visibility, all view references, and all listeners.
+- Do not change shared card() geometry, global label() typography, the dashboard metric helper, or navigation dimensions.
+
+**V6-C — action hierarchy review**
+- Do not change button backgrounds in the first implementation pass. The two primary-looking JEUX actions require a product-priority decision that source code alone cannot establish.
+- Preserve every button's current background role, size, enabled state, text, listener, content description, and target.
+
+### Exact source areas allowed for review
+
+| Destination | Source area | Permitted treatment |
+|---|---|---|
+| JEUX | Existing Game Intelligence / HTTPS diagnostic / Route Engine / DIRECT-CANDIDATE subsections (previously audited around lines 640–750) | Local subsection label treatment and bounded spacing only |
+| TUNNEL | Consent, endpoint observation, GNI timeline, phase markers, tunnel controls, diagnostics (around lines 750–1008) | Local subsection label treatment and bounded spacing only |
+| DONNÉES | History, measurement detail, roadmap, transparency construction (around lines 1000–1120) | Local grouping and bounded spacing only |
+| ACCUEIL | Dashboard and feature cards (around lines 240–640) | No metric geometry or card reordering; defer unless an unambiguous source-only improvement is found |
+
+Line numbers are navigation hints, not stable patch anchors. Before editing, re-fetch the exact V5 source and map each proposed change to the current code block and parent layout.
+
+### Frozen behavior and regression checklist
+
+- Four tabs, labels, order, selected state, content descriptions, and 48dp touch height unchanged.
+- Existing page containers, child views, IDs/references, listeners, and view creation lifecycle unchanged.
+- Existing scroll host, page visibility transitions, scroll reset, reveal animation, and tab pulse unchanged.
+- No changes to network calls, sockets, DNS/TCP/TLS/HTTP measurement, probe targets, result calculations, thresholds, confidence, or Decision Engine.
+- No changes to VPN consent, tunnel service, endpoint observation preference/default, HEV checks, phase markers, automatic suggestions, or stop behavior.
+- No changes to history retention, comparison logic, export format/targets, settings, preferences, or background monitoring.
+- No changes to technical caveats, especially HTTPS response time versus in-game ping and radar visualization versus actual measurement.
+- No fake live states, invented values, hidden controls, collapsed content, or altered enabled/disabled conditions.
+- No change to signing configuration or release identity.
+
+### Required implementation and verification protocol
+
+1. Re-fetch V5 MainActivity.kt and NovaVisualTokens.kt; confirm base SHA remains af06198177fc8027d8498e1d1eb34269393150e4.
+2. Prepare the smallest possible patch on feat/nova-ping-visual-system-v6; no edits to main.
+3. Inspect the complete diff and reject any unrelated line, functional statement, listener, state, data, or lifecycle change.
+4. Run the repository's applicable CI workflow on the V6 PR. A documentation-only commit is not a substitute for an application build.
+5. Inspect APK artifact metadata and signing identity before offering a device test.
+6. Physical TECNO CK6 check must cover all four tabs, scrolling, touch targets, text wrapping, button states, and visual regression against V5.
+7. Keep PR #130 draft and unmerged until CI and physical validation are explicitly confirmed.
+
+### Go / no-go decision
+
+**GO:** only local subsection styling and local spacing edits that pass the frozen checklist and can be reviewed as a minimal presentation-only diff.
+
+**NO-GO:** dashboard metric rearrangement, global typography/card geometry changes, action-role changes, content rewriting, control movement across parent containers, any behavior/state/network/persistence change, or any edit whose safety depends on unverified device rendering.
+
+**Current state:** this plan is documentation only. No Kotlin source, build configuration, workflow, signing material, or runtime behavior has been modified. Implementation remains a separate next step after this plan is reviewed.
