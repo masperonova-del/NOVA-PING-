@@ -103,6 +103,27 @@ begin
     null;
   end;
 
+  -- A successful capture requires provider-side transaction identity.
+  begin
+    insert into billing.transactions (
+      order_id, provider_code, provider_transaction_id,
+      amount_minor, currency, status, verified_at
+    ) values (
+      order_id, 'test_provider', null, 1000, 'XAF', 'succeeded', now()
+    );
+    raise exception 'TEST FAILURE: successful capture without provider transaction ID was accepted';
+  exception when check_violation then
+    null;
+  end;
+
+  -- Financial terms cannot be rewritten after a transaction exists.
+  begin
+    update billing.orders set amount_minor = 2000 where id = order_id;
+    raise exception 'TEST FAILURE: order amount was mutable after transaction creation';
+  exception when check_violation then
+    null;
+  end;
+
   -- Provider events cannot be attributed to an order owned by another provider.
   begin
     insert into billing.provider_events (
