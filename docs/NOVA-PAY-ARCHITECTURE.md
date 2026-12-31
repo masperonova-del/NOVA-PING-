@@ -220,3 +220,17 @@ Use provider sandbox/test mode and test users only. Never run live-money tests a
 - Supabase project `nova-ping` (`vhrmmtriijhaoxixaafp`, eu-west-1) is `ACTIVE_HEALTHY` on the Free organization.
 - A separate project named `nova-pay` is `ACTIVE_HEALTHY`; it is excluded from this work because it belongs to the separate AUREX/NOVA PAY boundary.
 - Billing v1 adds seven tables in the private `billing` schema, RLS on all seven tables, explicit client-deny policies for financial/catalog internals, two owner-read policies, three inactive plan records, and foreign-key indexes.\n- No prices, orders, transactions, subscriptions, refunds, provider events, secrets, Edge Functions, or payment-provider integrations have been created. No Android networking or VPN behavior has been changed.
+
+## 13. Pre-write data-integrity gate
+
+The current Billing v1 exposes read-only endpoints. Do not add checkout, webhook, refund, or entitlement mutation endpoints until the following invariants are enforced by database constraints and transactional server-side logic:
+
+- A subscription's `user_id` and `plan_id` must match the referenced source order. A unique `source_order_id` alone prevents duplicate grants but does not prove ownership/plan consistency.
+- A transaction must be reconciled against its order's expected amount, currency, provider account, and provider reference before it can be treated as successful. If partial payments are ever supported, define that model explicitly before adding amount-equality constraints.
+- A refund must not exceed the refundable settled amount after accounting for earlier successful refunds. Enforce this under transaction-level locking to prevent concurrent over-refunds.
+- A successful provider event, order transition, transaction record, and subscription grant must commit atomically. Unique event and source-order constraints remain necessary but are not sufficient on their own.
+- State transitions must be monotonic and idempotent: duplicate or delayed events must not downgrade a paid order or duplicate/extend an entitlement twice.
+
+Required pre-write tests include mismatched subscription owner/plan, mismatched amount/currency/provider reference, duplicate and concurrent webhook delivery, concurrent refund requests, out-of-order events, and rollback after any intermediate failure.
+
+These are explicit implementation gates, not claims that the current read-only schema already enforces every invariant. Add and review the necessary migration before implementing any financial write path. Do not apply such a migration to the live project until it has been separately reviewed and tested.
