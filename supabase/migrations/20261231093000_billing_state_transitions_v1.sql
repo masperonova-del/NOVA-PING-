@@ -11,6 +11,10 @@ declare
   successful_refunds numeric;
   captured_amount bigint;
 begin
+  if old.status = 'paid' and new.paid_at is distinct from old.paid_at then
+    raise exception 'paid_at is immutable after payment' using errcode = '23514';
+  end if;
+
   if new.status is not distinct from old.status then
     return new;
   end if;
@@ -27,6 +31,12 @@ begin
   if new.status = 'paid' then
     if new.paid_at is null or new.paid_at < new.created_at then
       raise exception 'paid order requires a valid paid_at timestamp' using errcode = '23514';
+    end if;
+    if not exists (
+      select 1 from billing.transactions t
+       where t.order_id = old.id and t.status = 'succeeded'
+    ) then
+      raise exception 'paid order requires a succeeded capture transaction' using errcode = '23514';
     end if;
   elsif new.status = 'refunded' then
     select o.amount_minor, coalesce(sum(r.amount_minor), 0)
@@ -153,7 +163,7 @@ revoke all on function billing.guard_refund_status_transition_v1() from public, 
 revoke all on function billing.guard_provider_event_transition_v1() from public, anon, authenticated;
 
 create trigger orders_status_transition_guard_v1
-before update of status on billing.orders
+before update of status, paid_at on billing.orders
 for each row execute function billing.guard_order_status_transition_v1();
 
 create trigger transactions_status_transition_guard_v1
@@ -161,7 +171,7 @@ before update of status on billing.transactions
 for each row execute function billing.guard_transaction_status_transition_v1();
 
 create trigger refunds_status_transition_guard_v1
-before update of status on billing.refunds
+before update of status, transaction_id, amount_minor, currency, idempotency_key on billing.refunds
 for each row execute function billing.guard_refund_status_transition_v1();
 
 create trigger provider_events_status_transition_guard_v1
