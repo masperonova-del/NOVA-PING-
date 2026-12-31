@@ -77,9 +77,19 @@ begin
       using errcode = '23514';
   end if;
 
+  if tg_op = 'UPDATE'
+     and new.checkout_session_id is distinct from old.checkout_session_id then
+    raise exception 'transaction checkout-session identity is immutable'
+      using errcode = '23514';
+  end if;
+
   return new;
 end;
 $function$;
+
+create trigger transactions_checkout_session_immutable_v1
+before update of checkout_session_id on billing.transactions
+for each row execute function billing.enforce_transaction_provider_scope_v1();
 
 -- 1) Immutable evidence tying one exact capture to one exact checkout attempt,
 -- authenticated event and transaction. provider_capture_id is the provider's
@@ -166,7 +176,7 @@ begin
    where x.id = new.verification_receipt_id;
 
   select x.order_id, x.provider_code, x.provider_account_key,
-         x.provider_environment, x.provider_transaction_id,
+         x.provider_environment, x.provider_transaction_id, x.checkout_session_id,
          x.amount_minor, x.currency, x.status, x.verified_at
     into t
     from billing.transactions x
@@ -336,7 +346,7 @@ begin
   end if;
 
   select t.order_id, t.provider_code, t.provider_account_key,
-         t.provider_environment, t.provider_transaction_id, t.amount_minor, t.currency, t.status, t.verified_at
+         t.provider_environment, t.provider_transaction_id, t.checkout_session_id, t.amount_minor, t.currency, t.status, t.verified_at
     into tx
     from billing.transactions t
    where t.id = new.transaction_id
@@ -351,7 +361,7 @@ begin
   select c.order_id, c.checkout_session_id, c.provider_event_row_id,
          c.verification_receipt_id, c.transaction_id, c.provider_code,
          c.provider_account_key, c.provider_environment,
-         c.provider_transaction_id, c.captured_amount_minor, c.currency, c.checkout_session_id,
+         c.provider_transaction_id, c.captured_amount_minor, c.currency,
          c.normalized_capture_status
     into capture
     from billing.payment_capture_evidence c
@@ -368,6 +378,7 @@ begin
   if source_order.provider_code is null
      or capture.order_id is distinct from new.order_id
      or capture.transaction_id is distinct from new.transaction_id
+     or tx.checkout_session_id is distinct from capture.checkout_session_id
      or capture.checkout_session_id is null
      or capture.verification_receipt_id is distinct from new.verification_receipt_id
      or receipt.provider_event_row_id is distinct from capture.provider_event_row_id
