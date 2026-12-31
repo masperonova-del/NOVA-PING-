@@ -143,10 +143,6 @@ begin
     raise exception 'test failure event is not claimable' using errcode = '23514';
   end if;
 
-  update billing.provider_events
-     set processing_status = 'processing'
-   where id = p_event_id;
-
   select id, provider_code, status
     into o
     from billing.orders
@@ -160,17 +156,21 @@ begin
     raise exception 'test failure event provider mismatch' using errcode = '23514';
   end if;
 
-  if o.status = 'pending' then
+  -- Stale notifications are classified directly from received to ignored.
+  if o.status = 'paid' then
+    update billing.provider_events
+       set processing_status = 'ignored', failure_code = 'stale_failure_after_paid'
+     where id = p_event_id;
+    return 'stale_failure_ignored';
+  elsif o.status = 'pending' then
+    update billing.provider_events
+       set processing_status = 'processing'
+     where id = p_event_id;
     update billing.orders set status = 'failed' where id = o.id;
     update billing.provider_events
        set processing_status = 'processed', processed_at = clock_timestamp()
      where id = p_event_id;
     return 'order_failed';
-  elsif o.status = 'paid' then
-    update billing.provider_events
-       set processing_status = 'ignored', failure_code = 'stale_failure_after_paid'
-     where id = p_event_id;
-    return 'stale_failure_ignored';
   else
     update billing.provider_events
        set processing_status = 'ignored', failure_code = 'order_not_pending'
