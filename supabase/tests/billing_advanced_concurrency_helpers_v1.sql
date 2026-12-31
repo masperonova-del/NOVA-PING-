@@ -248,3 +248,44 @@ begin
   return v_subscription_id;
 end;
 $function$;
+
+-- C09: disposable outbox and fake-provider ledger; no network I/O.
+create table billing_test.outbox_v1 (
+  idempotency_key text primary key,
+  operation text not null check (operation in ('capture','refund')),
+  amount_minor bigint not null check (amount_minor > 0),
+  currency text not null check (currency ~ '^[A-Z]{3}$'),
+  delivery_status text not null check (delivery_status in ('pending','delivered')),
+  provider_operation_id text unique,
+  created_at timestamptz not null default clock_timestamp(),
+  delivered_at timestamptz,
+  check ((delivery_status='pending' and provider_operation_id is null and delivered_at is null) or (delivery_status='delivered' and provider_operation_id is not null and delivered_at is not null))
+);
+
+create table billing_test.fake_provider_ledger_v1 (
+  idempotency_key text primary key,
+  operation text not null check (operation in ('capture','refund')),
+  amount_minor bigint not null check (amount_minor > 0),
+  currency text not null check (currency ~ '^[A-Z]{3}$'),
+  provider_operation_id text not null unique,
+  accepted_at timestamptz not null default clock_timestamp()
+);
+
+create or replace function billing_test.fake_provider_accept_v1(p_idempotency_key text,p_operation text,p_amount_minor bigint,p_currency text)
+returns text language plpgsql set search_path=pg_catalog as $function$
+declare v_existing record;
+begin
+  if p_idempotency_key is null or length(p_idempotency_key)<16 or p_operation not in ('capture','refund') or p_amount_minor<=0 or p_currency !~ '^[A-Z]{3}$' then
+    raise exception 'invalid C09 fake-provider request' using errcode='23514';
+  end if;
+  insert into billing_test.fake_provider_ledger_v1(idempotency_key,operation,amount_minor,currency,provider_operation_id)
+  values(p_idempotency_key,p_operation,p_amount_minor,p_currency,'fake-op-'||p_idempotency_key)
+  on conflict(idempotency_key) do nothing;
+  select operation,amount_minor,currency,provider_operation_id into v_existing
+    from billing_test.fake_provider_ledger_v1 where idempotency_key=p_idempotency_key;
+  if v_existing.operation is distinct from p_operation or v_existing.amount_minor is distinct from p_amount_minor or v_existing.currency is distinct from p_currency then
+    raise exception 'C09 idempotency key reused with different request' using errcode='23514';
+  end if;
+  return v_existing.provider_operation_id;
+end;
+$function$;
