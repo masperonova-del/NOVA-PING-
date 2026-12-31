@@ -54,10 +54,9 @@ begin
   end if;
   if exists (
     select 1 from billing.transactions
-     where provider_transaction_id is not null
-       and (provider_account_key is null or provider_environment is null)
+     where provider_account_key is null or provider_environment is null
   ) then
-    raise exception 'preflight failed: classify/backfill legacy transaction provider identities first';
+    raise exception 'preflight failed: classify/backfill all legacy transaction provider identities first';
   end if;
   if exists (
     select 1 from billing.provider_events
@@ -67,6 +66,16 @@ begin
   end if;
 end;
 $preflight$;
+
+-- Every persisted provider event and transaction must now carry a trusted
+-- account/environment binding. Orders may remain unbound only before checkout.
+alter table billing.provider_events
+  alter column provider_account_key set not null,
+  alter column provider_environment set not null;
+
+alter table billing.transactions
+  alter column provider_account_key set not null,
+  alter column provider_environment set not null;
 
 -- Replace provider-only uniqueness with account/environment-scoped identities.
 -- This migration intentionally fails if duplicate scoped identities exist;
