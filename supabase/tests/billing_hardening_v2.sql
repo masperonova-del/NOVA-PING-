@@ -10,7 +10,9 @@ declare
   order_a uuid := gen_random_uuid();
   order_b uuid := gen_random_uuid();
   unpaid_order uuid := gen_random_uuid();
+  reconciliation_order uuid := gen_random_uuid();
   tx_a uuid := gen_random_uuid();
+  reconciliation_tx uuid := gen_random_uuid();
   tx_b uuid := gen_random_uuid();
   event_a uuid := gen_random_uuid();
   subscription_a uuid := gen_random_uuid();
@@ -59,7 +61,24 @@ begin
     null;
   end;
 
-  -- A successful transaction cannot be inserted against an unpaid order.
+  -- A verified capture may be recorded while its order remains pending;
+  -- this is the recoverable state used by server-side reconciliation.
+  insert into billing.orders (
+    id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,currency,
+    amount_minor,status,idempotency_key,provider_code,provider_reference,created_at,expires_at
+  ) values (
+    reconciliation_order,test_user,plan_weekly.id,plan_weekly.code,plan_weekly.duration_days,'GA','XAF',
+    1000,'pending','hardening-reconciliation-order-01','test_provider','hardening-reconciliation-ref',
+    now_value,now_value+interval '30 minutes'
+  );
+  insert into billing.transactions (
+    id,order_id,provider_code,provider_transaction_id,amount_minor,currency,status,verified_at,created_at
+  ) values (
+    reconciliation_tx,reconciliation_order,'test_provider','hardening-reconciliation-tx',
+    1000,'XAF','succeeded',now_value,now_value
+  );
+
+  -- A succeeded transaction without verification evidence must fail.
   insert into billing.orders (
     id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,currency,
     amount_minor,status,idempotency_key,provider_code,provider_reference,created_at,expires_at
