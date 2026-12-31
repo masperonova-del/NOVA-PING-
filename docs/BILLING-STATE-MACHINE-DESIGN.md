@@ -198,3 +198,8 @@ The v2 review also closes two additional integrity gaps:
 - Orders, transactions, provider events, subscriptions, and refunds are append/transition-only: row deletion is rejected by triggers, and `service_role` is explicitly denied `DELETE` and `TRUNCATE` on those five ledger tables. This prevents deletion from bypassing deferred consistency checks.
 
 The C05 test now commits the transaction/order refund transition atomically, matching the deferred cross-row invariant. The hardening regression suite also tests rejection of a refunded-transaction/paid-order mismatch, ledger row deletion, and retained `service_role` bulk-delete privileges. GitHub Actions run #160 passed the complete suite, including C01-C10, on disposable PostgreSQL 17. This remains CI evidence only; no live Supabase migration was applied.
+
+
+The final static review also freezes the order price/idempotency/lifecycle snapshot at creation, permits provider identifiers to be assigned once but not rebound, and protects provider-event audit metadata/timestamps and refund reason/creation metadata from rewriting. Transaction and subscription creation timestamps are likewise immutable. The corresponding negative-path cases are included in `billing_hardening_v2.sql`.
+
+GitHub Actions run #164 passed the full Billing SQL suite and C01-C10 concurrency suite on disposable PostgreSQL 17 at code commit `63ac8509aa275092cbfd4f2d96eba6f887d88088`. The review remains source-and-test based; it does not include a live catalog/ACL inspection or provider integration assessment.
