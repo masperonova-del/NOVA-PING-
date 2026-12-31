@@ -156,7 +156,8 @@ Required behavior:
 ## 6. Idempotency and concurrency
 
 - Scope checkout idempotency by authenticated user + operation + idempotency key.
-- Store a canonical request fingerprint. Same key + same fingerprint returns the original order/session result; same key + different fingerprint returns conflict.
+- The current schema only enforces unique `(user_id, idempotency_key)`; it does not store a checkout request fingerprint. Add a durable fingerprint field or idempotency table before claiming that same-key/different-payload requests are detected.
+- Define canonicalization over server-resolved plan, price, market, currency, payment method, and provider configuration; hash the canonical non-sensitive representation. Same key + same fingerprint returns the original order/session result; same key + different fingerprint returns conflict.
 - Enforce uniqueness in the database, not only in process memory.
 - Enforce provider event uniqueness in the database.
 - Enforce one successful capture per order using the existing integrity constraint.
