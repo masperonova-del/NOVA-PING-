@@ -231,12 +231,14 @@ begin
     )
     select c.id, c.attempt_count, c.lease_token, pg_catalog.now(), p_worker_version
       from claimed c
-    returning job_id, attempt_number, lease_token
+    returning event_processing_attempts.job_id as attempt_job_id,
+              event_processing_attempts.attempt_number as attempt_number,
+              event_processing_attempts.lease_token as attempt_lease_token
   )
   select c.id, c.provider_event_row_id, c.lease_token,
          c.attempt_count, c.lease_expires_at
     from claimed c
-    join logged l on l.job_id = c.id and l.lease_token = c.lease_token;
+    join logged l on l.attempt_job_id = c.id and l.attempt_lease_token = c.lease_token;
 end;
 $function$;
 
@@ -472,12 +474,13 @@ begin
     )
     select c.id, c.attempt_count, c.lease_token, pg_catalog.now(), p_worker_version
       from claimed c
-    returning task_id, lease_token
+    returning reconciliation_task_attempts.task_id as logged_task_id,
+              reconciliation_task_attempts.lease_token as logged_lease_token
   )
   select c.id, c.task_type, c.lease_token, c.attempt_count,
          c.order_id, c.transaction_id, c.provider_event_row_id, c.safe_context
     from claimed c
-    join logged l on l.task_id = c.id and l.lease_token = c.lease_token;
+    join logged l on l.logged_task_id = c.id and l.logged_lease_token = c.lease_token;
 end;
 $function$;
 
