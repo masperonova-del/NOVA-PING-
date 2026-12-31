@@ -288,7 +288,7 @@ def test_c06():
     state = scalar(f"""
       select count(*) || ':' ||
              count(distinct source_order_id) || ':' ||
-             min((ends_at-starts_at)/interval '1 day')::text || ':' ||
+             min(extract(epoch from (ends_at-starts_at))/86400.0)::text || ':' ||
              count(*) filter (where user_id='{user}' and source_order_id='{order}')
         from billing.subscriptions where source_order_id='{order}'
     """)
