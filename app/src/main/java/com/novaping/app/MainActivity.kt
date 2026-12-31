@@ -22,6 +22,7 @@ import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -1108,24 +1109,43 @@ class MainActivity : Activity() {
             Triple("DONNÉES", "VOS DONNÉES", "Historique local, détails des mesures et transparence.")
         )
         pageIntros.forEach { (key, title, subtitle) ->
-            val intro = card().apply {
-                setPadding(dp(15), dp(12), dp(15), dp(12))
+            val intro = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(13), dp(14), dp(13))
                 background = GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(Color.rgb(19, 43, 70), panelColor)
+                    intArrayOf(Color.rgb(18, 39, 64), NovaVisualTokens.panelRaised, NovaVisualTokens.panel)
                 ).apply {
-                    cornerRadius = dp(15).toFloat()
-                    setStroke(dp(1), Color.rgb(49, 82, 119))
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), NovaVisualTokens.borderStrong)
                 }
-                elevation = 0f
+                elevation = dp(1).toFloat()
             }
-            intro.addView(label(title, 12f, Color.WHITE, true, Gravity.START).apply {
-                letterSpacing = 0.08f
+            val accentRail = View(this).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(NovaVisualTokens.accentCyan, NovaVisualTokens.accent)
+                ).apply { cornerRadius = dp(2).toFloat() }
+            }
+            intro.addView(accentRail, LinearLayout.LayoutParams(dp(3), dp(34)).apply {
+                marginEnd = dp(12)
             })
-            intro.addView(label(subtitle, 11f, mutedColor, false, Gravity.START).apply {
-                setPadding(0, dp(4), 0, 0)
+            val introCopy = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            introCopy.addView(label(title, 12f, NovaVisualTokens.textPrimary, true, Gravity.START).apply {
+                letterSpacing = 0.09f
             })
-            pageContainers.getValue(key).addView(intro, 0)
+            introCopy.addView(label(subtitle, 11f, NovaVisualTokens.textMuted, false, Gravity.START).apply {
+                setPadding(0, dp(5), 0, 0)
+                maxLines = 3
+            })
+            intro.addView(introCopy, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            pageContainers.getValue(key).addView(intro, 0, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(4) })
         }
 
         val relayEntryCard = card().apply {
@@ -3895,13 +3915,13 @@ class MainActivity : Activity() {
         val tile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            minimumHeight = dp(66)
-            setPadding(dp(11), dp(10), dp(9), dp(10))
+            minimumHeight = dp(70)
+            setPadding(dp(12), dp(11), dp(10), dp(11))
             background = GradientDrawable().apply {
                 orientation = GradientDrawable.Orientation.TL_BR
                 colors = intArrayOf(NovaVisualTokens.panelRaised, NovaVisualTokens.panelInset)
-                cornerRadius = dp(NovaVisualTokens.radiusMetricDp).toFloat()
-                setStroke(dp(1), NovaVisualTokens.borderStrong)
+                cornerRadius = dp(NovaVisualTokens.radiusMetricDp + 2).toFloat()
+                setStroke(dp(1), NovaVisualTokens.borderDefault)
             }
         }
         tile.addView(label(title, 9f, mutedColor, true, Gravity.START).apply {
@@ -3942,8 +3962,10 @@ class MainActivity : Activity() {
 
     private fun sectionTitle(value: String): TextView =
         label(value, 10f, NovaVisualTokens.accentCyan, true, Gravity.START).apply {
-            letterSpacing = 0.14f
-            setPadding(dp(2), dp(NovaVisualTokens.sectionTopInsetDp), 0, dp(NovaVisualTokens.sectionBottomInsetDp))
+            letterSpacing = 0.12f
+            setPadding(dp(3), dp(NovaVisualTokens.sectionTopInsetDp + 2), 0, dp(NovaVisualTokens.sectionBottomInsetDp))
+            setCompoundDrawablePadding(dp(7))
+            setTextColor(NovaVisualTokens.accentCyan)
         }
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
@@ -3953,11 +3975,11 @@ class MainActivity : Activity() {
         setPadding(dp(NovaVisualTokens.cardInsetDp), dp(NovaVisualTokens.cardInsetDp), dp(NovaVisualTokens.cardInsetDp), dp(NovaVisualTokens.cardInsetDp))
         background = GradientDrawable().apply {
             orientation = GradientDrawable.Orientation.TL_BR
-            colors = intArrayOf(NovaVisualTokens.panel, NovaVisualTokens.panelInset)
+            colors = intArrayOf(NovaVisualTokens.panelRaised, NovaVisualTokens.panel)
             cornerRadius = dp(NovaVisualTokens.radiusCardDp).toFloat()
             setStroke(dp(1), NovaVisualTokens.borderDefault)
         }
-        elevation = dp(3).toFloat()
+        elevation = dp(2).toFloat()
         clipToOutline = false
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,

@@ -3,23 +3,24 @@ package com.novaping.app
 import android.graphics.Color
 
 /**
- * NOVA PING Visual System V3.
+ * NOVA PING Visual System V4.
  * Presentation-only tokens. Never use these values in network, measurement,
  * decision, routing, VPN, or persistence logic.
  */
 internal object NovaVisualTokens {
     // Deep-space surfaces: layered, restrained, and readable.
     val background = Color.rgb(7, 12, 23)
-    val panel = Color.rgb(14, 23, 39)
-    val panelRaised = Color.rgb(18, 30, 49)
-    val panelInset = Color.rgb(9, 17, 30)
+    val panel = Color.rgb(13, 22, 38)
+    val panelRaised = Color.rgb(19, 32, 52)
+    val panelInset = Color.rgb(8, 16, 29)
     val panelAction = Color.rgb(19, 34, 54)
     val panelGlass = Color.argb(232, 16, 29, 48)
 
     // Electric-blue / ice-cyan identity with silver typography.
-    val accent = Color.rgb(67, 164, 255)
+    val accent = Color.rgb(63, 157, 247)
     val accentBorder = Color.rgb(104, 190, 255)
-    val accentCyan = Color.rgb(89, 224, 255)
+    val accentCyan = Color.rgb(112, 215, 247)
+    val accentSoft = Color.rgb(30, 73, 108)
     val accentSilver = Color.rgb(205, 221, 239)
     val textPrimary = Color.rgb(242, 247, 255)
     val textMuted = Color.rgb(145, 165, 190)
@@ -45,8 +46,8 @@ internal object NovaVisualTokens {
     val radarOuter = Color.argb(115, 75, 146, 194)
 
     // Borders and depth.
-    val borderSubtle = Color.rgb(29, 48, 71)
-    val borderDefault = Color.rgb(38, 63, 91)
+    val borderSubtle = Color.rgb(27, 45, 67)
+    val borderDefault = Color.rgb(35, 59, 86)
     val borderStrong = Color.rgb(47, 78, 109)
     val borderAction = Color.rgb(57, 101, 139)
     val glowBlue = Color.argb(52, 55, 157, 255)
@@ -54,9 +55,9 @@ internal object NovaVisualTokens {
     // Geometry in density-independent pixels.
     const val radiusSmallDp = 10
     const val radiusMetricDp = 12
-    const val radiusCardDp = 18
+    const val radiusCardDp = 20
     const val radiusNavigationDp = 13
-    const val cardInsetDp = 16
+    const val cardInsetDp = 17
     const val cardBottomGapDp = 12
     const val sectionTopInsetDp = 24
     const val sectionBottomInsetDp = 11
