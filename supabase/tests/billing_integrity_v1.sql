@@ -168,7 +168,7 @@ begin
     insert into billing.refunds (
       transaction_id, idempotency_key, amount_minor, currency, status, reason_code
     ) values (
-      transaction_id, 'refund-idempotency-key-0001', 1, 'XAF', 'failed', 'test_duplicate'
+      transaction_id, 'refund-idempotency-key-0001', 1, 'XAF', 'requested', 'test_duplicate'
     );
     raise exception 'TEST FAILURE: duplicate refund idempotency key was accepted';
   exception when unique_violation then
@@ -187,7 +187,7 @@ begin
     insert into billing.refunds (
       transaction_id, idempotency_key, amount_minor, currency, status, reason_code
     ) values (
-      transaction_id, 'refund-idempotency-key-0004', 1, 'USD', 'failed', 'test_currency'
+      transaction_id, 'refund-idempotency-key-0004', 1, 'USD', 'requested', 'test_currency'
     );
     raise exception 'TEST FAILURE: refund currency mismatch was accepted';
   exception when check_violation then
