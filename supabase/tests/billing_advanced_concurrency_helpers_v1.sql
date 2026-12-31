@@ -54,13 +54,17 @@ begin
    where id = e.order_id
    for update;
 
+  if not found then
+    raise exception 'test order not found' using errcode = '23514';
+  end if;
+
   -- Test controller holds this advisory key until the competing worker is observed
   -- waiting on the relevant row lock. This is a deterministic two-session barrier.
   if p_gate_key is not null then
     perform pg_advisory_xact_lock(p_gate_key);
   end if;
 
-  if not found or o.status <> 'pending'
+  if o.status <> 'pending'
      or o.expires_at <= clock_timestamp()
      or o.provider_code is distinct from e.provider_code then
     raise exception 'test order is not eligible for capture' using errcode = '23514';
