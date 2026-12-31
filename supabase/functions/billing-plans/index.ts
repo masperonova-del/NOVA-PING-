@@ -1,24 +1,16 @@
 import { withSupabase } from "npm:@supabase/server@1";
-
-const headers = {
-  "content-type": "application/json; charset=utf-8",
-  "cache-control": "no-store",
-};
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers });
-}
+import { jsonResponse, methodNotAllowed, rpcResponse } from "../_shared/billing-http.ts";
 
 export default {
   fetch: withSupabase({ auth: "user" }, async (req, ctx) => {
-    if (req.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+    const methodError = methodNotAllowed(req);
+    if (methodError) return methodError;
 
-    const { data, error } = await ctx.supabase.rpc("billing_list_plans_v1");
-    if (error) {
-      console.error("billing-plans: read RPC failed", error.code);
-      return json({ error: "catalog_unavailable" }, 503);
-    }
-
-    return json({ market: "GA", currency: "XAF", plans: data ?? [] });
+    const result = await ctx.supabase.rpc("billing_list_plans_v1");
+    return rpcResponse(result, "catalog_unavailable", (data) => ({
+      market: "GA",
+      currency: "XAF",
+      plans: data ?? [],
+    }));
   }),
 };
