@@ -8,7 +8,9 @@ declare
   user_a uuid := gen_random_uuid();
   user_b uuid := gen_random_uuid();
   plan_weekly record;
+  plan_monthly record;
   order_id uuid := gen_random_uuid();
+  order_b_id uuid := gen_random_uuid();
   transaction_id uuid := gen_random_uuid();
   paid_at_value timestamptz := now();
   starts_at_value timestamptz := now();
@@ -20,6 +22,8 @@ begin
 
   select id, code, duration_days into strict plan_weekly
     from billing.plans where code = 'weekly';
+  select id, code, duration_days into strict plan_monthly
+    from billing.plans where code = 'monthly';
 
   insert into billing.orders (
     id, user_id, plan_id, plan_code_snapshot, duration_days_snapshot,
@@ -29,6 +33,17 @@ begin
     order_id, user_a, plan_weekly.id, plan_weekly.code, plan_weekly.duration_days,
     'GA', 'XAF', 1000, 'paid', 'integrity-test-key-0001',
     'test_provider', 'integrity-order-ref-0001', paid_at_value,
+    paid_at_value + interval '30 minutes', paid_at_value
+  );
+
+  insert into billing.orders (
+    id, user_id, plan_id, plan_code_snapshot, duration_days_snapshot,
+    market_code, currency, amount_minor, status, idempotency_key,
+    provider_code, provider_reference, created_at, expires_at, paid_at
+  ) values (
+    order_b_id, user_b, plan_weekly.id, plan_weekly.code, plan_weekly.duration_days,
+    'GA', 'XAF', 1000, 'paid', 'integrity-test-key-0002',
+    'test_provider', 'integrity-order-ref-0002', paid_at_value,
     paid_at_value + interval '30 minutes', paid_at_value
   );
 
@@ -48,15 +63,28 @@ begin
     starts_at_value, starts_at_value + interval '7 days'
   );
 
-  -- Invalid subscription owner must fail the composite foreign key.
+  -- An order belonging to user B cannot grant an entitlement to user A.
   begin
     insert into billing.subscriptions (
       user_id, plan_id, source_order_id, status, starts_at, ends_at
     ) values (
-      user_b, plan_weekly.id, order_id, 'active',
+      user_a, plan_weekly.id, order_b_id, 'active',
       starts_at_value, starts_at_value + interval '7 days'
     );
     raise exception 'TEST FAILURE: cross-owner subscription was accepted';
+  exception when foreign_key_violation then
+    null;
+  end;
+
+  -- The subscription plan must also match the source order's plan.
+  begin
+    insert into billing.subscriptions (
+      user_id, plan_id, source_order_id, status, starts_at, ends_at
+    ) values (
+      user_b, plan_monthly.id, order_b_id, 'active',
+      starts_at_value, starts_at_value + interval '30 days'
+    );
+    raise exception 'TEST FAILURE: mismatched subscription plan was accepted';
   exception when foreign_key_violation then
     null;
   end;
