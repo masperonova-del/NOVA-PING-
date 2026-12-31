@@ -305,6 +305,18 @@ def test_fin13_client_roles_cannot_execute():
     assert privileges == (False, False, True), privileges
     print("PASS FIN-13 finalizer execution is service_role-only")
 
+def test_fin16_service_role_cannot_insert_finalization_directly():
+    with connect() as conn:
+        privileges = conn.execute(
+            """select
+                 has_table_privilege('anon','billing.payment_finalizations','INSERT'),
+                 has_table_privilege('authenticated','billing.payment_finalizations','INSERT'),
+                 has_table_privilege('service_role','billing.payment_finalizations','INSERT'),
+                 has_table_privilege('service_role','billing.payment_finalizations','SELECT')"""
+        ).fetchone()
+    assert privileges == (False, False, False, True), privileges
+    print("PASS FIN-16 service_role can read but cannot bypass the atomic finalizer with direct INSERT")
+
 
 if __name__ == "__main__":
     test_fin01_exact_success_and_fin02_retry()
@@ -313,4 +325,5 @@ if __name__ == "__main__":
     test_fin14_failure_rolls_back_every_write()
     test_fin15_two_orders_same_user_serialize_entitlements()
     test_fin13_client_roles_cannot_execute()
+    test_fin16_service_role_cannot_insert_finalization_directly()
     print("PASS: finalizer proposal test set completed on disposable PostgreSQL")
