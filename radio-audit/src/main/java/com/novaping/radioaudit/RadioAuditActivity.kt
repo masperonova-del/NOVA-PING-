@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -17,6 +19,7 @@ class RadioAuditActivity : Activity() {
     private lateinit var level: TextView
     private lateinit var details: TextView
     private lateinit var history: TextView
+    private lateinit var diagnostics: TextView
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
     private var collector: RadioSignalCollector? = null
@@ -83,6 +86,12 @@ class RadioAuditActivity : Activity() {
         historyPanel.addView(history)
         root.addView(historyPanel, matchWrap())
 
+        val diagnosticPanel = panel()
+        diagnosticPanel.addView(heading("DIAGNOSTIC ANDROID", 12f, Color.rgb(125, 190, 255)))
+        diagnostics = heading("Diagnostic non exécuté.", 12f, Color.LTGRAY)
+        diagnosticPanel.addView(diagnostics)
+        root.addView(diagnosticPanel, matchWrap())
+
         root.addView(heading(
             "Accès Android : READ_PHONE_STATE est demandé uniquement lorsque tu appuies sur DÉMARRER. Tu peux refuser. Android peut ne pas fournir de nouvelles mesures sur certains appareils.",
             12f, Color.LTGRAY
@@ -124,6 +133,7 @@ class RadioAuditActivity : Activity() {
 
     private fun startCollection() {
         if (collector != null) return
+        refreshPlatformDiagnostics()
         sampleCount = 0
         history.text = "En attente de mesures…"
         status.text = "INITIALISATION…"
@@ -158,7 +168,8 @@ class RadioAuditActivity : Activity() {
                 status.text = "COLLECTE ACTIVE — en attente de mises à jour Android"
             }
             is RadioSignalCollector.StartResult.Unsupported -> {
-                status.text = "NON PRIS EN CHARGE — radio cellulaire indisponible"
+                status.text = "RADIO NON PRISE EN CHARGE"
+                details.text = "Le service radio n'est pas disponible sur cet appareil."
                 finishFailedStart(instance)
             }
             is RadioSignalCollector.StartResult.PermissionDenied -> {
@@ -169,9 +180,57 @@ class RadioAuditActivity : Activity() {
             is RadioSignalCollector.StartResult.Failed -> {
                 status.text = "ÉCHEC DU DÉMARRAGE"
                 details.text = "Erreur technique : ${result.reason}"
+                diagnostics.append("\\nRésultat collecteur : ${result.reason}")
                 finishFailedStart(instance)
             }
         }
+    }
+
+
+    @Suppress("MissingPermission")
+    private fun refreshPlatformDiagnostics() {
+        val permissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            checkSelfPermission(phoneStatePermission) == PackageManager.PERMISSION_GRANTED
+        val telephony = getSystemService(TELEPHONY_SERVICE) as? TelephonyManager
+        val lines = mutableListOf<String>()
+        lines += "Permission READ_PHONE_STATE : ${if (permissionGranted) "ACCORDÉE" else "NON ACCORDÉE"}"
+        lines += "Service TelephonyManager : ${if (telephony != null) "DISPONIBLE" else "ABSENT"}"
+        if (telephony != null && permissionGranted) {
+            lines += "Nombre de slots radio : ${runCatching { telephony.phoneCount }.getOrDefault(-1)}"
+            val simState = runCatching { telephony.simState }.getOrNull()
+            lines += "État SIM par défaut : ${simState?.let(::simStateLabel) ?: "LECTURE IMPOSSIBLE"}"
+            val serviceState = runCatching { telephony.serviceState?.state }.getOrNull()
+            lines += "État réseau : ${serviceState?.let(::serviceStateLabel) ?: "NON FOURNI"}"
+            val activeSubscriptions = runCatching {
+                val subscriptionManager = getSystemService(TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
+                subscriptionManager?.activeSubscriptionInfoList?.size
+            }.getOrNull()
+            lines += "Abonnements actifs : ${activeSubscriptions?.toString() ?: "NON FOURNIS"}"
+        } else {
+            lines += "Informations SIM/réseau : non lues (service ou permission indisponible)"
+        }
+        diagnostics.text = lines.joinToString("\\n")
+    }
+
+    private fun simStateLabel(state: Int): String = when (state) {
+        TelephonyManager.SIM_STATE_ABSENT -> "ABSENTE"
+        TelephonyManager.SIM_STATE_READY -> "PRÊTE"
+        TelephonyManager.SIM_STATE_PIN_REQUIRED -> "PIN REQUIS"
+        TelephonyManager.SIM_STATE_PUK_REQUIRED -> "PUK REQUIS"
+        TelephonyManager.SIM_STATE_NETWORK_LOCKED -> "VERROUILLÉE RÉSEAU"
+        TelephonyManager.SIM_STATE_NOT_READY -> "PAS PRÊTE"
+        TelephonyManager.SIM_STATE_PERM_DISABLED -> "DÉSACTIVÉE"
+        TelephonyManager.SIM_STATE_CARD_IO_ERROR -> "ERREUR CARTE"
+        TelephonyManager.SIM_STATE_CARD_RESTRICTED -> "RESTREINTE"
+        else -> "INCONNUE ($state)"
+    }
+
+    private fun serviceStateLabel(state: Int): String = when (state) {
+        android.telephony.ServiceState.STATE_IN_SERVICE -> "EN SERVICE"
+        android.telephony.ServiceState.STATE_OUT_OF_SERVICE -> "HORS SERVICE"
+        android.telephony.ServiceState.STATE_EMERGENCY_ONLY -> "URGENCES UNIQUEMENT"
+        android.telephony.ServiceState.STATE_POWER_OFF -> "RADIO ÉTEINTE"
+        else -> "INCONNU ($state)"
     }
 
     private fun finishFailedStart(instance: RadioSignalCollector) {
