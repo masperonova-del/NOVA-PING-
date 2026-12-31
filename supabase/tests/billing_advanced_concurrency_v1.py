@@ -44,13 +44,13 @@ def start_controller():
     env = dict(os.environ, PGAPPNAME="billing_test_gate_controller")
     p = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
-    p.stdin.write(f"select pg_advisory_lock({GATE});\\n\\echo GATE_HELD\\n")
+    p.stdin.write(f"select pg_advisory_lock({GATE});\\n" + "\\\\echo GATE_HELD\\n")
     p.stdin.flush()
     read_marker(p, "GATE_HELD")
     return p
 
 def release_controller(p):
-    p.stdin.write(f"select pg_advisory_unlock({GATE});\\n\\echo GATE_RELEASED\\n")
+    p.stdin.write(f"select pg_advisory_unlock({GATE});\\n" + "\\\\echo GATE_RELEASED\\n")
     p.stdin.flush()
     read_marker(p, "GATE_RELEASED")
     p.stdin.close()
