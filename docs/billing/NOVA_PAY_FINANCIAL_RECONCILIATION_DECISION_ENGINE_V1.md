@@ -151,3 +151,8 @@ The fixture suite currently targets FRC-01 through FRC-08 and FRC-20 on disposab
 The previous event-processing CI run validated the proposal migrations and sequential regression suites on disposable PostgreSQL 17. Its eight independent-connection scenarios covered checkout reservation/recovery, not event-worker races or finalizer races. No provider adapter, signature verification, live Supabase migration, deployment or payment was tested.
 
 **Next technical checkpoint:** resolve FRC-G01 through FRC-G05 in a reviewed design before producing executable SQL. Do not describe the financial reconciliation engine as implemented or production-ready.
+
+
+## 11. Checkout concurrency fixture compatibility
+
+The existing CKS-08 disposable atomic-finalization fixture has been updated to satisfy the financial-evidence proposal: it now creates an exact checkout-session-bound transaction, provider event, verifier receipt, capture evidence, paid order, entitlement and finalization in one database transaction. This is a fixture update only. It does not implement or prove a production finalizer, and it does not substitute for competing-finalizer multi-connection tests.
