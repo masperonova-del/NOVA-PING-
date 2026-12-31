@@ -781,17 +781,17 @@ def test_c07():
         id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,currency,
         amount_minor,status,idempotency_key,provider_code,provider_reference,created_at,expires_at
       )
-      select '{order_a}','{user}',p.id,p.code,p.duration_days,'GA','XAF',1000,'pending',
+      select '{order_a}'::uuid,'{user}'::uuid,p.id,p.code,p.duration_days,'GA','XAF',1000,'pending',
              'c07-order-a-idempotency-0001','test_provider','c07-order-a-ref',
              clock_timestamp(),clock_timestamp()+interval '30 minutes'
         from billing.plans p where p.id='{weekly}'
       union all
-      select '{order_b}','{user}',p.id,p.code,p.duration_days,'GA','XAF',1000,'pending',
+      select '{order_b}'::uuid,'{user}'::uuid,p.id,p.code,p.duration_days,'GA','XAF',1000,'pending',
              'c07-order-b-idempotency-0001','test_provider','c07-order-b-ref',
              clock_timestamp(),clock_timestamp()+interval '30 minutes'
         from billing.plans p where p.id='{weekly}'
       union all
-      select '{order_other}','{user}',p.id,p.code,p.duration_days,'GA','XAF',1000,'pending',
+      select '{order_other}'::uuid,'{user}'::uuid,p.id,p.code,p.duration_days,'GA','XAF',1000,'pending',
              'c07-order-other-idempotency-01','test_provider','c07-order-other-ref',
              clock_timestamp(),clock_timestamp()+interval '30 minutes'
         from billing.plans p where p.id='{monthly}';
