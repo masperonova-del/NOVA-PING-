@@ -52,7 +52,7 @@ begin
       1000,'paid','hardening-invalid-paid-001','test_provider','hardening-invalid-paid-ref',
       now_value,now_value+interval '30 minutes',now_value
     );
-    set constraints orders_success_state_v2 immediate;
+    set constraints all immediate;
     raise exception 'TEST FAILURE: paid order without capture committed';
   exception when check_violation then
     null;
@@ -74,7 +74,7 @@ begin
     ) values (
       unpaid_order,'test_provider','hardening-invalid-success-tx',1000,'XAF','succeeded',now_value,now_value
     );
-    set constraints transactions_success_state_v2 immediate;
+    set constraints all immediate;
     raise exception 'TEST FAILURE: succeeded transaction against unpaid order committed';
   exception when check_violation then
     null;
