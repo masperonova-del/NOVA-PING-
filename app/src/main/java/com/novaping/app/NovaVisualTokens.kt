@@ -14,6 +14,7 @@ internal object NovaVisualTokens {
     val panel = Color.rgb(21, 29, 47)
     val panelRaised = Color.rgb(13, 22, 38)
     val panelInset = Color.rgb(12, 20, 34)
+    val panelAction = Color.rgb(17, 29, 47)
 
     // Text and accents
     val accent = Color.rgb(64, 160, 255)
@@ -33,4 +34,6 @@ internal object NovaVisualTokens {
     const val radiusCardDp = 16
     const val cardInsetDp = 14
     const val cardBottomGapDp = 10
+    const val sectionTopInsetDp = 22
+    const val sectionBottomInsetDp = 10
 }
