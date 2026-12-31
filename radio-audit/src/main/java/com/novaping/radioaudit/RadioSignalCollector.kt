@@ -32,7 +32,7 @@ class RadioSignalCollector(context: Context) : AutoCloseable {
         // TelephonyManager and the cellular radio are available.
         val telephony = manager ?: run {
             onReading(RadioSignalReading.cached(null))
-            return StartResult.Unsupported
+            return StartResult.Failed("TelephonyManagerUnavailable")
         }
 
         return try {
