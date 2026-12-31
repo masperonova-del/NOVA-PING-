@@ -22,6 +22,13 @@ internal object NovaVisualTokens {
     val textPrimary = Color.WHITE
     val textMuted = Color.rgb(160, 174, 195)
 
+    // Semantic status colors for truthful UI state presentation.
+    val statusInfo = Color.rgb(92, 177, 255)
+    val statusSuccess = Color.rgb(100, 210, 150)
+    val statusWarning = Color.rgb(255, 190, 110)
+    val statusError = Color.rgb(255, 150, 130)
+    val statusNeutral = Color.rgb(160, 174, 195)
+
     // Radar state colors: presentation mirrors supplied state; it never infers health.
     val radarRing = Color.argb(100, 45, 185, 235)
     val radarAxis = Color.argb(70, 70, 150, 190)
