@@ -347,7 +347,6 @@ begin
   end if;
 
   if p_provider_code is null
-  if p_provider_code is null
      or p_provider_code !~ '^[a-z][a-z0-9_]{1,47}$' then
     raise exception 'invalid provider binding' using errcode = '22023';
   end if;
