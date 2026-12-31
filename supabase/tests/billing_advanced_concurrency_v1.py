@@ -766,6 +766,36 @@ def test_c10():
     print("PASS C10: reversed transaction/refund lock order is detected as SQLSTATE 40P01; one whole transaction rolls back")
 
 
+def test_c09():
+    # Test-only outbox + fake provider. No network calls or real provider integration.
+    key = "c09-" + uuid.uuid4().hex
+    operation, amount, currency = "capture", 1000, "XAF"
+    run(f"insert into billing_test.outbox_v1(idempotency_key,operation,amount_minor,currency,delivery_status) values ('{key}','{operation}',{amount},'{currency}','pending');", app="billing_c09_seed")
+
+    # Fake provider commits acceptance; simulate losing its acknowledgement.
+    first = run(f"select billing_test.fake_provider_accept_v1('{key}','{operation}',{amount},'{currency}');", app="billing_c09_fake_provider_first")
+    provider_id = first.stdout.strip().splitlines()[-1]
+    if not provider_id:
+        raise RuntimeError("C09 fake provider did not return an operation identity")
+    run(f"begin; update billing_test.outbox_v1 set delivery_status='delivered',provider_operation_id='{provider_id}',delivered_at=clock_timestamp() where idempotency_key='{key}'; rollback;", app="billing_c09_lost_ack")
+    pending = scalar(f"select delivery_status || ':' || coalesce(provider_operation_id,'') from billing_test.outbox_v1 where idempotency_key='{key}'")
+    if pending != "pending:":
+        raise RuntimeError(f"C09 ambiguous response was incorrectly acknowledged locally: {pending}")
+
+    # Retry with the exact same key and reconcile against the fake provider ledger.
+    retry = run(f"select billing_test.fake_provider_accept_v1('{key}','{operation}',{amount},'{currency}');", app="billing_c09_fake_provider_retry")
+    retry_id = retry.stdout.strip().splitlines()[-1]
+    if retry_id != provider_id:
+        raise RuntimeError(f"C09 retry did not return the original fake provider result: {provider_id} / {retry_id}")
+    reconciled = scalar(f"select provider_operation_id || ':' || operation || ':' || amount_minor::text || ':' || currency from billing_test.fake_provider_ledger_v1 where idempotency_key='{key}'")
+    if reconciled != f"{provider_id}:{operation}:{amount}:{currency}":
+        raise RuntimeError(f"C09 fake-provider reconciliation mismatch: {reconciled}")
+    run(f"update billing_test.outbox_v1 set delivery_status='delivered',provider_operation_id='{provider_id}',delivered_at=clock_timestamp() where idempotency_key='{key}' and delivery_status='pending';", app="billing_c09_reconcile")
+    final = scalar(f"select o.delivery_status || ':' || o.provider_operation_id || ':' || (select count(*) from billing_test.fake_provider_ledger_v1 p where p.idempotency_key=o.idempotency_key) || ':' || (select count(*) from billing_test.outbox_v1 x where x.idempotency_key=o.idempotency_key) from billing_test.outbox_v1 o where o.idempotency_key='{key}'")
+    if final != f"delivered:{provider_id}:1:1":
+        raise RuntimeError(f"C09 retry/reconciliation created duplicate or inconsistent state: {final}")
+    print("PASS C09: fake provider accepts once; lost acknowledgement leaves outbox retryable; same-key retry reconciles one operation")
+
 def main():
     test_c01()
     test_c02()
@@ -775,7 +805,8 @@ def main():
     test_c05()
     test_c08()
     test_c10()
-    print("PASS: C01/C02/C03/C04/C05/C06/C08/C10 advanced concurrency tests ran only against disposable PostgreSQL.")
+    test_c09()
+    print("PASS: C01/C02/C03/C04/C05/C06/C08/C09/C10 advanced concurrency tests ran only against disposable PostgreSQL.")
 
 if __name__ == "__main__":
     main()
