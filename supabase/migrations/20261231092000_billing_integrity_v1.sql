@@ -35,6 +35,12 @@ alter table billing.subscriptions
   references billing.orders (id, user_id, plan_id)
   on update restrict on delete restrict;
 
+-- Updating this version on every refund reservation creates a real row-version
+-- conflict for concurrent transactions, including stricter isolation levels.
+alter table billing.transactions
+  add column refund_reservation_version bigint not null default 0
+  check (refund_reservation_version >= 0);
+
 -- A single order cannot have multiple successful captures.
 create unique index transactions_one_capture_per_order_v1
   on billing.transactions (order_id)
@@ -199,11 +205,11 @@ declare
 begin
   -- Serialize all refund reservations for one transaction. This prevents two
   -- concurrent requests from independently observing the same remaining balance.
-  select t.amount_minor, t.currency, t.status
-    into source_transaction
-    from billing.transactions as t
+  update billing.transactions as t
+     set refund_reservation_version = t.refund_reservation_version + 1
    where t.id = new.transaction_id
-   for update;
+   returning t.amount_minor, t.currency, t.status
+        into source_transaction;
 
   if not found then
     raise exception 'billing transaction not found' using errcode = '23503';
