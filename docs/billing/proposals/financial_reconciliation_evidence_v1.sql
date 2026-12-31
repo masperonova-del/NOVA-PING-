@@ -70,10 +70,10 @@ begin
   );
 
   insert into billing.transactions (
-    id, order_id, provider_code, provider_account_key, provider_environment,
+    id, order_id, checkout_session_id, provider_code, provider_account_key, provider_environment,
     provider_transaction_id, amount_minor, currency, status
   ) values (
-    tx_id_value, order_id_value, 'test_provider', 'merchant_sandbox_01',
+    tx_id_value, order_id_value, session_id_value, 'test_provider', 'merchant_sandbox_01',
     'sandbox', 'provider-tx-frc-001', 1000, 'XAF', 'pending'
   );
 
@@ -242,7 +242,7 @@ begin
     id, order_id, provider_code, provider_account_key, provider_environment,
     provider_transaction_id, amount_minor, currency, status
   ) values (
-    bad_tx_id, order_id_value, 'test_provider', 'merchant_sandbox_01',
+    bad_tx_id, order_id_value, session_id_value, 'test_provider', 'merchant_sandbox_01',
     'sandbox', 'provider-tx-frc-002', 1000, 'XAF', 'pending'
   );
   update billing.transactions
