@@ -156,3 +156,10 @@ The previous event-processing CI run validated the proposal migrations and seque
 ## 11. Checkout concurrency fixture compatibility
 
 The existing CKS-08 disposable atomic-finalization fixture has been updated to satisfy the financial-evidence proposal: it now creates an exact checkout-session-bound transaction, provider event, verifier receipt, capture evidence, paid order, entitlement and finalization in one database transaction. This is a fixture update only. It does not implement or prove a production finalizer, and it does not substitute for competing-finalizer multi-connection tests.
+
+
+## 12. Atomic finalizer design checkpoint
+
+A source-backed design specification now exists at `docs/billing/NOVA_PAY_ATOMIC_FINALIZER_DESIGN_V1.md`. It records the confirmed order, transaction, checkout-session, subscription and finalization constraints; defines the six-ID evidence input; specifies row-lock/revalidation requirements; reuses the tested per-user subscription serialization policy; and defines rollback, idempotency and independent-connection acceptance tests.
+
+This is deliberately a design artifact, not executable finalizer SQL. Source review exposed lock-order interactions between capture-evidence insertion, the finalization guard, order/session state triggers and per-user entitlement serialization. Those writers must be reviewed together before a finalizer is implemented. The finalizer remains unimplemented, and FIN-01–FIN-14 have not run. The existing CKS-08 fixture is not a substitute for those tests.
