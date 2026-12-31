@@ -108,6 +108,7 @@ internal class NovaRadarView(context: Context) : View(context) {
         val shouldAnimate = scanning &&
             isAttachedToWindow &&
             isShown &&
+            windowVisibility == View.VISIBLE &&
             ValueAnimator.areAnimatorsEnabled()
 
         if (!shouldAnimate) {
