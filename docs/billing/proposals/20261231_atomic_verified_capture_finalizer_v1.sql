@@ -143,8 +143,7 @@ begin
   end if;
 
   if event_row.order_id is distinct from p_order_id
-     or event_row.checkout_session_id is distinct from p_checkout_session_id
-     or event_row.processing_status not in ('processing', 'processed') then
+     or event_row.checkout_session_id is distinct from p_checkout_session_id then
     raise exception 'provider event is not correlated to the active order attempt'
       using errcode = '23514';
   end if;
