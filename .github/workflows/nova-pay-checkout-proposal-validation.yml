@@ -1,0 +1,88 @@
+name: NOVA PAY Checkout Proposal Validation
+
+on:
+  push:
+    branches:
+      - docs/nova-pay-server-contract-v1
+    paths:
+      - "docs/billing/proposals/**"
+      - ".github/workflows/nova-pay-checkout-proposal-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-17-proposal-validation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nova_pay_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nova_pay_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: nova_pay_test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Bootstrap minimal Supabase-compatible auth roles
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create schema auth;
+          create table auth.users (
+            id uuid primary key,
+            aud text,
+            role text,
+            email text unique,
+            encrypted_password text,
+            email_confirmed_at timestamptz,
+            created_at timestamptz,
+            updated_at timestamptz
+          );
+          create or replace function auth.uid()
+          returns uuid
+          language sql
+          stable
+          as $$
+            select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+          $$;
+          SQL
+
+      - name: Apply the seven existing Billing migrations to disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          for migration in supabase/migrations/*.sql; do
+            echo "::group::Applying $migration"
+            psql -v ON_ERROR_STOP=1 -f "$migration"
+            echo "::endgroup::"
+          done
+
+      - name: Apply proposed checkout idempotency/session migration (proposal copy only)
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_checkout_idempotency_sessions_v1.sql
+
+      - name: Run checkout idempotency/session SQL regression suite
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/checkout_idempotency_sessions_v1.sql
+
+      - name: Report validation scope
+        run: |
+          echo "PASS: existing Billing migrations + proposal migration + proposal regression SQL completed on disposable PostgreSQL 17."
+          echo "This job does not connect to Supabase and does not execute provider/payment operations."
