@@ -202,3 +202,66 @@ revoke all on function billing.guard_transaction_identity_immutability_v2() from
 revoke all on function billing.guard_provider_event_order_binding_v2() from public, anon, authenticated;
 revoke all on function billing.guard_subscription_period_immutability_v2() from public, anon, authenticated;
 revoke all on function billing.validate_initial_success_state_v2() from public, anon, authenticated;
+
+
+create or replace function billing.guard_terminal_initial_state_v2()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+begin
+  if tg_table_name = 'orders' and new.status in ('failed', 'cancelled', 'expired', 'refunded') then
+    raise exception 'orders must be created in a non-terminal state'
+      using errcode = '23514';
+  elsif tg_table_name = 'transactions' and new.status in ('failed', 'cancelled', 'refunded') then
+    raise exception 'transactions must be created pending; terminal states require a transition'
+      using errcode = '23514';
+  elsif tg_table_name = 'refunds' and new.status in ('failed', 'succeeded') then
+    raise exception 'refunds must be created requested or pending; terminal states require a transition'
+      using errcode = '23514';
+  elsif tg_table_name = 'provider_events' and new.processing_status <> 'received' then
+    raise exception 'provider events must be created received; processing states require a transition'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$function$;
+
+create trigger orders_initial_state_guard_v2
+before insert on billing.orders
+for each row execute function billing.guard_terminal_initial_state_v2();
+
+create trigger transactions_initial_state_guard_v2
+before insert on billing.transactions
+for each row execute function billing.guard_terminal_initial_state_v2();
+
+create trigger refunds_initial_state_guard_v2
+before insert on billing.refunds
+for each row execute function billing.guard_terminal_initial_state_v2();
+
+create trigger provider_events_initial_state_guard_v2
+before insert on billing.provider_events
+for each row execute function billing.guard_terminal_initial_state_v2();
+
+create or replace function billing.guard_refund_provider_identity_v2()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+begin
+  if old.provider_refund_id is not null
+     and new.provider_refund_id is distinct from old.provider_refund_id then
+    raise exception 'provider refund identity is immutable once assigned'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$function$;
+
+create trigger refunds_provider_identity_immutable_v2
+before update of provider_refund_id on billing.refunds
+for each row execute function billing.guard_refund_provider_identity_v2();
+
+revoke all on function billing.guard_terminal_initial_state_v2() from public, anon, authenticated;
+revoke all on function billing.guard_refund_provider_identity_v2() from public, anon, authenticated;
