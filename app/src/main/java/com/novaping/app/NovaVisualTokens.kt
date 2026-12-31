@@ -32,6 +32,7 @@ internal object NovaVisualTokens {
     const val radiusSmallDp = 10
     const val radiusMetricDp = 11
     const val radiusCardDp = 16
+    const val radiusNavigationDp = 12
     const val cardInsetDp = 14
     const val cardBottomGapDp = 10
     const val sectionTopInsetDp = 22
