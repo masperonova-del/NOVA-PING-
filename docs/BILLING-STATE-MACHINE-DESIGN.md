@@ -97,9 +97,9 @@ This policy is a product rule proposal for test planning; it is not an implement
 | Active entitlement, same plan | Extend | `[existing.ends_at, existing.ends_at + duration)` |
 | Expired entitlement | Grant a new period | `[server_now, server_now + duration)` |
 | Active entitlement, different plan | Reject/defer the new entitlement in v1 | No entitlement write |
-| Paused or pending entitlement | Reject/defer in v1 | No entitlement write |
+| Paused/pending entitlement | Not representable in the current v1 schema; if such states are introduced later, reject/defer until explicitly specified | No entitlement write |
 
-“Active” means `starts_at <= server_now AND server_now < ends_at`, with the entitlement status also eligible under the eventual schema. V1 does not define pause/resume, overlapping plans, upgrades, downgrades, prorations, or automatic renewal. A different-plan purchase can be reconsidered only through a separately reviewed product rule.
+“Active” means `starts_at <= server_now AND server_now < ends_at` and `status = 'active'`. The current v1 schema supports only `active`, `expired`, and `revoked`; paused/pending subscription states do not exist and therefore cannot be tested or granted. V1 does not define pause/resume, overlapping plans, upgrades, downgrades, prorations, or automatic renewal. A different-plan purchase can be reconsidered only through a separately reviewed product rule.
 
 For an active same-plan extension, the new period begins exactly at the existing exclusive `ends_at`; this preserves continuous access without overlapping periods. For an expired period, the new grant starts at server time rather than appending to a date already in the past.
 
@@ -162,7 +162,7 @@ This design is not yet a migration or endpoint. Before implementation:
 - Select and contractually onboard a provider through an authorized merchant representative.
 - Obtain authoritative provider documentation for webhook signatures, merchant/account identifiers, event ordering, retries, refund semantics, and status lookup.
 - Review and approve the subscription policy in §3.1, including the exact-24-hour duration convention and different-plan rejection rule.
-- Add disposable-database tests for new grants, active same-plan extension, expired restart, different-plan rejection, paused/pending rejection, duplicate-order replay, and two concurrent same-plan orders.
+- Add disposable-database tests for new grants, active same-plan extension, expired restart, different-plan rejection, duplicate-order replay, and two concurrent same-plan orders. If paused/pending subscription states are added to the schema later, define their transitions before testing or enabling them.
 - Define a separate auditable refund/entitlement correction policy before implementing automatic entitlement changes after refunds.
 - Confirm the exact transition semantics against the selected provider's real state model.
 - Implement and review any future provider-specific orchestration only after authoritative provider and merchant-account requirements are available; keep its first implementation on disposable PostgreSQL/Supabase test infrastructure.
