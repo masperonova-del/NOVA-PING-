@@ -93,7 +93,7 @@ Required invariants:
 - Finalizer locks order, checkout attempt, transaction/capture and evidence rows in a fixed documented order, then rechecks all predicates.
 - The worker's lease token is checked before work, but database locks and unique constraints remain the final concurrency controls.
 
-This is a logical design, not a ready-to-apply SQL schema. Exact foreign keys and uniqueness must be reconciled with the actual core schema and provider semantics before implementation.
+The first proposal-only SQL representation now exists at `docs/billing/proposals/20261231_financial_reconciliation_evidence_v1.sql`. It adds an immutable capture-evidence relation and makes finalization reference that evidence. It is still a review artifact, not a ready-to-apply migration; provider-specific capture identity semantics and the remaining race-safe finalizer must be reviewed before implementation.
 
 ## 6. v1 scope and explicit exclusions
 
@@ -130,7 +130,13 @@ A refund or chargeback after successful finalization must not rewrite the origin
 
 Tests must run on disposable PostgreSQL 17 with synthetic fixtures. Add independent-connection tests for competing queue workers and competing finalizers; sequential SQL tests alone do not prove race safety.
 
-## 8. Implementation gates
+## 8. Proposal SQL and current test coverage
+
+The additive proposal creates `billing.payment_capture_evidence`, binds it to the exact order, checkout attempt, provider event, verifier receipt and transaction, enforces exact amount/currency and `succeeded` only, and requires finalization to reference that evidence. A provider status observation may be attached when the provider's official contract requires independent status lookup; when attached, its account, environment, transaction, checkout reference, status, amount and currency must match. The evidence table is append-only and client roles receive no insert privilege.
+
+The fixture suite currently targets FRC-01 through FRC-08 and FRC-20 on disposable PostgreSQL 17. It does **not** yet prove independent-connection finalizer races, lease fencing during finalization, authoritative provider API semantics, signature verification, crash recovery after an external provider call, or refund/chargeback lifecycle handling. Those remain explicit gates.
+
+## 9. Implementation gates
 
 1. Review and approve this decision matrix and v1 exclusions.
 2. Review provider-specific official documentation before defining capture status, identifiers, amount units, event semantics, lookup authentication and replay rules.
@@ -140,7 +146,7 @@ Tests must run on disposable PostgreSQL 17 with synthetic fixtures. Add independ
 6. Run the complete disposable PostgreSQL 17 workflow and inspect the exact tested commit.
 7. Keep production Supabase, live provider credentials, real payments and deployments outside this proposal stage.
 
-## 9. Current validation boundary
+## 10. Current validation boundary
 
 The previous event-processing CI run validated the proposal migrations and sequential regression suites on disposable PostgreSQL 17. Its eight independent-connection scenarios covered checkout reservation/recovery, not event-worker races or finalizer races. No provider adapter, signature verification, live Supabase migration, deployment or payment was tested.
 
