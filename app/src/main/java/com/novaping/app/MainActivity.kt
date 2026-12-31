@@ -201,7 +201,27 @@ class MainActivity : Activity() {
             endpointObservationRefreshButton.isEnabled =
                 state != "starting" && endpointObservationOptInCheckBox.isChecked
         }
+        styleTunnelStatus(state)
         refreshObservationControls()
+    }
+
+    /** Visual treatment only; the supplied service state remains the sole source of truth. */
+    private fun styleTunnelStatus(state: String) {
+        if (!::vpnConsentStatus.isInitialized) return
+        val color = when (state) {
+            "starting" -> NovaVisualTokens.statusInfo
+            "ready" -> NovaVisualTokens.statusSuccess
+            "replaced", "other_vpn" -> NovaVisualTokens.statusWarning
+            "error" -> NovaVisualTokens.statusError
+            else -> NovaVisualTokens.statusNeutral
+        }
+        vpnConsentStatus.setTextColor(color)
+        vpnConsentStatus.background = GradientDrawable().apply {
+            setColor(Color.argb(22, Color.red(color), Color.green(color), Color.blue(color)))
+            cornerRadius = dp(NovaVisualTokens.radiusSmallDp).toFloat()
+            setStroke(dp(1), Color.argb(105, Color.red(color), Color.green(color), Color.blue(color)))
+        }
+        vpnConsentStatus.setPadding(dp(10), dp(9), dp(10), dp(9))
     }
 
     private fun refreshObservationControls() {
