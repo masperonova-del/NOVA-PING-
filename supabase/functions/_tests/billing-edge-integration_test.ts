@@ -1,7 +1,7 @@
 import {
   assertEquals,
   assert,
-} from "jsr:@std/assert";
+} from "jsr:@std/assert@1.0.19";
 import BillingPlans from "../billing-plans/index.ts";
 import BillingSubscription from "../billing-subscription/index.ts";
 import BillingHistory from "../billing-history/index.ts";
