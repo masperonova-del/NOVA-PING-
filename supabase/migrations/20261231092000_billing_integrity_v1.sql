@@ -35,6 +35,40 @@ alter table billing.subscriptions
   references billing.orders (id, user_id, plan_id)
   on update restrict on delete restrict;
 
+-- A single order cannot have multiple successful captures.
+create unique index transactions_one_capture_per_order_v1
+  on billing.transactions (order_id)
+  where status in ('succeeded', 'refunded');
+
+create or replace function billing.prevent_order_terms_rewrite_v1()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+begin
+  if (new.amount_minor is distinct from old.amount_minor
+      or new.currency is distinct from old.currency
+      or new.provider_code is distinct from old.provider_code
+      or new.provider_reference is distinct from old.provider_reference)
+     and (
+       old.status = 'paid'
+       or exists (select 1 from billing.transactions t where t.order_id = old.id)
+       or exists (select 1 from billing.provider_events e where e.order_id = old.id)
+     ) then
+    raise exception 'order financial terms are immutable after payment activity begins' using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$function$;
+
+revoke all on function billing.prevent_order_terms_rewrite_v1() from public, anon, authenticated;
+
+create trigger orders_financial_terms_immutable_v1
+before update of amount_minor, currency, provider_code, provider_reference
+on billing.orders
+for each row execute function billing.prevent_order_terms_rewrite_v1();
+
 create or replace function billing.enforce_transaction_matches_order_v1()
 returns trigger
 language plpgsql
