@@ -41,6 +41,33 @@ alter table billing.transactions
 -- Preserve the existing stricter order/session matching triggers and add
 -- account/environment checks to the relevant event and transaction paths.
 
+-- Refuse destructive uniqueness-scope changes while legacy provider identities
+-- remain unclassified. No implicit backfill or identity guessing is permitted.
+do $preflight$
+begin
+  if exists (
+    select 1 from billing.orders
+     where provider_code is not null and provider_reference is not null
+       and (provider_account_key is null or provider_environment is null)
+  ) then
+    raise exception 'preflight failed: classify/backfill legacy order provider identities first';
+  end if;
+  if exists (
+    select 1 from billing.transactions
+     where provider_transaction_id is not null
+       and (provider_account_key is null or provider_environment is null)
+  ) then
+    raise exception 'preflight failed: classify/backfill legacy transaction provider identities first';
+  end if;
+  if exists (
+    select 1 from billing.provider_events
+     where provider_account_key is null or provider_environment is null
+  ) then
+    raise exception 'preflight failed: classify/backfill legacy provider event identities first';
+  end if;
+end;
+$preflight$;
+
 -- Replace provider-only uniqueness with account/environment-scoped identities.
 -- This migration intentionally fails if duplicate scoped identities exist;
 -- classify them before applying rather than silently deleting or rewriting rows.
@@ -205,6 +232,12 @@ begin
 
   if not found then
     raise exception 'transaction order not found' using errcode = '23503';
+  end if;
+
+  if new.status in ('succeeded', 'refunded')
+     and (new.provider_account_key is null or new.provider_environment is null) then
+    raise exception 'successful transaction requires provider account/environment evidence'
+      using errcode = '23514';
   end if;
 
   if new.provider_account_key is not null
