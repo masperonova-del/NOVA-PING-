@@ -309,5 +309,7 @@ if __name__ == "__main__":
     test_fin01_exact_success_and_fin02_retry()
     test_fin03_two_independent_workers()
     test_fin04_wrong_capture_fails_closed()
+    test_fin14_failure_rolls_back_every_write()
+    test_fin15_two_orders_same_user_serialize_entitlements()
     test_fin13_client_roles_cannot_execute()
     print("PASS: finalizer proposal test set completed on disposable PostgreSQL")
