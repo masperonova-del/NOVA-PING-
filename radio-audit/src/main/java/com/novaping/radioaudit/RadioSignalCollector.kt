@@ -1,7 +1,6 @@
 package com.novaping.radioaudit
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.telephony.TelephonyCallback
@@ -27,11 +26,15 @@ class RadioSignalCollector(context: Context) : AutoCloseable {
     fun start(onReading: (RadioSignalReading) -> Unit): StartResult {
         if (closed) return StartResult.Failed("CollectorClosed")
         if (started) return StartResult.Started
-        if (!appContext.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS)) {
+
+        // Do not gate collection on FEATURE_TELEPHONY_RADIO_ACCESS.
+        // Some OEM firmware omits or misreports this package feature even when
+        // TelephonyManager and the cellular radio are available.
+        val telephony = manager ?: run {
             onReading(RadioSignalReading.cached(null))
             return StartResult.Unsupported
         }
-        val telephony = manager ?: return StartResult.Unsupported
+
         return try {
             val cachedLevel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 telephony.signalStrength?.level
