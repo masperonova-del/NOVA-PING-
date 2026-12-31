@@ -283,11 +283,18 @@ declare
   source_order record;
   source_session record;
 begin
+  if tg_op = 'UPDATE'
+     and ((old.provider_account_key is not null
+         and new.provider_account_key is distinct from old.provider_account_key)
+       or (old.provider_environment is not null
+         and new.provider_environment is distinct from old.provider_environment)) then
+    raise exception 'provider event account/environment identity is immutable once assigned'
+      using errcode = '23514';
+  end if;
+
+  -- Authenticated but not-yet-correlated events retain their scoped provider
+  -- identity and can be quarantined; order/session matching is deferred.
   if new.order_id is null then
-    if new.provider_account_key is not null then
-      raise exception 'unmatched provider event cannot claim a resolved account binding'
-        using errcode = '23514';
-    end if;
     return new;
   end if;
 
