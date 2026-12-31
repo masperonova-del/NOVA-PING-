@@ -20,6 +20,67 @@ begin
 end;
 $preflight$;
 
+-- Transactions created before this proposal have no proven checkout-attempt
+-- binding. Refuse to infer one from order ID or provider reference.
+do $transaction_preflight$
+begin
+  if exists (select 1 from billing.transactions) then
+    raise exception 'preflight failed: existing transactions require explicit checkout-session correlation review';
+  end if;
+end;
+$transaction_preflight$;
+
+alter table billing.transactions
+  add column checkout_session_id uuid not null
+    references billing.checkout_sessions(id) on delete restrict;
+
+create or replace function billing.enforce_transaction_provider_scope_v1()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+declare
+  source_order record;
+  source_session record;
+begin
+  select o.provider_code, o.provider_account_key, o.provider_environment,
+         o.amount_minor, o.currency
+    into source_order
+    from billing.orders o
+   where o.id = new.order_id;
+
+  select s.order_id, s.provider_code, s.provider_account_key, s.provider_environment
+    into source_session
+    from billing.checkout_sessions s
+   where s.id = new.checkout_session_id;
+
+  if source_order.provider_code is null
+     or source_session.order_id is distinct from new.order_id
+     or source_session.provider_code is distinct from new.provider_code
+     or source_session.provider_account_key is distinct from new.provider_account_key
+     or source_session.provider_environment is distinct from new.provider_environment then
+    raise exception 'transaction checkout attempt/provider scope does not match order'
+      using errcode = '23514';
+  end if;
+
+  if new.provider_code is distinct from source_order.provider_code
+     or new.provider_account_key is distinct from source_order.provider_account_key
+     or new.provider_environment is distinct from source_order.provider_environment
+     or new.amount_minor is distinct from source_order.amount_minor
+     or new.currency is distinct from source_order.currency then
+    raise exception 'transaction provider scope or financial values do not match order'
+      using errcode = '23514';
+  end if;
+
+  if new.status in ('succeeded','refunded') and new.verified_at is null then
+    raise exception 'successful/refunded transaction requires trusted verification timestamp'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$function$;
+
 -- 1) Immutable evidence tying one exact capture to one exact checkout attempt,
 -- authenticated event and transaction. provider_capture_id is the provider's
 -- capture identity; adapters may use the transaction ID only where official
@@ -275,7 +336,7 @@ begin
   end if;
 
   select t.order_id, t.provider_code, t.provider_account_key,
-         t.provider_environment, t.amount_minor, t.currency, t.status, t.verified_at
+         t.provider_environment, t.provider_transaction_id, t.amount_minor, t.currency, t.status, t.verified_at
     into tx
     from billing.transactions t
    where t.id = new.transaction_id
@@ -290,7 +351,7 @@ begin
   select c.order_id, c.checkout_session_id, c.provider_event_row_id,
          c.verification_receipt_id, c.transaction_id, c.provider_code,
          c.provider_account_key, c.provider_environment,
-         c.provider_transaction_id, c.captured_amount_minor, c.currency,
+         c.provider_transaction_id, c.captured_amount_minor, c.currency, c.checkout_session_id,
          c.normalized_capture_status
     into capture
     from billing.payment_capture_evidence c
@@ -307,6 +368,7 @@ begin
   if source_order.provider_code is null
      or capture.order_id is distinct from new.order_id
      or capture.transaction_id is distinct from new.transaction_id
+     or capture.checkout_session_id is null
      or capture.verification_receipt_id is distinct from new.verification_receipt_id
      or receipt.provider_event_row_id is distinct from capture.provider_event_row_id
      or tx.order_id is distinct from new.order_id
@@ -320,6 +382,8 @@ begin
      or capture.provider_code is distinct from source_order.provider_code
      or capture.provider_account_key is distinct from source_order.provider_account_key
      or capture.provider_environment is distinct from source_order.provider_environment
+     or tx.provider_transaction_id is distinct from capture.provider_transaction_id
+     or capture.checkout_session_id is null
      or capture.provider_transaction_id is distinct from tx.provider_transaction_id
      or capture.captured_amount_minor is distinct from source_order.amount_minor
      or capture.currency is distinct from source_order.currency
