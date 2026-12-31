@@ -76,7 +76,8 @@ def race(label, first_insert, second_insert):
 
     b = run("BEGIN;\n" + second_insert + "\nCOMMIT;", expected=1)
     a.stdin.close()
-    a_out = a.communicate(timeout=10)[0]
+    a.wait(timeout=10)
+    a_out = a.stdout.read()
     if a.returncode != 0:
         raise RuntimeError(label + ": session A failed: " + str(a_out))
     return b.stderr + b.stdout
