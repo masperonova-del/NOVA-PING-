@@ -766,6 +766,121 @@ def test_c10():
     print("PASS C10: reversed transaction/refund lock order is detected as SQLSTATE 40P01; one whole transaction rolls back")
 
 
+
+def test_c07():
+    user = str(uuid.uuid4())
+    order_a, order_b, order_other = (str(uuid.uuid4()) for _ in range(3))
+    event_a, event_b, event_other = (str(uuid.uuid4()) for _ in range(3))
+    digest_a, digest_b, digest_other = "a" * 64, "b" * 64, "c" * 64
+    weekly = scalar("select id from billing.plans where code='weekly'")
+    monthly = scalar("select id from billing.plans where code='monthly'")
+    run(f"""
+      insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
+      values ('{user}','authenticated','authenticated','{user}@c07.test','',now(),now(),now());
+      insert into billing.orders(
+        id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,currency,
+        amount_minor,status,idempotency_key,provider_code,provider_reference,created_at,expires_at
+      )
+      select '{order_a}','{user}',p.id,p.code,p.duration_days,'GA','XAF',1000,'pending',
+             'c07-order-a-idempotency-0001','test_provider','c07-order-a-ref',
+             clock_timestamp(),clock_timestamp()+interval '30 minutes'
+        from billing.plans p where p.id='{weekly}'
+      union all
+      select '{order_b}','{user}',p.id,p.code,p.duration_days,'GA','XAF',1000,'pending',
+             'c07-order-b-idempotency-0001','test_provider','c07-order-b-ref',
+             clock_timestamp(),clock_timestamp()+interval '30 minutes'
+        from billing.plans p where p.id='{weekly}'
+      union all
+      select '{order_other}','{user}',p.id,p.code,p.duration_days,'GA','XAF',1000,'pending',
+             'c07-order-other-idempotency-01','test_provider','c07-order-other-ref',
+             clock_timestamp(),clock_timestamp()+interval '30 minutes'
+        from billing.plans p where p.id='{monthly}';
+      insert into billing.provider_events(id,provider_code,provider_event_id,order_id,payload_digest,processing_status)
+      values
+        ('{event_a}','test_provider','c07-event-a','{order_a}','{digest_a}','received'),
+        ('{event_b}','test_provider','c07-event-b','{order_b}','{digest_b}','received'),
+        ('{event_other}','test_provider','c07-event-other','{order_other}','{digest_other}','received');
+    """, app="billing_c07_seed")
+
+    gate = start_controller()
+    def start_c07_worker(app, event_id, digest, gated=False):
+        env = dict(os.environ, PGAPPNAME=app)
+        p = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
+        p.stdin.write("begin;\n")
+        gate_arg = str(GATE) if gated else "null"
+        p.stdin.write(
+            f"select billing_test.process_verified_user_entitlement_test_v1('{event_id}','{digest}',{gate_arg});\n"
+        )
+        p.stdin.write("commit;\n")
+        p.stdin.close()
+        return p
+
+    # A owns the per-user lock and waits at the gate; B has a different order
+    # and event but must wait for the same user's entitlement lock.
+    a = start_c07_worker("billing_c07_worker_a", event_a, digest_a, gated=True)
+    wait_for_lock("billing_c07_worker_a")
+    b = start_c07_worker("billing_c07_worker_b", event_b, digest_b, gated=False)
+    wait_for_lock("billing_c07_worker_b")
+    release_controller(gate)
+    out_a, _ = finish(a)
+    out_b, _ = finish(b)
+    id_a = out_a.strip().splitlines()[-1]
+    id_b = out_b.strip().splitlines()[-1]
+    if not id_a or not id_b or id_a == id_b:
+        raise RuntimeError(f"C07 workers did not create distinct order grants: {out_a!r} / {out_b!r}")
+
+    state = scalar(f"""
+      select
+        (select count(*) from billing.orders where id in ('{order_a}','{order_b}') and status='paid') || ':' ||
+        (select count(*) from billing.transactions where order_id in ('{order_a}','{order_b}') and status='succeeded') || ':' ||
+        (select count(*) from billing.provider_events where id in ('{event_a}','{event_b}') and processing_status='processed') || ':' ||
+        (select count(*) from billing.subscriptions where source_order_id in ('{order_a}','{order_b}')) || ':' ||
+        (select count(*) from billing.subscriptions where user_id='{user}' and plan_id='{weekly}' and status='active')
+    """)
+    if state != "2:2:2:2:2":
+        raise RuntimeError(f"C07 expected both same-plan orders/events/grants exactly once: {state}")
+
+    gap = scalar(f"""
+      select extract(epoch from (b.starts_at-a.ends_at))::text
+        from billing.subscriptions a
+        join billing.subscriptions b on b.user_id=a.user_id and b.plan_id=a.plan_id
+       where a.source_order_id='{order_a}' and b.source_order_id='{order_b}'
+    """)
+    if abs(float(gap)) > 0.000001:
+        raise RuntimeError(f"C07 subscription periods are not contiguous: gap={gap} seconds")
+    total_days = float(scalar(f"""
+      select sum(extract(epoch from (s.ends_at-s.starts_at))/86400.0)::text
+        from billing.subscriptions s
+       where s.source_order_id in ('{order_a}','{order_b}')
+    """))
+    expected_days = float(scalar(
+      f"select sum(duration_days_snapshot)::text from billing.orders where id in ('{order_a}','{order_b}')"
+    ))
+    if abs(total_days-expected_days) > 1e-9:
+        raise RuntimeError(f"C07 duration sum mismatch: actual={total_days} expected={expected_days}")
+
+    # Different-plan purchase during an active entitlement must fail closed.
+    conflict = run(
+      f"begin; select billing_test.process_verified_user_entitlement_test_v1('{event_other}','{digest_other}',null); commit;",
+      app="billing_c07_different_plan_conflict", check=False
+    )
+    if conflict.returncode == 0 or "C07 different_plan_active_conflict" not in conflict.stderr:
+        raise RuntimeError(f"C07 different-plan active conflict was not rejected: {conflict.stdout} {conflict.stderr}")
+    unchanged = scalar(f"""
+      select o.status || ':' || e.processing_status || ':' ||
+             (select count(*) from billing.transactions t where t.order_id=o.id) || ':' ||
+             (select count(*) from billing.subscriptions s where s.source_order_id=o.id)
+        from billing.orders o join billing.provider_events e on e.order_id=o.id
+       where o.id='{order_other}' and e.id='{event_other}'
+    """)
+    if unchanged != "pending:received:0:0":
+        raise RuntimeError(f"C07 different-plan conflict changed durable state: {unchanged}")
+
+    print("PASS C07: two independent event workers serialize same-user same-plan purchases into contiguous exact-duration entitlement periods")
+    print("PASS C07: active different-plan conflict is rejected with no order/event/financial/entitlement mutation")
+
+
 def test_c09():
     # Test-only outbox + fake provider. No network calls or real provider integration.
     key = "c09-" + uuid.uuid4().hex
@@ -805,8 +920,9 @@ def main():
     test_c05()
     test_c08()
     test_c10()
+    test_c07()
     test_c09()
-    print("PASS: C01/C02/C03/C04/C05/C06/C08/C09/C10 advanced concurrency tests ran only against disposable PostgreSQL.")
+    print("PASS: C01/C02/C03/C04/C05/C06/C07/C08/C09/C10 advanced concurrency tests ran only against disposable PostgreSQL.")
 
 if __name__ == "__main__":
     main()
