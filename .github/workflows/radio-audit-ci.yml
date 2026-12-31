@@ -1,5 +1,5 @@
 name: Radio Audit Harness CI
-run-name: Radio Audit validation - ${{ github.ref_name }}
+run-name: Radio Audit full validation - ${{ github.ref_name }}
 
 on:
   push:
@@ -11,29 +11,53 @@ on:
       - "build.gradle.kts"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-radio-audit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
       - uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Run unit tests
-        run: gradle :radio-audit:testDebugUnitTest
-      - name: Build standalone diagnostic APK
-        run: gradle :radio-audit:assembleDebug
-      - name: Upload standalone diagnostic APK
+
+      - name: Run complete unit-test suite
+        run: gradle :radio-audit:test
+
+      - name: Build all Android variants
+        run: gradle :radio-audit:assemble
+
+      - name: Verify debug and release APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEBUG_APK="radio-audit/build/outputs/apk/debug/radio-audit-debug.apk"
+          RELEASE_APK="radio-audit/build/outputs/apk/release/radio-audit-release-unsigned.apk"
+          test -s "$DEBUG_APK"
+          test -s "$RELEASE_APK"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$BUILD_TOOLS/aapt" dump badging "$DEBUG_APK" | grep -F "package: name='com.novaping.radioaudit'"
+          "$BUILD_TOOLS/aapt" dump badging "$RELEASE_APK" | grep -F "package: name='com.novaping.radioaudit'"
+          sha256sum "$DEBUG_APK" "$RELEASE_APK"
+
+      - name: Upload complete prototype APK set
         uses: actions/upload-artifact@v4
         with:
-          name: nova-radio-audit-debug
-          path: radio-audit/build/outputs/apk/debug/radio-audit-debug.apk
+          name: nova-radio-audit-prototype-apks
+          path: |
+            radio-audit/build/outputs/apk/debug/radio-audit-debug.apk
+            radio-audit/build/outputs/apk/release/radio-audit-release-unsigned.apk
           if-no-files-found: error
           retention-days: 7
