@@ -118,5 +118,5 @@ jobs:
 
       - name: Report validation scope
         run: |
-          echo "PASS: existing Billing migrations + checkout and payment-proof proposal migrations + sequential SQL regressions + eight checkout multi-connection scenarios completed on disposable PostgreSQL 17."
-          echo "This job does not connect to Supabase and does not execute provider/payment operations."
+          echo "PASS: existing Billing migrations + checkout, payment-proof, event-processing and financial-reconciliation proposal migrations + sequential SQL regressions + eight checkout multi-connection scenarios completed on disposable PostgreSQL 17."
+          echo "This job does not connect to Supabase and does not execute provider/payment operations. It does not prove event-worker or finalizer multi-connection race safety."
