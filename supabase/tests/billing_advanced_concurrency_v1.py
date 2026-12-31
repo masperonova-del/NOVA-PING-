@@ -32,25 +32,27 @@ def wait_for_lock(app, timeout=10):
         time.sleep(0.05)
     raise RuntimeError(f"timeout waiting for {app} to block on a database lock")
 
+def read_marker(proc, marker, timeout=10):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([proc.stdout], [], [], 0.2)
+        if ready and proc.stdout.readline().strip() == marker:
+            return
+    raise RuntimeError(f"did not receive {marker} from test gate controller")
+
 def start_controller():
     env = dict(os.environ, PGAPPNAME="billing_test_gate_controller")
     p = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
     p.stdin.write(f"select pg_advisory_lock({GATE});\\n\\echo GATE_HELD\\n")
     p.stdin.flush()
-    ready, _, _ = select.select([p.stdout], [], [], 10)
-    if not ready or p.stdout.readline().strip() != "GATE_HELD":
-        p.kill()
-        raise RuntimeError("test gate controller did not acquire its advisory lock")
+    read_marker(p, "GATE_HELD")
     return p
 
 def release_controller(p):
     p.stdin.write(f"select pg_advisory_unlock({GATE});\\n\\echo GATE_RELEASED\\n")
     p.stdin.flush()
-    ready, _, _ = select.select([p.stdout], [], [], 10)
-    if not ready or p.stdout.readline().strip() != "GATE_RELEASED":
-        p.kill()
-        raise RuntimeError("test gate controller did not release its advisory lock")
+    read_marker(p, "GATE_RELEASED")
     p.stdin.close()
     p.wait(timeout=10)
 
@@ -122,8 +124,8 @@ def test_c01():
     release_controller(gate)
     out_a, _ = finish(a)
     out_b, _ = finish(b)
-    id_a = out_a.strip().splitlines()[-2]
-    id_b = out_b.strip().splitlines()[-2]
+    id_a = out_a.strip().splitlines()[-1]
+    id_b = out_b.strip().splitlines()[-1]
     if not id_a or id_a != id_b:
         raise RuntimeError(f"C01 workers did not return the same entitlement: {out_a!r} / {out_b!r}")
     assert_counts(order, events, "1:1:1:1")
