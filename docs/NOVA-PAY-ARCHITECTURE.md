@@ -250,6 +250,7 @@ The migration draft adds:
 - a provider-event trigger requiring its provider code to match the associated order;
 - a subscription trigger requiring a paid source order and exact duration from the order snapshot;
 - a transaction-row lock while reserving requested/pending/succeeded refunds, so concurrent refund reservations cannot exceed the captured amount;
+- an immutable order financial snapshot after payment activity starts, plus at most one successful/refunded capture per order and required provider-side transaction identity for a successful capture;
 - a required per-transaction refund idempotency key, unique within that transaction.
 
 **Payment model decision:** partial captures are not supported by this draft. A transaction must equal the full order amount and currency. Do not loosen this equality without a separately designed and tested partial-payment model.
