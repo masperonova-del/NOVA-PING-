@@ -222,11 +222,100 @@ def test_c03():
 
     print("PASS C03: same provider event identity with conflicting digests; second insert rejected, first digest preserved, no financial writes")
 
+
+def test_c06():
+    user = str(uuid.uuid4())
+    order = str(uuid.uuid4())
+    plan = scalar(PLAN_SQL)
+    run(f"""
+      insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
+      values ('{user}','authenticated','authenticated','{user}@c06.test','',now(),now(),now());
+
+      insert into billing.orders(
+        id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,currency,
+        amount_minor,status,idempotency_key,provider_code,provider_reference,created_at,expires_at
+      ) select '{order}','{user}',p.id,p.code,p.duration_days,'GA','XAF',1000,'pending',
+        'c06-source-order-idem-0001','test_provider','c06-source-order-ref',
+        clock_timestamp(),clock_timestamp()+interval '30 minutes'
+        from billing.plans p where p.id='{plan}';
+
+      insert into billing.transactions(
+        order_id,provider_code,provider_transaction_id,amount_minor,currency,status,created_at
+      ) values (
+        '{order}','test_provider','c06-paid-capture-{order}',1000,'XAF','pending',clock_timestamp()
+      );
+
+      update billing.transactions set status='succeeded',verified_at=clock_timestamp()
+       where order_id='{order}';
+
+      update billing.orders set status='paid',paid_at=clock_timestamp()
+       where id='{order}' and status='pending';
+    """, app="billing_c06_seed")
+
+    before = scalar(
+        f"select duration_days_snapshot from billing.orders where id='{order}'"
+    )
+    gate = start_controller()
+    a = start_grant_worker("billing_c06_worker_a", order, gate=True)
+    wait_for_lock("billing_c06_worker_a")
+    b = start_grant_worker("billing_c06_worker_b", order, gate=False)
+    wait_for_lock("billing_c06_worker_b")
+    release_controller(gate)
+
+    out_a, _ = finish(a)
+    out_b, _ = finish(b)
+    id_a = out_a.strip().splitlines()[-1]
+    id_b = out_b.strip().splitlines()[-1]
+    if not id_a or id_a != id_b:
+        raise RuntimeError(f"C06 workers did not converge on one entitlement: {out_a!r} / {out_b!r}")
+
+    state = scalar(f"""
+      select count(*) || ':' ||
+             count(distinct source_order_id) || ':' ||
+             min((ends_at-starts_at)/interval '1 day')::text || ':' ||
+             count(*) filter (where user_id='{user}' and source_order_id='{order}')
+        from billing.subscriptions where source_order_id='{order}'
+    """)
+    parts = state.split(":")
+    if len(parts) < 4 or parts[0] != "1" or parts[1] != "1" or parts[3] != "1":
+        raise RuntimeError(f"C06 expected exactly one source-order grant: {state}")
+    duration_days = float(parts[2])
+    if abs(duration_days - float(before)) > 1e-9:
+        raise RuntimeError(f"C06 duration was not applied exactly once: {state}; expected {before} days")
+
+    print("PASS C06: concurrent source-order entitlement grants converge on one subscription; unique source-order invariant prevents duplicate duration")
+
+
+def start_grant_worker(app, order_id, gate=False):
+    env = dict(os.environ, PGAPPNAME=app)
+    p = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
+    p.stdin.write("begin;\\n")
+    p.stdin.write(f"""
+      with source_order as (
+        select id,user_id,plan_id,duration_days_snapshot,clock_timestamp() as grant_start
+          from billing.orders where id='{order_id}' and status='paid'
+      )
+      insert into billing.subscriptions(user_id,plan_id,source_order_id,status,starts_at,ends_at)
+      select user_id,plan_id,id,'active',grant_start,
+             grant_start + make_interval(days => duration_days_snapshot::integer)
+        from source_order
+      on conflict (source_order_id) do nothing
+      returning id;
+    """)
+    if gate:
+        p.stdin.write(f"select pg_advisory_xact_lock({GATE});\\n")
+    p.stdin.write(f"select id from billing.subscriptions where source_order_id='{order_id}';\\n")
+    p.stdin.write("commit;\\n")
+    p.stdin.close()
+    return p
+
 def main():
     test_c01()
     test_c02()
     test_c03()
-    print("PASS: C01/C02/C03 advanced concurrency tests ran only against disposable PostgreSQL.")
+    test_c06()
+    print("PASS: C01/C02/C03/C06 advanced concurrency tests ran only against disposable PostgreSQL.")
 
 if __name__ == "__main__":
     main()
