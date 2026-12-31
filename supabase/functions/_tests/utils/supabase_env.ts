@@ -4,10 +4,12 @@ import {
   SignJWT,
 } from "jsr:@panva/jose@6";
 
+const TEST_KID = "nova-ping-billing-test-key";
 const keyPair = await generateKeyPair("RS256");
 const publicJwk = await exportJWK(keyPair.publicKey);
 publicJwk.alg = "RS256";
 publicJwk.use = "sig";
+publicJwk.kid = TEST_KID;
 
 export const testSupabaseEnv = {
   url: "http://mocksupabase",
@@ -45,7 +47,7 @@ export async function createUserToken(subject: string): Promise<string> {
     role: "authenticated",
     email: `${subject}@invalid.example`,
   })
-    .setProtectedHeader({ alg: "RS256" })
+    .setProtectedHeader({ alg: "RS256", kid: TEST_KID })
     .setIssuedAt()
     .setExpirationTime("5m")
     .sign(keyPair.privateKey);
