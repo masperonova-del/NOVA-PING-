@@ -33,12 +33,17 @@ def wait_for_lock(app, timeout=10):
     raise RuntimeError(f"timeout waiting for {app} to block on a database lock")
 
 def read_marker(proc, marker, timeout=10):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        ready, _, _ = select.select([proc.stdout], [], [], 0.2)
-        if ready and proc.stdout.readline().strip() == marker:
+    ready, _, _ = select.select([proc.stdout], [], [], timeout)
+    if not ready:
+        raise RuntimeError(f"timed out waiting for {marker} from test gate controller")
+    # TextIOWrapper may buffer several lines after the first pipe-readiness signal.
+    # Once readable, consume buffered lines directly rather than polling the OS pipe again.
+    while True:
+        line = proc.stdout.readline()
+        if not line:
+            raise RuntimeError(f"test gate controller exited before {marker}")
+        if line.strip() == marker:
             return
-    raise RuntimeError(f"did not receive {marker} from test gate controller")
 
 def start_controller():
     env = dict(os.environ, PGAPPNAME="billing_test_gate_controller")
