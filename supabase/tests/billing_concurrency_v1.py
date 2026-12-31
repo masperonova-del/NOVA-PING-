@@ -27,7 +27,7 @@ def seed():
         (id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
       values
         ('a1000000-0000-4000-8000-000000000001','authenticated','authenticated',
-         'race-test-user@billing.test','','now()','now()','now()');
+         'race-test-user@billing.test','',now(),now(),now());
       insert into billing.orders
         (id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,
          currency,amount_minor,status,idempotency_key,provider_code,provider_reference,
