@@ -21,6 +21,33 @@ async function fingerprintV1(planCode: string): Promise<string> {
   ).join("");
 }
 
+async function readBodyLimited(req: Request, maxBytes: number): Promise<string> {
+  const reader = req.body?.getReader();
+  if (!reader) return "";
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalBytes += value.byteLength;
+    if (totalBytes > maxBytes) {
+      await reader.cancel();
+      throw new RangeError("request_body_too_large");
+    }
+    chunks.push(value);
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
 export default {
   fetch: withSupabase({ auth: "user" }, async (req, ctx) => {
     if (req.method !== "POST") {
@@ -36,14 +63,24 @@ export default {
       return jsonResponse({ error: "invalid_idempotency_key" }, 400);
     }
 
+    const contentLength = req.headers.get("content-length");
+    if (contentLength !== null) {
+      if (!/^\\d+$/.test(contentLength)) {
+        return jsonResponse({ error: "invalid_content_length" }, 400);
+      }
+      if (Number(contentLength) > 4096) {
+        return jsonResponse({ error: "request_body_too_large" }, 413);
+      }
+    }
+
     let rawBody: string;
     try {
-      rawBody = await req.text();
-    } catch {
+      rawBody = await readBodyLimited(req, 4096);
+    } catch (error) {
+      if (error instanceof RangeError) {
+        return jsonResponse({ error: "request_body_too_large" }, 413);
+      }
       return jsonResponse({ error: "invalid_request_body" }, 400);
-    }
-    if (encoder.encode(rawBody).byteLength > 4096) {
-      return jsonResponse({ error: "request_body_too_large" }, 413);
     }
 
     let payload: unknown;
