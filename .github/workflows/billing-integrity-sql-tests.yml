@@ -88,3 +88,13 @@ jobs:
 
       - name: Run test-only atomic orchestration and rollback injection tests
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_atomic_orchestration_v1.sql
+
+      - name: Install disposable C01/C02 concurrency test helper
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_advanced_concurrency_helpers_v1.sql
+
+      - name: Run C01/C02 independent-worker concurrency tests
+        run: python3 supabase/tests/billing_advanced_concurrency_v1.py
+
+      - name: Remove disposable concurrency test helper
+        if: always()
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "drop schema if exists billing_test cascade;"
