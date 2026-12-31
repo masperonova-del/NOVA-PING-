@@ -1251,7 +1251,7 @@ class MainActivity : Activity() {
                 setOnClickListener { updateNavigation(key) }
             }
             tabButtons[key] = button
-            navigation.addView(button, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            navigation.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
                 if (key != "DONNÉES") marginEnd = dp(6)
             })
         }
