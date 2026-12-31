@@ -98,3 +98,54 @@ The mapping is performed by classifying existing section-heading TextViews and m
 Source inspection now confirms the destination mapping and navigation constraints. It does not establish that any particular label clips or that any screen is visually crowded on the TECNO CK6. Therefore, V6 implementation remains limited to code-provable, presentation-only corrections; layout changes requiring viewport evidence remain deferred.
 
 No application source code has been changed by this deeper audit.
+
+
+## Phase 2 — JEUX and TUNNEL component audit
+
+Inspected V5 `MainActivity.kt` source lines 640–1008. Findings below are source-verifiable; they do not claim that clipping or poor readability was observed on the physical device.
+
+### JEUX — verified structure
+
+1. Game Intelligence has a source-evidence explanation before the diagnostic controls.
+2. The multi-destination HTTPS diagnostic includes a long methodological explanation and a primary action.
+3. Route Engine includes a second methodology explanation, phase analysis action, results area, and a DIRECT/CANDIDATE comparison subsection.
+4. Both `LANCER LE DIAGNOSTIC` and `CAPTURER DIRECT` currently use the primary action background within the same destination. This is a hierarchy consistency concern, not proof of a functional defect.
+5. CANDIDATE is intentionally disabled until an external VPN is active. Its state and explanation must not be changed.
+6. The copy explicitly distinguishes HTTPS response times from in-game ping and says the phase analysis does not trace intermediate routers or measure a match server.
+
+**Safe V6 candidates**
+- Use consistent sub-section heading treatment to distinguish diagnostic, phase analysis, and comparison blocks.
+- Improve spacing between methodology copy, action, and result region without changing their order.
+- Review primary/secondary visual hierarchy for the two primary-looking actions. Do not change button roles until the intended priority is confirmed.
+- Preserve all caveats, result text, enablement rules, and click listeners verbatim.
+
+### TUNNEL — verified structure
+
+1. Game selection and Android VPN consent explanation appear first.
+2. Optional endpoint observation is opt-in and off by default; it has a persistent preference, status text, result text, and refresh action.
+3. GNI timeline and manual phase markers are separate subsections within the same consent card.
+4. Four phase-marker buttons are laid out in two rows, two columns each, with fixed 44dp row height.
+5. Automatic suggestion toggle and VPN start/stop control follow the phase markers.
+6. Internal diagnostics, report refresh/export, and HEV engine status are separate cards/sections.
+7. The HEV availability check is asynchronous and updates an existing status TextView on the UI thread. Do not replace that view or interfere with the executor/lifecycle checks.
+
+**Safe V6 candidates**
+- Strengthen visual separation of consent, optional observation, timeline, phase markers, and tunnel start/stop groups.
+- Apply consistent sub-section labels and restrained spacing within existing cards.
+- Improve long diagnostic text readability while preserving selectable report output.
+- Keep opt-in default, saved preferences, service-dependent enabled states, Android consent, notification stop behavior, report export, and asynchronous HEV status untouched.
+
+### Risk classification
+
+| Candidate | Risk | Gate |
+|---|---|---|
+| Subsection label styling | Low | Verify shared token impact |
+| Internal card spacing | Low–medium | Check no view reordering |
+| Button visual hierarchy | Medium | Confirm semantic priority first |
+| Changing enabled/disabled state | Prohibited | No V6 scope |
+| Rewriting technical explanations | Medium | Preserve technical meaning and caveats |
+| Rebuilding cards or controls | Prohibited | Existing view/listener identity must remain |
+
+### Current implementation decision
+
+No Kotlin change is authorized by this audit alone. The source proves content density and competing visual emphasis, but does not prove a device-specific rendering defect. V6 may proceed with a narrowly scoped presentation pass only after the exact component helpers and shared token usage are checked. All functional state, listeners, persistence, VPN consent, service behavior, diagnostics, and measurement semantics remain frozen.
