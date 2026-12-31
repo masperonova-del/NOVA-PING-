@@ -123,7 +123,6 @@ La prochaine amélioration techniquement justifiée n'est pas un nouvel algorith
 
 Le premier livrable doit être une collecte passive et vérifiable. Tant que la base de preuve n'est pas suffisante, NOVA PING doit expliquer l'incertitude plutôt que promettre une optimisation.
 
-
 ## 8. Faisabilité radio Android — vérification documentaire
 
 Le manifeste audité ne déclare actuellement que `INTERNET` et `ACCESS_NETWORK_STATE`. Aucun accès téléphonie ou localisation n'est demandé.
@@ -146,5 +145,18 @@ Sources :
 3. Étudier d'abord si une lecture de force du signal sans données d'identité de cellule est accessible sur cet appareil et avec les permissions minimales. Ne pas demander `READ_PHONE_STATE` ou une autre permission sans confirmer qu'elle est indispensable et expliquer son utilité à l'utilisateur.
 4. Si le constructeur ou Android ne fournit pas la mesure, afficher « mesure radio indisponible » plutôt que demander des permissions plus larges ou inventer une valeur.
 5. Toute collecte éventuelle doit être déclenchée explicitement, visible, limitée à la session de diagnostic et conservée localement.
+
+### 8.1 — Listener de signal — précision API
+
+`TelephonyCallback.SignalStrengthsListener` existe depuis l'API 31 et reçoit les changements de force du signal pour l'abonnement associé au `TelephonyManager`. La sous-interface documentée ne liste pas de permission dédiée, contrairement à l'écoute des informations de cellule. Cela ne suffit toutefois pas à garantir le comportement sur chaque firmware : il faut vérifier l'enregistrement, la réception des callbacks, leur fréquence et la disponibilité des mesures sur Android 14 du TECNO CK6.
+
+Approche candidate, non encore implémentée :
+- vérifier `FEATURE_TELEPHONY_RADIO_ACCESS` ;
+- effectuer une lecture initiale via `getSignalStrength()` ;
+- si disponible, enregistrer `TelephonyCallback.SignalStrengthsListener` pendant une session de diagnostic explicite ;
+- horodater chaque callback avec une horloge monotone ;
+- conserver uniquement les métriques radio utiles et leur état de disponibilité ;
+- désenregistrer le callback à la fin de la session ;
+- ne pas ajouter de permission sensible sur la seule base d'une supposition.
 
 **État :** faisabilité API documentée, mais disponibilité réelle sur le TECNO CK6 non vérifiée. Aucun changement de manifeste ni de code n'a été effectué. La validation appareil est obligatoire avant de décider d'implémenter ce collecteur.
