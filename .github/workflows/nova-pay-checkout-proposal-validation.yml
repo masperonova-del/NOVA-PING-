@@ -109,6 +109,10 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/financial_reconciliation_evidence_v1.sql
 
+      - name: Apply atomic verified-capture finalizer proposal (proposal copy only)
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_atomic_verified_capture_finalizer_v1.sql
+
       - name: Install disposable PostgreSQL test client
         run: |
           python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4"
@@ -117,7 +121,11 @@ jobs:
         run: |
           python docs/billing/proposals/test_checkout_concurrency_v1.py
 
+      - name: Run independent-connection verified-capture finalizer tests
+        run: |
+          python docs/billing/proposals/test_atomic_verified_capture_finalizer_v1.py
+
       - name: Report validation scope
         run: |
-          echo "PASS: existing Billing migrations + checkout, payment-proof, event-processing and financial-reconciliation proposal migrations + sequential SQL regressions + eight checkout multi-connection scenarios completed on disposable PostgreSQL 17."
-          echo "This job does not connect to Supabase and does not execute provider/payment operations. It does not prove event-worker or finalizer multi-connection race safety."
+          echo "PASS: existing Billing migrations + checkout, payment-proof, event-processing, financial-reconciliation and atomic-finalizer proposal migrations + SQL regressions + checkout and finalizer independent-connection tests completed on disposable PostgreSQL 17."
+          echo "This job does not connect to Supabase and does not execute provider/payment operations. Finalizer tests cover the implemented disposable scenarios only; they do not certify production readiness or provider authenticity."
