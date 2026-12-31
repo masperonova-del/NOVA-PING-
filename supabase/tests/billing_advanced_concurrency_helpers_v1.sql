@@ -108,3 +108,74 @@ begin
   return v_subscription_id;
 end;
 $function$;
+
+
+-- C04 test-only failure notification application. A stale failure received after
+-- payment is ignored; a failure applied while pending closes the order. A later
+-- success cannot reopen that terminal order and remains available for reconciliation.
+create or replace function billing_test.apply_test_failure_event_v1(
+  p_event_id uuid,
+  p_expected_digest text
+) returns text
+language plpgsql
+set search_path = pg_catalog
+as $function$
+declare
+  e record;
+  o record;
+begin
+  select id, provider_code, order_id, payload_digest, processing_status
+    into e
+    from billing.provider_events
+   where id = p_event_id
+   for update;
+
+  if not found then
+    raise exception 'test failure event not found' using errcode = 'P0002';
+  end if;
+  if e.payload_digest is distinct from p_expected_digest then
+    raise exception 'test failure event digest mismatch' using errcode = '23514';
+  end if;
+  if e.processing_status = 'processed' then
+    return 'already_processed';
+  end if;
+  if e.processing_status <> 'received' then
+    raise exception 'test failure event is not claimable' using errcode = '23514';
+  end if;
+
+  update billing.provider_events
+     set processing_status = 'processing'
+   where id = p_event_id;
+
+  select id, provider_code, status
+    into o
+    from billing.orders
+   where id = e.order_id
+   for update;
+
+  if not found then
+    raise exception 'test failure order not found' using errcode = '23514';
+  end if;
+  if o.provider_code is distinct from e.provider_code then
+    raise exception 'test failure event provider mismatch' using errcode = '23514';
+  end if;
+
+  if o.status = 'pending' then
+    update billing.orders set status = 'failed' where id = o.id;
+    update billing.provider_events
+       set processing_status = 'processed', processed_at = clock_timestamp()
+     where id = p_event_id;
+    return 'order_failed';
+  elsif o.status = 'paid' then
+    update billing.provider_events
+       set processing_status = 'ignored', failure_code = 'stale_failure_after_paid'
+     where id = p_event_id;
+    return 'stale_failure_ignored';
+  else
+    update billing.provider_events
+       set processing_status = 'ignored', failure_code = 'order_not_pending'
+     where id = p_event_id;
+    return 'failure_ignored';
+  end if;
+end;
+$function$;
