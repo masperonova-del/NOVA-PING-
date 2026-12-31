@@ -149,11 +149,12 @@ begin
 
   elsif tg_table_name = 'transactions' then
     if new.status = 'succeeded' then
-      if new.verified_at is null or not exists (
-        select 1 from billing.orders o
-         where o.id = new.order_id and o.status in ('paid', 'refunded')
-      ) then
-        raise exception 'successful transaction requires a paid order and verification timestamp'
+      -- Capture verification is required here. The order's own transition guard
+      -- independently prevents it from becoming paid without this succeeded row.
+      -- Keeping the capture row valid while the order is pending also supports
+      -- reconciliation of a provider success whose local order finalization lagged.
+      if new.verified_at is null then
+        raise exception 'successful transaction requires a verification timestamp'
           using errcode = '23514';
       end if;
     elsif new.status = 'refunded' then
