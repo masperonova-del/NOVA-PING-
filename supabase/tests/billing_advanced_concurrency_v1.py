@@ -327,12 +327,87 @@ def start_grant_worker(app, order_id, gate=False):
     p.stdin.close()
     return p
 
+
+
+def seed_c04_case(label):
+    user, order, events, digests = seed_case(label, 2)
+    # Distinct provider event IDs: index 0 is success, index 1 is failure.
+    return user, order, events, digests
+
+def apply_failure_event(event_id, digest, app):
+    sql = (
+        "begin;\n"
+        f"select billing_test.apply_test_failure_event_v1('{event_id}','{digest}');\n"
+        "commit;\n"
+    )
+    return run(sql, app=app)
+
+def test_c04():
+    # Commit order A: verified success first, stale failure second.
+    _, order_a, events_a, digests_a = seed_c04_case("c04_success_first")
+    success = run(
+        "begin;\n"
+        f"select billing_test.process_verified_test_event_v1('{events_a[0]}','{digests_a[0]}',null);\n"
+        "commit;\n",
+        app="billing_c04_success_first",
+    )
+    if success.returncode != 0:
+        raise RuntimeError(f"C04 success-first worker failed: {success.stderr}")
+    failure_result = apply_failure_event(events_a[1], digests_a[1], "billing_c04_stale_failure")
+    if "stale_failure_ignored" not in failure_result.stdout:
+        raise RuntimeError(f"C04 stale failure was not explicitly ignored: {failure_result.stdout}")
+    state_a = scalar(f"""
+      select o.status || ':' ||
+             (select status from billing.transactions where order_id=o.id) || ':' ||
+             (select processing_status from billing.provider_events where id='{events_a[0]}') || ':' ||
+             (select processing_status from billing.provider_events where id='{events_a[1]}') || ':' ||
+             (select count(*) from billing.subscriptions where source_order_id=o.id)
+        from billing.orders o where o.id='{order_a}'
+    """)
+    if state_a != "paid:succeeded:processed:ignored:1":
+        raise RuntimeError(f"C04 success-first state regressed or was inconsistent: {state_a}")
+
+    # Commit order B: failure first closes the order. A later success is rejected
+    # and its event remains received for provider-specific reconciliation.
+    _, order_b, events_b, digests_b = seed_c04_case("c04_failure_first")
+    failure_result = apply_failure_event(events_b[1], digests_b[1], "billing_c04_failure_first")
+    if "order_failed" not in failure_result.stdout:
+        raise RuntimeError(f"C04 failure-first worker did not close pending order: {failure_result.stdout}")
+    late_success = run(
+        "begin;\n"
+        f"select billing_test.process_verified_test_event_v1('{events_b[0]}','{digests_b[0]}',null);\n"
+        "commit;\n",
+        app="billing_c04_late_success",
+        check=False,
+    )
+    if late_success.returncode == 0 or "not eligible for capture" not in late_success.stderr:
+        raise RuntimeError(
+            "C04 late success was not rejected fail-closed: "
+            + late_success.stdout + late_success.stderr
+        )
+    state_b = scalar(f"""
+      select o.status || ':' ||
+             (select count(*) from billing.transactions where order_id=o.id) || ':' ||
+             (select processing_status from billing.provider_events where id='{events_b[0]}') || ':' ||
+             (select processing_status from billing.provider_events where id='{events_b[1]}') || ':' ||
+             (select count(*) from billing.subscriptions where source_order_id=o.id)
+        from billing.orders o where o.id='{order_b}'
+    """)
+    if state_b != "failed:0:received:processed:0":
+        raise RuntimeError(f"C04 failure-first state reopened or created side effects: {state_b}")
+
+    print("PASS C04: success committed first; later failure notification ignored without downgrading paid order")
+    print("PASS C04: failure committed first; later success rejected and retained for reconciliation")
+
+
+
 def main():
     test_c01()
     test_c02()
     test_c03()
     test_c06()
-    print("PASS: C01/C02/C03/C06 advanced concurrency tests ran only against disposable PostgreSQL.")
+    test_c04()
+    print("PASS: C01/C02/C03/C04/C06 advanced concurrency tests ran only against disposable PostgreSQL.")
 
 if __name__ == "__main__":
     main()
