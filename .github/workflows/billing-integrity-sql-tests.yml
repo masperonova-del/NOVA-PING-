@@ -89,10 +89,10 @@ jobs:
       - name: Run test-only atomic orchestration and rollback injection tests
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_atomic_orchestration_v1.sql
 
-      - name: Install disposable C01-C08 concurrency test helper
+      - name: Install disposable C01-C08/C10 concurrency test helper
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_advanced_concurrency_helpers_v1.sql
 
-      - name: Run C01-C08 independent-worker concurrency tests
+      - name: Run C01-C08/C10 independent-worker concurrency tests
         run: python3 supabase/tests/billing_advanced_concurrency_v1.py
 
       - name: Remove disposable concurrency test helper
