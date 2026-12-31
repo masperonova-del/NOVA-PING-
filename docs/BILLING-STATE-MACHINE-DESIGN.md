@@ -1,6 +1,6 @@
 # NOVA PING Billing — State Machine and Atomic Orchestration Design
 
-**Status:** design-only proposal; not an executable payment path.
+**Status:** design specification plus partial SQL transition guards; not an executable payment path.
 **Scope:** database state transitions and transaction boundaries for a future provider integration.
 **Safety boundary:** no provider is selected, no merchant account is verified, no payment credentials exist, and no live financial writes are enabled by this document.
 
@@ -104,7 +104,15 @@ Before any write endpoint is approved, tests must prove:
 - Concurrent refund reservations cannot exceed the captured amount; failed refunds release reserved capacity.
 - A partial refund leaves the order/transaction in their non-refunded state; only a fully successful refund moves both to refunded.
 
-## 6. Implementation gates
+## 6. Implemented database guard scope
+
+Migration `20261231093000_billing_state_transitions_v1.sql` now implements the structural transition guards for orders, transactions, refunds, and provider events. It rejects unlisted transitions, prevents terminal-state reopening, requires a succeeded capture before an order can move to paid, requires successful refunds to cover the full capture before a transaction/order can move to refunded, and protects provider-event identity/digest and refund identity/terms from mutation.
+
+The PostgreSQL 17 rollback-only test suite now includes `supabase/tests/billing_state_transitions_v1.sql`. The latest run `52945704333` passed on commit `148a5303299a700d1adecc2d040d4a23c920251f`.
+
+These guards do not authenticate a provider, verify a merchant account, prove that a provider response is genuine, or make separate database writes atomic. A trusted server-side orchestration operation is still absent. The guards are therefore not permission to enable checkout, webhook, refund, or entitlement write endpoints.
+
+## 7. Implementation gates
 
 This design is not yet a migration or endpoint. Before implementation:
 
