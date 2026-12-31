@@ -203,6 +203,56 @@ def test_fin04_wrong_capture_fails_closed():
     print("PASS FIN-04 missing/wrong capture identity fails without partial writes")
 
 
+def test_fin14_failure_rolls_back_every_write():
+    ids = fixture_capture()
+    trigger_name = f"test_fail_finalizer_{uuid.uuid4().hex}"
+
+    with connect() as conn:
+        with conn.transaction():
+            conn.execute(
+                """
+                create or replace function billing.test_reject_finalizer_insert_v1()
+                returns trigger
+                language plpgsql
+                as $
+                begin
+                    if new.finalizer_name = 'verified_capture_finalizer' then
+                        raise exception 'injected finalization failure'
+                            using errcode = 'P0001';
+                    end if;
+                    return new;
+                end;
+                $
+                """
+            )
+            conn.execute(
+                f"create trigger {trigger_name} before insert "
+                "on billing.payment_finalizations "
+                "for each row execute function billing.test_reject_finalizer_insert_v1()"
+            )
+
+    try:
+        try:
+            finalize(ids)
+        except psycopg.Error as exc:
+            assert exc.sqlstate == "P0001", (exc.sqlstate, str(exc))
+        else:
+            raise AssertionError("injected finalization failure did not abort finalizer")
+    finally:
+        with connect() as conn:
+            with conn.transaction():
+                conn.execute(
+                    f"drop trigger if exists {trigger_name} on billing.payment_finalizations"
+                )
+                conn.execute(
+                    "drop function if exists billing.test_reject_finalizer_insert_v1()"
+                )
+
+    state = counts(ids["order"])
+    assert state == (0, 0, "pending", "ready"), state
+    print("PASS FIN-14 injected failure rolls back order, entitlement, finalization and session")
+
+
 def test_fin13_client_roles_cannot_execute():
     with connect() as conn:
         privileges = conn.execute(
