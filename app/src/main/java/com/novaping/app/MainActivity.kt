@@ -1184,7 +1184,12 @@ class MainActivity : Activity() {
                 button.isSelected = selected
                 button.contentDescription = "${key}, onglet ${if (selected) "sélectionné" else "non sélectionné"}"
                 button.background = GradientDrawable().apply {
-                    setColor(if (selected) accentColor else panelColor)
+                    orientation = GradientDrawable.Orientation.TL_BR
+                    colors = if (selected) {
+                        intArrayOf(NovaVisualTokens.accent, Color.rgb(25, 83, 139))
+                    } else {
+                        intArrayOf(NovaVisualTokens.panelRaised, NovaVisualTokens.panelInset)
+                    }
                     cornerRadius = dp(NovaVisualTokens.radiusNavigationDp).toFloat()
                     setStroke(dp(1), if (selected) NovaVisualTokens.accentBorder else NovaVisualTokens.borderDefault)
                 }
@@ -1211,7 +1216,12 @@ class MainActivity : Activity() {
                 setPadding(dp(3), dp(6), dp(3), dp(6))
                 typeface = Typeface.DEFAULT_BOLD
                 background = GradientDrawable().apply {
-                    setColor(if (key == "ACCUEIL") accentColor else panelColor)
+                    orientation = GradientDrawable.Orientation.TL_BR
+                    colors = if (key == "ACCUEIL") {
+                        intArrayOf(NovaVisualTokens.accent, Color.rgb(25, 83, 139))
+                    } else {
+                        intArrayOf(NovaVisualTokens.panelRaised, NovaVisualTokens.panelInset)
+                    }
                     cornerRadius = dp(NovaVisualTokens.radiusNavigationDp).toFloat()
                     setStroke(dp(1), if (key == "ACCUEIL") NovaVisualTokens.accentBorder else NovaVisualTokens.borderDefault)
                 }
@@ -3924,7 +3934,8 @@ class MainActivity : Activity() {
 
     private fun primaryActionButtonBackground(): GradientDrawable =
         GradientDrawable().apply {
-            setColor(accentColor)
+            orientation = GradientDrawable.Orientation.TL_BR
+            colors = intArrayOf(NovaVisualTokens.accent, Color.rgb(25, 83, 139))
             cornerRadius = dp(NovaVisualTokens.radiusMetricDp).toFloat()
             setStroke(dp(1), NovaVisualTokens.accentBorder)
         }
