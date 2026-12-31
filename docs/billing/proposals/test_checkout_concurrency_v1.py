@@ -45,9 +45,12 @@ def fixture_order(status="created", idem=None):
                 """insert into billing.orders
                    (id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,
                     market_code,currency,amount_minor,status,idempotency_key,
-                    request_fingerprint_version,request_fingerprint,created_at,expires_at)
-                   values (%s,%s,%s,'weekly',7,'GA','XAF',1000,%s,%s,1,%s,now(),now()+interval '30 minutes')""",
-                (order_id, user_id, plan_id, status, idem, uuid.uuid4().hex * 2),
+                    request_fingerprint_version,request_fingerprint,
+                    provider_code,provider_account_key,provider_environment,
+                    created_at,expires_at)
+                   values (%s,%s,%s,'weekly',7,'GA','XAF',1000,%s,%s,1,%s,%s,%s,%s,now(),now()+interval '30 minutes')""",
+                (order_id, user_id, plan_id, status, idem, uuid.uuid4().hex * 2,
+                 PROVIDER, ACCOUNT, 'sandbox'),
             )
     return user_id, order_id, idem
 
@@ -226,9 +229,10 @@ def test_cks07():
     with connect() as conn:
         conn.execute(
             """insert into billing.provider_events
-               (provider_code,provider_event_id,order_id,checkout_session_id,payload_digest,processing_status)
-               values (%s,%s,%s,%s,%s,'received')""",
-            (PROVIDER, f"late-{uuid.uuid4().hex}", order_id, first, "c" * 64),
+               (provider_code,provider_event_id,order_id,checkout_session_id,
+                provider_account_key,provider_environment,payload_digest,processing_status)
+               values (%s,%s,%s,%s,%s,'sandbox',%s,'received')""",
+            (PROVIDER, f"late-{uuid.uuid4().hex}", order_id, first, ACCOUNT, "c" * 64),
         )
         bound = conn.execute(
             "select checkout_session_id from billing.provider_events where order_id=%s",
@@ -263,9 +267,10 @@ def test_cks08():
             )
             conn.execute(
                 """insert into billing.transactions
-                   (order_id,provider_code,provider_transaction_id,amount_minor,currency,status,verified_at)
-                   values (%s,%s,%s,1000,'XAF','pending',null)""",
-                (order_id, PROVIDER, f"capture-{uuid.uuid4().hex}"),
+                   (order_id,provider_code,provider_account_key,provider_environment,
+                    provider_transaction_id,amount_minor,currency,status,verified_at)
+                   values (%s,%s,%s,'sandbox',%s,1000,'XAF','pending',null)""",
+                (order_id, PROVIDER, ACCOUNT, f"capture-{uuid.uuid4().hex}"),
             )
             txn_id = conn.execute(
                 "select id from billing.transactions where order_id=%s", (order_id,)
