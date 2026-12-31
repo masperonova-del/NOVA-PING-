@@ -1076,11 +1076,11 @@ class MainActivity : Activity() {
             "TUNNEL" to LinearLayout(this).apply { orientation = LinearLayout.VERTICAL },
             "DONNÉES" to LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         )
-        var activePageKey = "ACCUEIL"
+        var sectionPageKey = "ACCUEIL"
         sectionChildren.forEach { child ->
             if (child is TextView) {
                 val heading = child.text?.toString().orEmpty()
-                activePageKey = when {
+                sectionPageKey = when {
                     heading.startsWith("TABLEAU DE BORD") ||
                         heading.startsWith("WI-FI LOCK") ||
                         heading.startsWith("MOBILE DATA LOCK") ||
@@ -1095,10 +1095,10 @@ class MainActivity : Activity() {
                         heading.startsWith("DÉTAILS DES MESURES") ||
                         heading.startsWith("FEUILLE DE ROUTE") ||
                         heading.startsWith("TRANSPARENCE :") -> "DONNÉES"
-                    else -> activePageKey
+                    else -> sectionPageKey
                 }
             }
-            pageContainers.getValue(activePageKey).addView(child)
+            pageContainers.getValue(sectionPageKey).addView(child)
         }
 
         val pageIntros = listOf(
