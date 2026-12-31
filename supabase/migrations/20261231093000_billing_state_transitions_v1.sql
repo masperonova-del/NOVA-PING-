@@ -166,6 +166,13 @@ create trigger orders_status_transition_guard_v1
 before update of status, paid_at on billing.orders
 for each row execute function billing.guard_order_status_transition_v1();
 
+-- Re-run order/capture consistency checks when a pending transaction is promoted.
+drop trigger transactions_match_order_v1 on billing.transactions;
+create trigger transactions_match_order_v1
+before insert or update of order_id, provider_code, provider_transaction_id, amount_minor, currency, status
+on billing.transactions
+for each row execute function billing.enforce_transaction_matches_order_v1();
+
 create trigger transactions_status_transition_guard_v1
 before update of status on billing.transactions
 for each row execute function billing.guard_transaction_status_transition_v1();
