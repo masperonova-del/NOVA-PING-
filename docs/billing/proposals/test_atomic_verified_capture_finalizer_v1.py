@@ -219,7 +219,7 @@ def test_fin14_failure_rolls_back_every_write():
                 create or replace function billing.test_reject_finalizer_insert_v1()
                 returns trigger
                 language plpgsql
-                as $
+                as $fin14$
                 begin
                     if new.finalizer_name = 'verified_capture_finalizer' then
                         raise exception 'injected finalization failure'
@@ -227,7 +227,7 @@ def test_fin14_failure_rolls_back_every_write():
                     end if;
                     return new;
                 end;
-                $$
+                $fin14$
                 """
             )
             conn.execute(
