@@ -100,7 +100,11 @@ def test_fin10_expired_order_rejected():
             )
             try:
                 conn.execute(
-                    "update billing.orders set expires_at=now()-interval '1 second' where id=%s",
+                    """update billing.orders
+                          set created_at=now()-interval '2 hours',
+                              expires_at=now()-interval '1 hour',
+                              updated_at=now()-interval '2 hours'
+                        where id=%s""",
                     (ids["order"],),
                 )
             finally:
