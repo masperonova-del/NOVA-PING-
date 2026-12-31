@@ -131,3 +131,16 @@ The GitHub Actions workflow applies all proposal SQL only to disposable PostgreS
 - Keep all live provider credentials and production writes out of this proposal stage.
 
 **Current state:** design and SQL proposal only. CI evidence must be recorded against the latest branch head before calling this stage validated.
+
+## 10. Validation result
+
+The proposal migration and regression suite passed in [GitHub Actions run #29](https://github.com/masperonova-del/NOVA-PING-/actions/runs/53024220983), on proposal-validation commit `0e8ed4737e6b667f49274530bbdef7109ea5a4ad`.
+
+Confirmed in the disposable PostgreSQL 17 workflow:
+- all existing Billing migrations and the checkout, proof-ledger and event-processing proposal SQL applied;
+- checkout-session SQL regressions passed;
+- payment-proof SQL regressions passed;
+- event-processing/reconciliation regressions passed, including verifier-receipt gating, retry/attempt history, duplicate digest anomaly, completed-job protection, expired-lease reclaim, stale-token rejection and reconciliation-task deduplication;
+- the existing eight independent-connection checkout concurrency/recovery scenarios passed.
+
+**Validation limit:** the eight independent-connection scenarios exercise checkout reservation/recovery, not competing event-queue workers. A dedicated multi-connection queue-claim race test remains an implementation exit criterion. No provider adapter, webhook authentication implementation, live Supabase migration or payment was tested.
