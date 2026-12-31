@@ -6,6 +6,7 @@ on:
       - docs/nova-pay-server-contract-v1
     paths:
       - "docs/billing/proposals/**"
+      - "supabase/functions/billing-create-order/**"
       - ".github/workflows/nova-pay-checkout-proposal-validation.yml"
   workflow_dispatch:
 
