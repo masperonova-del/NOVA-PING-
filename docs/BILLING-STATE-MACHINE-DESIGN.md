@@ -108,7 +108,7 @@ Before any write endpoint is approved, tests must prove:
 
 Migration `20261231093000_billing_state_transitions_v1.sql` now implements the structural transition guards for orders, transactions, refunds, and provider events. It rejects unlisted transitions, prevents terminal-state reopening, requires a succeeded capture before an order can move to paid, requires successful refunds to cover the full capture before a transaction/order can move to refunded, and protects provider-event identity/digest and refund identity/terms from mutation.
 
-The PostgreSQL 17 rollback-only test suite now includes `supabase/tests/billing_state_transitions_v1.sql`. The latest run `52945704333` passed on commit `148a5303299a700d1adecc2d040d4a23c920251f`.
+The PostgreSQL 17 regression suite includes `supabase/tests/billing_state_transitions_v1.sql` and the two-session harness `supabase/tests/billing_concurrency_v1.py`. The harness starts independent `psql` processes and exercises competing refund reservations, duplicate provider-event identities, and competing successful captures against disposable PostgreSQL only. A passing run is required before claiming these races are guarded.
 
 These guards do not authenticate a provider, verify a merchant account, prove that a provider response is genuine, or make separate database writes atomic. A trusted server-side orchestration operation is still absent. The guards are therefore not permission to enable checkout, webhook, refund, or entitlement write endpoints.
 
