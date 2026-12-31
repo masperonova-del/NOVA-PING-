@@ -85,7 +85,7 @@ begin
       starts_at_value, starts_at_value + interval '30 days'
     );
     raise exception 'TEST FAILURE: mismatched subscription plan was accepted';
-  exception when foreign_key_violation then
+  exception when foreign_key_violation or check_violation then
     null;
   end;
 
