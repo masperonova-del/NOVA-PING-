@@ -234,3 +234,29 @@ The current Billing v1 exposes read-only endpoints. Do not add checkout, webhook
 Required pre-write tests include mismatched subscription owner/plan, mismatched amount/currency/provider reference, duplicate and concurrent webhook delivery, concurrent refund requests, out-of-order events, and rollback after any intermediate failure.
 
 These are explicit implementation gates, not claims that the current read-only schema already enforces every invariant. Add and review the necessary migration before implementing any financial write path. Do not apply such a migration to the live project until it has been separately reviewed and tested.
+
+
+## 14. Billing integrity v1 migration draft
+
+Branch `feature/billing-integrity-v1` contains a proposed migration and rollback-only SQL regression script:
+
+- `supabase/migrations/20261231092000_billing_integrity_v1.sql`
+- `supabase/tests/billing_integrity_v1.sql`
+
+The migration draft adds:
+- a composite foreign key tying each order's plan ID, code, and duration snapshot to one exact plan record;
+- a composite foreign key tying each subscription's source order, owner, and plan together;
+- a transaction trigger requiring the transaction provider, amount, and currency to match the source order;
+- a provider-event trigger requiring its provider code to match the associated order;
+- a subscription trigger requiring a paid source order and exact duration from the order snapshot;
+- a transaction-row version increment while reserving requested/pending/succeeded refunds, so competing writers serialize on the transaction row and stricter isolation can reject stale writers for retry;
+- an immutable order financial snapshot after payment activity starts, plus at most one successful/refunded capture per order and required provider-side transaction identity for a successful capture;
+- a required per-transaction refund idempotency key, unique within that transaction.
+
+**Payment model decision:** partial captures are not supported by this draft. A transaction must equal the full order amount and currency. Do not loosen this equality without a separately designed and tested partial-payment model.
+
+**Explicit remaining gate:** this draft does not yet implement the complete monotonic state-transition graph or atomic provider-event-to-entitlement orchestration. Those remain mandatory before any checkout, webhook, refund, or entitlement write endpoint exists. It also does not validate a real provider merchant-account identity; no provider has been selected or integrated.
+
+The SQL regression script creates synthetic test identities and financial rows inside one transaction and rolls everything back. A GitHub Actions workflow applies the complete Billing migration sequence to disposable PostgreSQL 17 and runs this script. The test verifies sequential reservation accounting and version increments; it is not a two-session concurrency stress test and has not been run against the connected NOVA PING project. The proposed migration has not been applied to any Supabase project.
+
+No live payment flow, provider credentials, Edge Function deployment, or Android integration is part of this work.
