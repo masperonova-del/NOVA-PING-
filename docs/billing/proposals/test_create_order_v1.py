@@ -338,6 +338,37 @@ def test_invalid_fingerprint_is_rejected():
     print("PASS W01-10: malformed fingerprint is rejected")
 
 
+def test_public_rpc_bridge_is_service_role_only_and_callable():
+    signature = "public.billing_create_order_v1(uuid,text,text,smallint,text)"
+    with connect() as conn:
+        privileges = conn.execute(
+            """select
+                 has_function_privilege('anon', %s, 'EXECUTE'),
+                 has_function_privilege('authenticated', %s, 'EXECUTE'),
+                 has_function_privilege('service_role', %s, 'EXECUTE')""",
+            (signature, signature, signature),
+        ).fetchone()
+    assert privileges == (False, False, True), privileges
+
+    user_id = create_user()
+    plan_code, _ = create_catalogue()
+    idem = f"w01-rpc-bridge-{uuid.uuid4().hex}"
+    with connect() as conn:
+        with conn.transaction():
+            conn.execute("set local role service_role")
+            row = conn.execute(
+                """select * from public.billing_create_order_v1(
+                     %s,%s,%s,1::smallint,%s
+                   )""",
+                (user_id, plan_code, idem, fingerprint(plan_code)),
+            ).fetchone()
+    assert row[1] == "created"
+    assert row[2].strip() == "GA"
+    assert row[3].strip() == "XAF"
+    assert row[6] is False
+    print("PASS W01-12: public RPC bridge is service_role-only and calls the inner routine")
+
+
 def test_function_is_service_role_only():
     signature = "billing.create_order_v1(uuid,text,text,smallint,text)"
     with connect() as conn:
@@ -367,6 +398,7 @@ if __name__ == "__main__":
         test_concurrent_exact_retries_create_one_order,
         test_invalid_fingerprint_is_rejected,
         test_function_is_service_role_only,
+        test_public_rpc_bridge_is_service_role_only_and_callable,
     )
     for test in tests:
         test()
