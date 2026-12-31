@@ -12,12 +12,12 @@ declare
   order_expired uuid := gen_random_uuid();
   order_refund uuid := gen_random_uuid();
   order_refund_failed uuid := gen_random_uuid();
+  tx_paid uuid := gen_random_uuid();
   tx_refund uuid := gen_random_uuid();
   tx_refund_failed uuid := gen_random_uuid();
   event_processed uuid := gen_random_uuid();
   event_ignored uuid := gen_random_uuid();
   event_retry uuid := gen_random_uuid();
-  event_order uuid := gen_random_uuid();
   now_value timestamptz := clock_timestamp();
 begin
   insert into auth.users (id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
@@ -38,6 +38,10 @@ begin
     (order_refund,user_id,weekly.id,weekly.code,weekly.duration_days,'GA','XAF',1000,'paid','state-order-refund-001','test_provider','state-refund',now_value,now_value+interval '30 minutes',now_value),
     (order_refund_failed,user_id,weekly.id,weekly.code,weekly.duration_days,'GA','XAF',1000,'paid','state-order-refund-f01','test_provider','state-refund-failed',now_value,now_value+interval '30 minutes',now_value);
 
+  insert into billing.transactions (
+    id,order_id,provider_code,provider_transaction_id,amount_minor,currency,status,created_at
+  ) values (tx_paid,order_paid,'test_provider','state-tx-paid',1000,'XAF','pending',now_value);
+  update billing.transactions set status='succeeded', verified_at=now_value where id=tx_paid;
   update billing.orders set status='paid', paid_at=now_value where id=order_paid;
   update billing.orders set status='pending' where id=order_failed;
   update billing.orders set status='failed' where id=order_failed;
@@ -138,7 +142,7 @@ begin
   exception when check_violation then null;
   end;
   begin
-    update billing.provider_events set processing_status='processed' where id=event_retry;
+    update billing.provider_events set processing_status='processed' where id=event_ignored;
     raise exception 'TEST FAILURE: provider event skipped processing state';
   exception when check_violation then null;
   end;
