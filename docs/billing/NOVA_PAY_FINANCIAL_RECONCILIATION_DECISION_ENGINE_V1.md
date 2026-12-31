@@ -173,3 +173,16 @@ The initial independent-connection tests are in `docs/billing/proposals/test_ato
 The initial tests cover exact success, idempotent retry, two concurrent connections, wrong capture rejection without partial state, and function privilege scope. They do not yet cover the full FIN-01–FIN-14 matrix, rollback injection, cross-order races, all plan-policy branches, or stale worker lease acknowledgments.
 
 The same-plan extension / different-plan rejection behavior is copied from an existing disposable policy fixture and remains an unapproved product decision. This SQL is a test proposal only and must not be applied to live Supabase.
+
+## 14. First successful finalizer proposal validation
+
+GitHub Actions run **#49** passed on disposable PostgreSQL 17 at tested commit `827ea80b7b95bd82b8cc4a1510fd0ddbab693c26`. The complete proposal migration stack and all SQL regression suites passed, including all eight checkout concurrency/recovery tests and the initial finalizer test set.
+
+Finalizer tests passed:
+- FIN-01 exact evidence finalization;
+- FIN-02 idempotent retry with one finalization/entitlement;
+- FIN-03 two independent concurrent connections, one finalization and one entitlement;
+- FIN-04 wrong capture identity rejected without partial state;
+- FIN-13 execution privilege limited to service_role.
+
+This validates only those tested disposable scenarios. It does not complete FIN-01–FIN-14, approve the proposed entitlement policy, authenticate any provider, or authorize production use. Run #49 is linked at https://github.com/masperonova-del/NOVA-PING-/actions/runs/53031166358.
