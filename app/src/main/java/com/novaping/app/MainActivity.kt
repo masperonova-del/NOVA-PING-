@@ -1164,6 +1164,7 @@ class MainActivity : Activity() {
             ))
         }
         val tabButtons = linkedMapOf<String, Button>()
+        var activePageKey = "ACCUEIL"
         val pageScroll = ScrollView(this).apply {
             setBackgroundColor(backgroundColor)
             isFillViewport = true
@@ -1173,6 +1174,8 @@ class MainActivity : Activity() {
             overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
         }
         fun updateNavigation(selectedKey: String) {
+            if (selectedKey == activePageKey || selectedKey !in pageContainers) return
+            activePageKey = selectedKey
             pageContainers.forEach { (key, page) ->
                 page.visibility = if (key == selectedKey) android.view.View.VISIBLE else android.view.View.GONE
             }
@@ -1186,10 +1189,12 @@ class MainActivity : Activity() {
                     setStroke(dp(1), if (selected) NovaVisualTokens.accentBorder else NovaVisualTokens.borderDefault)
                 }
                 button.setTextColor(if (selected) Color.WHITE else mutedColor)
+                button.elevation = if (selected) dp(3).toFloat() else 0f
             }
             pageScroll.scrollTo(0, 0)
             val selectedPage = pageContainers.getValue(selectedKey)
             NovaMotion.reveal(selectedPage, dp(8).toFloat())
+            tabButtons[selectedKey]?.let { NovaMotion.pulse(it) }
         }
         listOf(
             "ACCUEIL" to "ACCUEIL",
@@ -1211,6 +1216,8 @@ class MainActivity : Activity() {
                     setStroke(dp(1), if (key == "ACCUEIL") NovaVisualTokens.accentBorder else NovaVisualTokens.borderDefault)
                 }
                 setTextColor(if (key == "ACCUEIL") Color.WHITE else mutedColor)
+                contentDescription = "$title, onglet ${if (key == "ACCUEIL") "sélectionné" else "non sélectionné"}"
+                elevation = if (key == "ACCUEIL") dp(3).toFloat() else 0f
                 setOnClickListener { updateNavigation(key) }
             }
             tabButtons[key] = button
