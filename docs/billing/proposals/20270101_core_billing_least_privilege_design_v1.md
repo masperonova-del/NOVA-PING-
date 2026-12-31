@@ -253,3 +253,33 @@ The repository evidence reviewed so far establishes the base order and plan-pric
 - whether the plan-price validity model has additional triggers/constraints in the prerequisite integrity proposal that affect selection.
 
 Until those points and the relevant prerequisite migrations are inspected and settled, implementing executable SQL would require guessing security- or billing-critical semantics. The next safe action is to close these contract gaps, then add the proposal SQL and disposable tests. No production migration or grant revocation is authorized by this design checkpoint.
+
+## 9. W-01 — Source-schema inspection checkpoint (2027-01-01)
+
+The following observations were verified against the checked-in core and checkout-session proposal SQL. They are schema facts, not production-state claims.
+
+### 9.1 Verified schema facts
+
+- `billing.plans` contains `code`, `duration_days` and `active`; seeded weekly/monthly/annual plans are inactive by default.
+- `billing.plan_prices` contains `plan_id`, `market_code`, `currency`, `amount_minor`, `active`, `valid_from` and `valid_until`.
+- The partial unique index is `(plan_id, market_code, currency) WHERE active`. It does **not** guarantee one currency per plan/market, and it does not itself guarantee that an active row is currently within its validity window.
+- `billing.orders` already has a unique constraint on `(user_id, idempotency_key)`, a 16–128 character key check, immutable price/plan/owner snapshots under hardening v2, initial status default `created`, and a default expiry of 30 minutes after creation.
+- The checkout-session proposal adds nullable `request_fingerprint_version` and `request_fingerprint` fields with a paired-nullability and lowercase 64-hex digest check. Its comment requires new checkout orders to populate both.
+- The core schema has no billing-market or preferred-currency field on `auth.users` or the listed Billing tables. No source inspected so far establishes a trusted market/currency resolver.
+- The current catalogue schema has no offer/product selector beyond the plan code. If such a selector is introduced later, it must become part of the fingerprint before the feature is enabled.
+
+### 9.2 W-01 decisions now grounded by the schema
+
+**Fingerprint v1:** bind the canonical semantic request to normalized `plan_code` and `market_code`. No offer selector is currently represented in the inspected schema. The trusted server computes the SHA-256 digest from a documented versioned canonical encoding; SQL validates the version/digest shape and compares the persisted pair on retry. The digest is not an authentication mechanism.
+
+**Expired/terminal exact retry:** return the original order identity and persisted status as an idempotent replay, without creating a replacement and without allowing checkout reservation to proceed for a terminal order. A new purchase attempt after expiry must use a new idempotency key. This preserves the unique-key contract and avoids silently changing the meaning of a prior request.
+
+**Price resolution:** plan + market alone is insufficient to select a unique price because multiple currencies may be active for the same plan/market. W-01 must resolve a trusted currency together with the market, then require exactly one active price row whose validity interval contains the database decision timestamp. The implementation must fail closed on zero or multiple eligible rows. Do not choose the cheapest, newest or first row.
+
+**Catalogue validity:** use one captured database timestamp for the plan-price validity predicate and order expiry calculation. The function must verify the plan is active and the price is active, `valid_from <= decision_time`, and `valid_until is null or valid_until > decision_time`. Because the current partial index is not a temporal exclusion constraint, the function must explicitly reject ambiguity.
+
+### 9.3 One unresolved product decision
+
+The source schema does not define how the server should select the purchase market and currency. Do not infer this from IP geolocation, device locale, phone country code or a user-editable client field without an approved product rule. The implementation is blocked until the market/currency source is specified and validated server-side (for example, an account billing profile, an explicit user-selected billing country with server-side currency mapping, or a fixed initial Gabon-only market policy).
+
+No SQL routine or migration has been created. SEC-06 remains open.
