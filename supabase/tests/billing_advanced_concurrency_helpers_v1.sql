@@ -289,3 +289,101 @@ begin
   return v_existing.provider_operation_id;
 end;
 $function$;
+
+
+-- C07: test-only full event-to-entitlement orchestration for two distinct paid
+-- orders belonging to one user. The per-user advisory lock serializes extension
+-- decisions. This is disposable test code, not a production RPC or worker.
+create or replace function billing_test.process_verified_user_entitlement_test_v1(
+  p_event_id uuid,
+  p_expected_digest text,
+  p_gate_key bigint default null
+) returns uuid
+language plpgsql
+set search_path = pg_catalog
+as $function$
+declare
+  e record;
+  o record;
+  v_transaction_id uuid;
+  v_subscription_id uuid;
+  v_now timestamptz;
+  v_existing_end timestamptz;
+  v_start timestamptz;
+begin
+  select id, provider_code, order_id, payload_digest, processing_status
+    into e from billing.provider_events where id=p_event_id for update;
+  if not found then
+    raise exception 'C07 event not found' using errcode='P0002';
+  end if;
+  if e.payload_digest is distinct from p_expected_digest then
+    raise exception 'C07 event digest mismatch' using errcode='23514';
+  end if;
+  if e.processing_status <> 'received' then
+    raise exception 'C07 event is not claimable' using errcode='23514';
+  end if;
+
+  select id,user_id,plan_id,duration_days_snapshot,amount_minor,currency,
+         provider_code,provider_reference,status,expires_at
+    into o from billing.orders where id=e.order_id for update;
+  if not found then
+    raise exception 'C07 order not found' using errcode='P0002';
+  end if;
+  if o.status <> 'pending' or o.expires_at <= clock_timestamp()
+     or o.provider_code is distinct from e.provider_code then
+    raise exception 'C07 order is not eligible for capture' using errcode='23514';
+  end if;
+
+  -- Serialize all entitlement decisions for this user, regardless of order.
+  perform pg_advisory_xact_lock(hashtextextended(o.user_id::text, 0));
+  if p_gate_key is not null then
+    perform pg_advisory_xact_lock(p_gate_key);
+  end if;
+
+  v_now := clock_timestamp();
+  if exists (
+    select 1 from billing.subscriptions s
+     where s.user_id=o.user_id and s.status='active'
+       and s.ends_at > v_now and s.plan_id <> o.plan_id
+  ) then
+    raise exception 'C07 different_plan_active_conflict' using errcode='23514';
+  end if;
+
+  select max(s.ends_at) into v_existing_end
+    from billing.subscriptions s
+   where s.user_id=o.user_id and s.plan_id=o.plan_id
+     and s.status='active' and s.ends_at > v_now;
+  v_start := coalesce(v_existing_end,v_now);
+
+  update billing.provider_events set processing_status='processing'
+   where id=p_event_id and processing_status='received';
+  insert into billing.transactions(
+    order_id,provider_code,provider_transaction_id,amount_minor,currency,status,created_at
+  ) values (
+    o.id,o.provider_code,'c07-test-only-'||p_event_id::text,
+    o.amount_minor,o.currency,'pending',clock_timestamp()
+  ) returning id into v_transaction_id;
+
+  update billing.transactions set status='succeeded',verified_at=clock_timestamp()
+   where id=v_transaction_id;
+  update billing.orders set status='paid',paid_at=clock_timestamp()
+   where id=o.id and status='pending';
+  if not found then
+    raise exception 'C07 conditional paid transition failed' using errcode='23514';
+  end if;
+
+  insert into billing.subscriptions(
+    user_id,plan_id,source_order_id,status,starts_at,ends_at
+  ) values (
+    o.user_id,o.plan_id,o.id,'active',v_start,
+    v_start + make_interval(days=>o.duration_days_snapshot::integer)
+  ) returning id into v_subscription_id;
+
+  update billing.provider_events set processing_status='processed',processed_at=clock_timestamp()
+   where id=p_event_id and processing_status='processing';
+  if not found then
+    raise exception 'C07 event finalization failed' using errcode='23514';
+  end if;
+  return v_subscription_id;
+end;
+$function$;
