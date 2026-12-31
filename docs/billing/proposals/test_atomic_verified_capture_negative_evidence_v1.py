@@ -21,6 +21,7 @@ def tamper(table, column, row_id, value):
         ("payment_capture_evidence", "provider_code"),
         ("payment_capture_evidence", "provider_account_key"),
         ("payment_capture_evidence", "provider_environment"),
+        ("orders", "expires_at"),
     }
     assert (table, column) in allowed, (table, column)
     with base.connect() as conn:
@@ -92,12 +93,19 @@ def test_fin09_provider_scope_mismatches():
 
 def test_fin10_expired_order_rejected():
     ids = base.fixture_capture()
+    tamper("orders", "expires_at", ids["order"], None)
     with base.connect() as conn:
         with conn.transaction():
             conn.execute(
-                "update billing.orders set expires_at=now()-interval '1 second' where id=%s",
-                (ids["order"],),
+                "alter table billing.orders disable trigger user"
             )
+            try:
+                conn.execute(
+                    "update billing.orders set expires_at=now()-interval '1 second' where id=%s",
+                    (ids["order"],),
+                )
+            finally:
+                conn.execute("alter table billing.orders enable trigger user")
     assert_rejected_without_partial_writes(ids, "FIN-10 expired order")
 
 
