@@ -219,6 +219,17 @@ begin
     pg_catalog.hashtextextended(order_row.user_id::text, 0)
   );
 
+  -- Refresh the decision timestamp only after acquiring the per-user lock.
+  -- A transaction may have waited behind another order finalizer; using a
+  -- pre-wait timestamp could make its entitlement start before the grant that
+  -- just committed, creating overlapping same-plan periods.
+  finalized_at_value := pg_catalog.clock_timestamp();
+
+  if order_row.expires_at <= finalized_at_value then
+    raise exception 'order expired while waiting for entitlement serialization'
+      using errcode = '23514';
+  end if;
+
   select count(distinct s.plan_id)::integer,
          (array_agg(distinct s.plan_id))[1],
          max(s.ends_at)
