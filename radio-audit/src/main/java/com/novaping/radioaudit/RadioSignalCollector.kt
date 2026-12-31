@@ -71,8 +71,9 @@ class RadioSignalCollector(context: Context) : AutoCloseable {
 
     private fun unregisterSafely() {
         val active = callback
-        if (active != null && manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { manager.unregisterTelephonyCallback(active) }
+        val telephony = manager
+        if (active != null && telephony != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { telephony.unregisterTelephonyCallback(active) }
         }
         callback = null
     }
