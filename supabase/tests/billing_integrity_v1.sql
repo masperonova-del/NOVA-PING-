@@ -14,6 +14,7 @@ declare
   transaction_id uuid := gen_random_uuid();
   paid_at_value timestamptz := now();
   starts_at_value timestamptz := now();
+  reservation_version bigint;
 begin
   insert into auth.users (id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
   values
@@ -173,6 +174,13 @@ begin
   exception when unique_violation then
     null;
   end;
+
+  select refund_reservation_version into strict reservation_version
+    from billing.transactions where id = transaction_id;
+
+  if reservation_version <> 2 then
+    raise exception 'TEST FAILURE: refund reservation version should be 2, got %', reservation_version;
+  end if;
 
   -- A refund in a different currency must fail.
   begin
