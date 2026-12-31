@@ -65,7 +65,7 @@ export default {
 
     const contentLength = req.headers.get("content-length");
     if (contentLength !== null) {
-      if (!/^\\d+$/.test(contentLength)) {
+      if (!/^\d+$/.test(contentLength)) {
         return jsonResponse({ error: "invalid_content_length" }, 400);
       }
       if (Number(contentLength) > 4096) {
