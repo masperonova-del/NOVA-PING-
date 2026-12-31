@@ -257,7 +257,11 @@ def test_c06():
     )
     gate = start_controller()
     a = start_grant_worker("billing_c06_worker_a", order, gate=True)
-    read_marker(a, "C06_INSERT_DONE")
+    try:
+        read_marker(a, "C06_INSERT_DONE")
+    except RuntimeError as exc:
+        out, err = a.communicate(timeout=5)
+        raise RuntimeError(f"C06 worker A failed before insert marker (exit={a.returncode}): {out} {err}") from exc
     try:
         wait_for_lock("billing_c06_worker_a")
     except RuntimeError as exc:
