@@ -265,23 +265,72 @@ def test_cks08():
                 "update billing.orders set provider_reference=%s where id=%s",
                 (f"merchant-ref-{uuid.uuid4().hex}", order_id),
             )
+            event_id = uuid.uuid4()
+            receipt_id = uuid.uuid4()
+            txn_id = uuid.uuid4()
+            capture_id = uuid.uuid4()
+            event_digest = uuid.uuid4().hex * 2
+            provider_tx_id = f"capture-{uuid.uuid4().hex}"
+            provider_capture_id = f"capture-id-{uuid.uuid4().hex}"
+
+            conn.execute(
+                """insert into billing.provider_events
+                   (id,provider_code,provider_event_id,order_id,checkout_session_id,
+                    provider_account_key,provider_environment,payload_digest,processing_status)
+                   values (%s,%s,%s,%s,%s,%s,'sandbox',%s,'received')""",
+                (event_id, PROVIDER, f"event-{uuid.uuid4().hex}", order_id,
+                 session_id, ACCOUNT, event_digest),
+            )
+            conn.execute(
+                """insert into billing.provider_event_verifications
+                   (id,provider_event_row_id,provider_code,provider_account_key,
+                    provider_environment,verifier_name,verifier_version,
+                    authentication_scheme,raw_body_sha256,verified_at)
+                   values (%s,%s,%s,%s,'sandbox','fixture_verifier','1.0.0',
+                           'fixture-only-auth-proof',%s,now())""",
+                (receipt_id, event_id, PROVIDER, ACCOUNT, event_digest),
+            )
             conn.execute(
                 """insert into billing.transactions
-                   (order_id,provider_code,provider_account_key,provider_environment,
-                    provider_transaction_id,amount_minor,currency,status,verified_at)
-                   values (%s,%s,%s,'sandbox',%s,1000,'XAF','pending',null)""",
-                (order_id, PROVIDER, ACCOUNT, f"capture-{uuid.uuid4().hex}"),
+                   (id,order_id,checkout_session_id,provider_code,provider_account_key,
+                    provider_environment,provider_transaction_id,amount_minor,currency,status)
+                   values (%s,%s,%s,%s,%s,'sandbox',%s,1000,'XAF','pending')""",
+                (txn_id, order_id, session_id, PROVIDER, ACCOUNT, provider_tx_id),
             )
-            txn_id = conn.execute(
-                "select id from billing.transactions where order_id=%s", (order_id,)
-            ).fetchone()[0]
             conn.execute(
                 "update billing.transactions set status='succeeded',verified_at=now() where id=%s",
                 (txn_id,),
             )
             conn.execute(
+                """insert into billing.payment_capture_evidence
+                   (id,order_id,checkout_session_id,provider_event_row_id,
+                    verification_receipt_id,transaction_id,provider_code,
+                    provider_account_key,provider_environment,provider_transaction_id,
+                    provider_capture_id,captured_amount_minor,currency,
+                    normalized_capture_status,adapter_name,adapter_version,
+                    normalization_rule_version)
+                   values (%s,%s,%s,%s,%s,%s,%s,%s,'sandbox',%s,%s,1000,'XAF',
+                           'succeeded','fixture_adapter','1.0.0','capture-normalization-v1')""",
+                (capture_id, order_id, session_id, event_id, receipt_id, txn_id,
+                 PROVIDER, ACCOUNT, provider_tx_id, provider_capture_id),
+            )
+            conn.execute(
                 "update billing.orders set status='paid',paid_at=now() where id=%s",
                 (order_id,),
+            )
+            conn.execute(
+                """insert into billing.subscriptions
+                   (user_id,plan_id,source_order_id,status,starts_at,ends_at)
+                   select user_id,plan_id,id,'active',now(),now()+interval '7 days'
+                     from billing.orders where id=%s""",
+                (order_id,),
+            )
+            conn.execute(
+                """insert into billing.payment_finalizations
+                   (id,order_id,transaction_id,verification_receipt_id,capture_evidence_id,
+                    finalized_at,finalizer_name,finalizer_version)
+                   values (%s,%s,%s,%s,%s,now(),'fixture_finalizer','1.0.0')""",
+                (uuid.uuid4(), order_id, txn_id, receipt_id, capture_id),
             )
             conn.execute(
                 "update billing.checkout_sessions set status='completed' where id=%s",
