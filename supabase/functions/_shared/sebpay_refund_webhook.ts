@@ -25,6 +25,8 @@ export interface VerifiedRefundEvent {
   originalExternalReference: string;
   externalReference: string;
   outcome: SebPayRefundOutcome;
+  refundAmount: number;
+  refundCurrency: string;
   aggregateRefundStatus: "partial" | "full";
   aggregateRefundAmount: number;
   aggregateRefundCurrency: string;
@@ -149,6 +151,10 @@ export function parseSebPayRefundEvent(rawBody: Uint8Array): VerifiedRefundEvent
     || !requiredString(body.transaction_id)
     || !requiredString(body.external_reference)
     || body.status !== expectedStatus
+    || typeof body.amount !== "number"
+    || !Number.isFinite(body.amount)
+    || body.amount <= 0
+    || !requiredString(body.currency)
     || !refund
     || !requiredString(refund.original_transaction_id)
     || !requiredString(refund.original_external_reference)
@@ -173,6 +179,8 @@ export function parseSebPayRefundEvent(rawBody: Uint8Array): VerifiedRefundEvent
     originalExternalReference: refund.original_external_reference,
     externalReference: body.external_reference,
     outcome,
+    refundAmount: body.amount as number,
+    refundCurrency: body.currency as string,
     aggregateRefundStatus: paymentRefund.status,
     aggregateRefundAmount: paymentRefund.amount,
     aggregateRefundCurrency: paymentRefund.currency,
