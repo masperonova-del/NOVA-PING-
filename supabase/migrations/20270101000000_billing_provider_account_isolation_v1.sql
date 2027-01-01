@@ -165,8 +165,8 @@ begin
   elsif tg_table_name = 'refunds' then
     -- Legacy unbound refund IDs retain global uniqueness; webhook processing
     -- must require an account-bound refund and transaction.
-    select t.provider_account_id
-      into parent_account_id
+    select t.provider_account_id, t.provider_code
+      into parent_account_id, parent_provider_code
       from billing.transactions t
      where t.id = new.transaction_id
      for share;
@@ -189,7 +189,12 @@ begin
       raise exception 'provider account not found' using errcode = '23503';
     end if;
 
-    if new.provider_code is distinct from account_provider_code then
+    if tg_table_name = 'refunds' then
+      if parent_provider_code is distinct from account_provider_code then
+        raise exception 'refund provider account does not match its transaction provider'
+          using errcode = '23514';
+      end if;
+    elsif new.provider_code is distinct from account_provider_code then
       raise exception 'provider code does not match merchant account'
         using errcode = '23514';
     end if;
