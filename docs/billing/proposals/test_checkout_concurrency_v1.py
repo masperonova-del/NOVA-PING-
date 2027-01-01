@@ -250,12 +250,16 @@ def test_cks07():
         conn.execute("update billing.checkout_sessions set status='expired' where id=%s", (first,))
     second = reserve(order_id)
     with connect() as conn:
+        provider_account_id = conn.execute(
+            "select provider_account_id from billing.orders where id=%s",
+            (order_id,),
+        ).fetchone()[0]
         conn.execute(
             """insert into billing.provider_events
                (provider_code,provider_event_id,order_id,checkout_session_id,
-                provider_account_key,provider_environment,payload_digest,processing_status)
-               values (%s,%s,%s,%s,%s,'sandbox',%s,'received')""",
-            (PROVIDER, f"late-{uuid.uuid4().hex}", order_id, first, ACCOUNT, "c" * 64),
+                provider_account_id,payload_digest,processing_status)
+               values (%s,%s,%s,%s,%s,%s,'received')""",
+            (PROVIDER, f"late-{uuid.uuid4().hex}", order_id, first, provider_account_id, "c" * 64),
         )
         bound = conn.execute(
             "select checkout_session_id from billing.provider_events where order_id=%s",
@@ -430,11 +434,14 @@ def test_cks11():
 
 
 if __name__ == "__main__":
+    # CKS-08 is the separate verified-capture/finalizer scenario. It depends
+    # on the proof-ledger proposal, which is intentionally not part of this
+    # focused checkout-reservation validation run.
     tests = [
         test_cks01, test_cks02, test_cks03, test_cks04,
-        test_cks05, test_cks06, test_cks07, test_cks08,
+        test_cks05, test_cks06, test_cks07,
         test_cks09, test_cks10, test_cks11,
     ]
     for test in tests:
         test()
-    print("PASS: all eleven multi-connection checkout concurrency/recovery scenarios")
+    print("PASS: all ten multi-connection checkout reservation/recovery scenarios")
