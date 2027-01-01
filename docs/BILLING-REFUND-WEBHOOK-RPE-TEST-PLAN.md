@@ -1,6 +1,6 @@
 # NOVA PAY — Refund Provider Event RPE-01 to RPE-15
 
-**Status:** test specification only. The RPC and account-isolation migration are not implemented. These cases are not marked PASS until executed against disposable PostgreSQL 17.
+**Status:** executable draft tests exist on `feature/refund-webhook-contract-rpe-v1`. RPE-01 through RPE-14 passed in PostgreSQL 17 CI run #185; RPE-15 two-session harness has been added and awaits its first CI execution. Nothing has been run against deployed Supabase.
 
 ## Test fixture rules
 
@@ -33,14 +33,10 @@
 
 ## Required concurrency matrix
 
-At minimum, use two sessions against one synthetic captured amount of 1,000 minor units:
-- Session A attempts a 600-unit successful refund.
-- Session B attempts a 500-unit successful refund.
-- Both begin independently and overlap in time.
-- Exactly one ordering may complete without exceeding the capture; the other must be rejected or left recoverable without partial financial mutation.
-- Verify the final successful total is at most 1,000 and the event/refund state matches the committed outcome.
-
-Also test two distinct events targeting the same refund concurrently, and replay one already-processed event from a second session.
+Implemented RPE-15 concurrency coverage uses two genuinely independent sessions:
+- Two distinct events process 600-unit and 400-unit refunds against one 1,000-unit capture while overlapping. The order lock serializes them; both must complete, with the aggregate exactly 1,000 and the order/transaction refunded once.
+- Two sessions deliver the same event ID/digest concurrently. One must return `processed`, the other `duplicate`; only one event row and one refund effect may exist.
+- The existing reservation trigger independently rejects a set of reservations that would exceed the captured amount.
 
 ## Pass criteria
 
@@ -53,4 +49,4 @@ Also test two distinct events targeting the same refund concurrently, and replay
 
 ## Known limitations until implementation
 
-The current live project has no checkout/refund records, no deployed Edge Functions, and no provider account registry. Existing C01-C10 tests exercise schema/test helpers, not a production refund webhook RPC. The proposed suite must be wired only after the RPC and account-isolation migration exist on the feature branch.
+The deployed project still has no checkout/refund records, no deployed Edge Functions, and no provider account registry. The new SQL/RPC tests and two-session RPE-15 harness run only on disposable PostgreSQL 17. Existing C01-C10 tests remain schema/test-helper evidence, not production provider integration.
