@@ -27,7 +27,7 @@ def connect():
     return psycopg.connect(DSN)
 
 
-def fixture_order(status="created", idem=None):
+def fixture_order(status="created", idem=None, expires_seconds=1800):
     user_id = uuid.uuid4()
     order_id = uuid.uuid4()
     idem = idem or f"checkout-concurrency-{uuid.uuid4().hex}"
@@ -48,9 +48,9 @@ def fixture_order(status="created", idem=None):
                     request_fingerprint_version,request_fingerprint,
                     provider_code,provider_account_key,provider_environment,
                     created_at,expires_at)
-                   values (%s,%s,%s,'weekly',7,'GA','XAF',1000,%s,%s,1,%s,%s,%s,%s,now(),now()+interval '30 minutes')""",
+                   values (%s,%s,%s,'weekly',7,'GA','XAF',1000,%s,%s,1,%s,%s,%s,%s,now(),now()+(%s * interval '1 second'))""",
                 (order_id, user_id, plan_id, status, idem, uuid.uuid4().hex * 2,
-                 PROVIDER, ACCOUNT, 'sandbox'),
+                 PROVIDER, ACCOUNT, 'sandbox', expires_seconds),
             )
     return user_id, order_id, idem
 
@@ -99,6 +99,16 @@ def expect_check_violation(fn, label):
         if exc.sqlstate == "23514":
             return
         raise AssertionError(f"{label}: expected SQLSTATE 23514, got {exc.sqlstate}") from exc
+    raise AssertionError(f"{label}: operation unexpectedly succeeded")
+
+
+def expect_sqlstate(fn, sqlstate, label):
+    try:
+        fn()
+    except psycopg.Error as exc:
+        if exc.sqlstate == sqlstate:
+            return
+        raise AssertionError(f"{label}: expected SQLSTATE {sqlstate}, got {exc.sqlstate}") from exc
     raise AssertionError(f"{label}: operation unexpectedly succeeded")
 
 
@@ -342,11 +352,72 @@ def test_cks08():
     print("PASS CKS-08: deferred guard rejects invalid completion and accepts atomic verified finalization")
 
 
+def test_cks09():
+    for status in ("created", "pending"):
+        _, order_id, _ = fixture_order(status=status, expires_seconds=-1)
+
+        def expired_reservation():
+            reserve(order_id)
+
+        expect_sqlstate(
+            expired_reservation,
+            "P1005",
+            f"expired {status} order must not receive a new attempt",
+        )
+        assert count_sessions(order_id) == (0, 0)
+    print("PASS CKS-09: expired created/pending orders cannot allocate a new attempt")
+
+
+def test_cks10():
+    _, order_id, _ = fixture_order(status="pending", expires_seconds=-1)
+    session_id = uuid.uuid4()
+    with connect() as conn:
+        conn.execute(
+            """insert into billing.checkout_sessions
+               (id,order_id,provider_code,provider_account_key,provider_environment,
+                attempt_number,provider_idempotency_key,status)
+               values (%s,%s,%s,%s,'sandbox',1,%s,'unknown')""",
+            (session_id, order_id, PROVIDER, ACCOUNT, f"recover-{uuid.uuid4().hex}"),
+        )
+    recovered = reserve(order_id)
+    assert recovered == session_id, (recovered, session_id)
+    assert count_sessions(order_id) == (1, 1)
+    print("PASS CKS-10: expired order reuses existing unresolved attempt without allocating another")
+
+
+def test_cks11():
+    _, order_id, _ = fixture_order()
+
+    def blank_account():
+        reserve(order_id, account="   ")
+
+    expect_sqlstate(blank_account, "22023", "blank provider account key")
+    assert count_sessions(order_id) == (0, 0)
+
+    _, order_id, _ = fixture_order()
+
+    def oversized_account():
+        reserve(order_id, account="a" * 129)
+
+    expect_sqlstate(oversized_account, "22023", "oversized provider account key")
+    assert count_sessions(order_id) == (0, 0)
+
+    _, order_id, _ = fixture_order()
+
+    def unsupported_environment():
+        reserve(order_id, environment="staging")
+
+    expect_sqlstate(unsupported_environment, "22023", "unsupported provider environment")
+    assert count_sessions(order_id) == (0, 0)
+    print("PASS CKS-11: provider account/environment inputs are explicitly validated")
+
+
 if __name__ == "__main__":
     tests = [
         test_cks01, test_cks02, test_cks03, test_cks04,
         test_cks05, test_cks06, test_cks07, test_cks08,
+        test_cks09, test_cks10, test_cks11,
     ]
     for test in tests:
         test()
-    print("PASS: all eight multi-connection checkout concurrency/recovery scenarios")
+    print("PASS: all eleven multi-connection checkout concurrency/recovery scenarios")
