@@ -58,6 +58,12 @@ function concatBytes(prefix: Uint8Array, body: Uint8Array): Uint8Array {
   return joined;
 }
 
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
 async function hmacSha256Hex(secret: string, timestamp: string, rawBody: Uint8Array): Promise<string> {
   const key = await crypto.subtle.importKey(
     "raw",
@@ -67,7 +73,7 @@ async function hmacSha256Hex(secret: string, timestamp: string, rawBody: Uint8Ar
     ["sign"],
   );
   const message = concatBytes(encoder.encode(`${timestamp}.`), rawBody);
-  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, message));
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, toArrayBuffer(message)));
   return Array.from(signature, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
