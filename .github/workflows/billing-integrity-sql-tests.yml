@@ -86,6 +86,15 @@ jobs:
       - name: Run verified refund webhook RPC regression tests
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_refund_webhook_rpc_v1.sql
 
+      - name: Run SebPay atomic refund correlation v2 tests
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_sebpay_refund_correlation_v2.sql
+
+      - name: Run trusted SebPay payment lookup identity tests
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_sebpay_payment_lookup_identity_v1.sql
+
+      - name: Run service-role-only SebPay RPC bridge tests
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_sebpay_service_role_bridge_v1.sql
+
       - name: Run RPE-15 two-session refund webhook concurrency tests
         run: python3 supabase/tests/billing_refund_webhook_concurrency_v1.py
 
