@@ -32,40 +32,40 @@ function event(checkoutSessionId?: string) {
   })));
 }
 
-function dbRows(table: string): unknown[] {
-  if (table === "provider_accounts") return [{
-    id: config.providerAccountId, provider_code: "sebpay", environment: "test", active: true,
-  }];
-  if (table === "refunds") return [{
-    id: "22222222-2222-4222-8222-222222222222",
-    transaction_id: "33333333-3333-4333-8333-333333333333",
-    provider_account_id: config.providerAccountId,
-    provider_refund_id: "sebpay_refund_01",
-    amount_minor: 250,
-    currency: "XAF",
-    status: "pending",
-  }];
-  if (table === "transactions") return [{
-    id: "33333333-3333-4333-8333-333333333333",
-    order_id: "44444444-4444-4444-8444-444444444444",
-    provider_account_id: config.providerAccountId,
-    provider_transaction_id: "sebpay_payment_01",
-    amount_minor: 1000,
-    currency: "XAF",
-    status: "succeeded",
-  }];
-  if (table === "orders") return [{
-    id: "44444444-4444-4444-8444-444444444444",
-    provider_account_id: config.providerAccountId,
-    provider_code: "sebpay",
-    provider_reference: "NOVA-ORDER-01",
-    provider_payment_kind: "checkout",
-    provider_checkout_session_id: "trusted-session-01",
-    amount_minor: 1000,
-    currency: "XAF",
-    status: "paid",
-  }];
-  throw new Error("unexpected table " + table);
+function contextValue() {
+  return {
+    status: "matched",
+    account: { id: config.providerAccountId, provider_code: "sebpay", environment: "test", active: true },
+    refund: {
+      id: "22222222-2222-4222-8222-222222222222",
+      transaction_id: "33333333-3333-4333-8333-333333333333",
+      provider_account_id: config.providerAccountId,
+      provider_refund_id: "sebpay_refund_01",
+      amount_minor: 250,
+      currency: "XAF",
+      status: "pending",
+    },
+    transaction: {
+      id: "33333333-3333-4333-8333-333333333333",
+      order_id: "44444444-4444-4444-8444-444444444444",
+      provider_account_id: config.providerAccountId,
+      provider_transaction_id: "sebpay_payment_01",
+      amount_minor: 1000,
+      currency: "XAF",
+      status: "succeeded",
+    },
+    order: {
+      id: "44444444-4444-4444-8444-444444444444",
+      provider_account_id: config.providerAccountId,
+      provider_code: "sebpay",
+      provider_reference: "NOVA-ORDER-01",
+      provider_payment_kind: "checkout",
+      provider_checkout_session_id: "trusted-session-01",
+      amount_minor: 1000,
+      currency: "XAF",
+      status: "paid",
+    },
+  };
 }
 
 function successfulFetcher(options: { missingRefund?: boolean; wrongPayment?: boolean } = {}) {
@@ -87,14 +87,17 @@ function successfulFetcher(options: { missingRefund?: boolean; wrongPayment?: bo
         },
       }), { status: 200 });
     }
-    const table = url.pathname.split("/").pop() ?? "";
-    if (table === "process_verified_sebpay_refund_event_v2") {
+    if (url.pathname.endsWith("/get_sebpay_refund_context_v1")) {
+      return new Response(JSON.stringify(options.missingRefund
+        ? { status: "unmatched" }
+        : contextValue()), { status: 200 });
+    }
+    if (url.pathname.endsWith("/process_verified_sebpay_refund_event_v3")) {
       rpcCalls++;
       if (init?.method !== "POST") throw new Error("RPC must be POST");
       return new Response(JSON.stringify({ status: "processed", reconciled: true }), { status: 200 });
     }
-    const rows = options.missingRefund && table === "refunds" ? [] : dbRows(table);
-    return new Response(JSON.stringify(rows), { status: 200 });
+    throw new Error("unexpected request path " + url.pathname);
   };
   return { fetcher, get rpcCalls() { return rpcCalls; }, get checkoutLookup() { return checkoutLookup; } };
 }
