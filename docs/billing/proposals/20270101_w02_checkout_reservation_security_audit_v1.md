@@ -159,3 +159,25 @@ The reservation routine currently accepts an order ID and provider binding, but 
 Prefer passing the verified user ID and expected fingerprint pair into a narrow database routine and comparing them to the locked order row, while retaining the server-only service-role boundary. No checkout Edge Function currently implements this caller contract.
 
 W-02 remains open. The dedicated SECURITY DEFINER owner/RLS model and role-switched privilege tests are still outstanding.
+
+
+## 8. Corrected validation result — 2027-01-01
+
+The corrected proposal and test suite passed on disposable PostgreSQL 17.
+
+- Workflow run: [#98](https://github.com/masperonova-del/NOVA-PING-/actions/runs/53061976544)
+- Exact validated commit: `7998cfb8915d4328fd37b99a309f5d98b6d3069d`
+- Conclusion: **success**
+- Checkout proposal migration applied successfully.
+- Existing checkout SQL regression suite passed.
+- Expanded independent-connection suite passed all eleven scenarios, including CKS-09, CKS-10 and CKS-11.
+- W-01, payment-proof, event-processing, reconciliation and atomic-finalizer suites also passed.
+- Deno type-check and all cleanup steps passed.
+
+CKS-10's recovery fixture was corrected to create a session in the required initial `creating` state and then transition it to `unknown`; the test does not bypass the session state guard.
+
+This establishes proposal behavior on disposable PostgreSQL only. It does not validate a live Supabase project, provider account, Edge Function caller, or production privileges.
+
+### Updated disposition
+
+The expiry and provider-configuration changes are now CI-validated. W-02 remains **partially complete**, not accepted, because the dedicated least-privileged SECURITY DEFINER owner/RLS model, role-switched ACL tests, and verified-user/order-fingerprint caller contract remain open. SEC-06 remains open. No production migration, deployment, payment operation, or merge occurred.
