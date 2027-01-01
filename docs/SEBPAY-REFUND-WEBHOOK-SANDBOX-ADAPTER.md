@@ -17,7 +17,7 @@
 ## Remaining blockers
 
 1. **Payment creation integration:** the order/payment creation path must populate `provider_payment_kind` and, for checkout, `provider_checkout_session_id`. No current payment producer has been changed to do this. Legacy orders remain NULL and fail closed.
-2. **Provider event semantics:** the current parser and RPC require a positive `partial` or `full` aggregate refund snapshot. A first rejected refund with no prior successful aggregate may not satisfy this shape; such an event remains fail-closed until its exact SebPay payload semantics are verified and a safe zero-refund representation is tested.
+2. **Provider event semantics:** official docs clarify that `refund.rejected` means the transfer failed and the amount returned to the merchant balance; it is not a customer refund. The docs do not specify the exact `refund.payment_refund` aggregate shape for a first rejected attempt with no successful refund. The parser and RPC therefore remain fail-closed until an official example or controlled sandbox fixture confirms the representation. Do not invent a zero-valued aggregate.
 3. **End-to-end validation:** the new service-role bridge SQL test and latest Deno orchestration tests must both pass on the same final commit. Any failures must be fixed before considering the adapter validated.
 4. **Operational configuration:** an authorized operator must later provision a sandbox provider account and test-only environment variables. No live secrets or live account configuration is in scope.
 
