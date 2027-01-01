@@ -13,6 +13,7 @@ import uuid
 
 DB = os.environ["DATABASE_URL"]
 PSQL = ["psql", DB, "-X", "-qAt", "-v", "ON_ERROR_STOP=1"]
+GATE = 73190421
 
 
 def run(sql, app, check=True):
@@ -110,6 +111,42 @@ def seed_case(label, refund_amounts):
     }
 
 
+def read_marker(proc, marker, timeout=10):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([proc.stdout], [], [], 0.25)
+        if not ready:
+            if proc.poll() is not None:
+                raise RuntimeError(f"controller exited before {marker}")
+            continue
+        line = proc.stdout.readline()
+        if not line:
+            raise RuntimeError(f"controller closed output before {marker}")
+        if line.strip() == marker:
+            return
+    raise RuntimeError(f"timeout waiting for {marker}")
+
+
+def start_controller():
+    env = dict(os.environ, PGAPPNAME="refund_rpc_rpe15_gate_controller")
+    proc = subprocess.Popen(
+        PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True, bufsize=1, env=env
+    )
+    proc.stdin.write(f"select pg_advisory_lock({GATE});\n\\echo RPE15_GATE_HELD\n")
+    proc.stdin.flush()
+    read_marker(proc, "RPE15_GATE_HELD")
+    return proc
+
+
+def release_controller(proc):
+    proc.stdin.write(f"select pg_advisory_unlock({GATE});\n\\echo RPE15_GATE_RELEASED\n")
+    proc.stdin.flush()
+    read_marker(proc, "RPE15_GATE_RELEASED")
+    proc.stdin.close()
+    proc.wait(timeout=10)
+
+
 def start_first_worker(app, account_id, event_id, digest, provider_refund_id):
     env = dict(os.environ, PGAPPNAME=app)
     proc = subprocess.Popen(
@@ -121,7 +158,7 @@ def start_first_worker(app, account_id, event_id, digest, provider_refund_id):
         "select billing.process_verified_refund_provider_event_v1("
         f"'{account_id}','{event_id}','{digest}','{provider_refund_id}','succeeded');\n"
         f"\\echo {app.upper()}_RPC_DONE\n"
-        "select pg_sleep(3);\n"
+        f"select pg_advisory_xact_lock({GATE});\n"
         "commit;\n"
     )
     proc.stdin.write(sql)
@@ -185,16 +222,19 @@ def race_pair(label, case, first_refund, second_refund, same_event):
     second_event = first_event if same_event else second_refund["event_id"]
     second_digest = first_digest if same_event else second_refund["digest"]
 
+    gate = start_controller()
     first, prefix = start_first_worker(
         f"{label}_worker_a", case["account_id"], first_event, first_digest,
         first_refund["provider_refund_id"]
     )
+    wait_for_lock(f"{label}_worker_a")
     second = start_second_worker(
         f"{label}_worker_b", case["account_id"], second_event, second_digest,
         first_refund["provider_refund_id"] if same_event else second_refund["provider_refund_id"]
     )
 
     wait_for_lock(f"{label}_worker_b")
+    release_controller(gate)
     first_out, _ = finish(first, prefix)
     second_out, _ = finish(second)
     return result_json(first_out), result_json(second_out)
