@@ -378,8 +378,12 @@ def test_cks10():
             """insert into billing.checkout_sessions
                (id,order_id,provider_code,provider_account_key,provider_environment,
                 attempt_number,provider_idempotency_key,status)
-               values (%s,%s,%s,%s,'sandbox',1,%s,'unknown')""",
+               values (%s,%s,%s,%s,'sandbox',1,%s,'creating')""",
             (session_id, order_id, PROVIDER, ACCOUNT, f"recover-{uuid.uuid4().hex}"),
+        )
+        conn.execute(
+            "update billing.checkout_sessions set status='unknown' where id=%s",
+            (session_id,),
         )
     recovered = reserve(order_id)
     assert recovered == session_id, (recovered, session_id)
