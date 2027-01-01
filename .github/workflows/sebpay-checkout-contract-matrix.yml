@@ -1,0 +1,22 @@
+name: SebPay Checkout v2 Offline Contract Matrix
+
+on:
+  pull_request:
+    paths:
+      - "docs/billing/SEBPAY_CHECKOUT_V2_OFFLINE_CONTRACT_TEST_MATRIX_V1.md"
+      - "supabase/tests/sebpay_checkout_v2_contract_matrix_test.py"
+      - ".github/workflows/sebpay-checkout-contract-matrix.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-contract-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Validate offline contract matrix structure
+        run: python3 -m unittest -v supabase.tests.sebpay_checkout_v2_contract_matrix_test
