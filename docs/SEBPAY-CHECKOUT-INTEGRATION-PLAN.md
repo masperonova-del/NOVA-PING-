@@ -1,0 +1,66 @@
+# SebPay checkout integration — implementation gate
+
+**Status:** audit and implementation plan only. No checkout endpoint or payment producer is implemented by this document.
+**Target branch:** `feature/sebpay-refund-webhook-sandbox-v1`
+**Scope:** sandbox-only design for NOVA PING Billing in Gabon (GA/XAF).
+
+## 1. Audit finding
+
+At commit `c5f6c9af3ae064d8d10c41d22948be2d79dfa382`, the repository contains:
+- authenticated, read-only `billing-plans`, `billing-history`, and `billing-subscription` Edge Functions;
+- private Billing tables and read RPCs;
+- SebPay refund webhook verification, sandbox reconciliation, and refund processing.
+
+It does **not** contain:
+- a `billing-checkout` Edge Function;
+- a server-side order-creation RPC;
+- a payment/checkout producer;
+- code that calls SebPay to create a collection or hosted-checkout session.
+
+The documented `POST /functions/v1/billing-checkout` in `docs/NOVA-PAY-ARCHITECTURE.md` is a target API contract, not an implemented endpoint. Therefore no existing payment path can safely be patched to populate the SebPay lookup identity fields.
+
+## 2. Required checkout flow
+
+Implement only after the provider's current sandbox create-payment/hosted-checkout documentation has been revalidated.
+
+1. Require a valid Supabase user session. Derive `user_id` exclusively from the verified JWT; never accept it from request JSON.
+2. Accept only a plan code and an idempotency key. Do not accept client-supplied price, currency, duration, market, provider account, or payment status.
+3. Resolve the active server-side plan and current GA/XAF price. Snapshot plan code, duration, market, currency, and amount into a new order.
+4. Generate a stable opaque external reference server-side. Persist the order and a pending transaction intent before or atomically with provider initiation, with a recoverable state if the provider call times out.
+5. Select only the configured SebPay **test** provider account. Keep public/secret keys and webhook secret server-side. Reject live-key prefixes and never add credentials to Android.
+6. Create the provider payment using the exact documented sandbox contract. Normalize the response without trusting it as proof of payment.
+7. Persist `provider_code='sebpay'`, `provider_reference`, and the exact lookup identity:
+   - collection: `provider_payment_kind='collection'`, `provider_checkout_session_id=NULL`;
+   - hosted checkout: `provider_payment_kind='checkout'`, `provider_checkout_session_id=<provider-issued session id>`.
+8. Return only the local order ID, normalized pending state, and provider-approved safe checkout navigation data. Never return secret keys or provider credentials.
+9. Grant no entitlement from the checkout response, redirect, client callback, screenshot, SMS, or app return. Only the independently verified payment webhook/reconciliation path may mark the order paid and grant the subscription.
+
+## 3. Idempotency and failure handling
+
+- Enforce uniqueness on `(user_id, idempotency_key)`; retries return the same local order and must not create duplicate provider charges.
+- Bind provider references and checkout session IDs to the trusted provider account.
+- A timeout after provider acceptance is an **unknown** outcome, not permission to create another charge. Reconcile using the stable external reference before retrying provider creation.
+- Never overwrite an already assigned provider payment kind or checkout session identity.
+- Reject amount, currency, market, order-reference, account, and provider-state mismatches.
+- Do not allow client-side writes to billing orders, transactions, refunds, or subscriptions.
+- Add tests for duplicate requests, concurrent idempotency, provider timeout/unknown outcome, provider rejection, malformed provider response, collection identity, checkout identity, and cross-account isolation.
+
+## 4. Dependencies before implementation
+
+- Re-read the official SebPay sandbox documentation for payment creation, required fields, response IDs, hosted checkout URL handling, and idempotency guarantees. Do not infer create-payment payloads from refund or lookup endpoints.
+- Decide and test the database transaction/recovery design for provider timeouts.
+- Confirm whether a provider checkout session ID and collection transaction ID are distinct and exactly which response field supplies each.
+- Keep `refund.rejected` aggregate semantics as a separate unresolved webhook gate; do not relax its fail-closed checks to make checkout work.
+
+## 5. Explicit non-goals
+
+- No production/live API host or live credentials.
+- No merchant onboarding, KYC, account opening, real payment, refund, or webhook enablement.
+- No Supabase deployment or hosted migration.
+- No entitlement activation from unverified client events.
+- No Android VPN, routing, measurement, or game-observation changes.
+- No direct changes to `main`; keep PR #140 draft until implementation, independent review, and all CI are complete.
+
+## 6. Acceptance criteria
+
+The checkout integration is not complete until the sandbox-only flow is covered end-to-end with mocked provider responses and disposable PostgreSQL, including the exact persisted lookup identity consumed by the existing refund orchestrator. Existing refund and Billing concurrency suites must remain green.
