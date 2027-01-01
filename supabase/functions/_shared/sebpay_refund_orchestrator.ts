@@ -125,6 +125,8 @@ export async function reconcileSebPayRefundEvent(
     || account.environment !== "test" || account.active !== true
     || refund.provider_account_id !== config.providerAccountId
     || refund.provider_refund_id !== event.providerRefundId
+    || minor(refund.amount_minor, "refund_amount") !== event.refundAmount
+    || refund.currency !== event.refundCurrency
     || !refund.id || !transaction.id || transaction.id !== refund.transaction_id
     || transaction.provider_account_id !== config.providerAccountId
     || !transaction.provider_transaction_id
