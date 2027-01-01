@@ -433,7 +433,7 @@ begin
 
   return new_session_id;
 end;
-$function$
+$function$;
 
 revoke all on function billing.reserve_checkout_session_attempt_v1(
   uuid, text, text, text
