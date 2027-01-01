@@ -163,10 +163,8 @@ begin
       end if;
     end if;
   elsif tg_table_name = 'refunds' then
-    if new.provider_refund_id is not null and new.provider_account_id is null then
-      raise exception 'provider refund ID requires a merchant account binding'
-        using errcode = '23514';
-    end if;
+    -- Legacy unbound refund IDs retain global uniqueness; webhook processing
+    -- must require an account-bound refund and transaction.
     select t.provider_account_id
       into parent_account_id
       from billing.transactions t
