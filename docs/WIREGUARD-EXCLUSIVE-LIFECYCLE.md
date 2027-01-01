@@ -4,12 +4,12 @@
 
 - Register the maintained `GoBackend.VpnService` implementation in the Android manifest.
 - Add an in-memory `WireGuardEngine` adapter around `GoBackend.setState()`.
-- Parse and validate the transient configuration, single-game allowlist, installed package, and one-peer constraint before stopping HEV; invalid profiles cannot interrupt an existing HEV connection.
+- Parse and validate the transient configuration, single-app allowlist, installed package, and one-peer constraint before stopping HEV; invalid profiles cannot interrupt an existing HEV connection.
 - Require Android VPN consent before start.
 - Send an explicit HEV stop request with a unique acknowledgement ID and wait for the service to publish its terminal state; a stale SharedPreferences value is never accepted as proof of shutdown.
 - Require the acknowledgement to be exactly `stopped`, then reject handoff while Android still reports any active `TRANSPORT_VPN` network.
-- Require exactly one included application and reject routing NOVA PING itself.
-- Require that the configured game package is installed and that the profile has exactly one peer.
+- Require exactly one included application and reject routing NOVA PING itself. The package is checked for installation, but this adapter does not independently prove that the package is a game; selection must come from a trusted game catalogue/UI.
+- Require that the configured application package is installed and that the profile has exactly one peer.
 - Keep configuration text (including the private key) in memory only. Do not log or persist it.
 - Add unit tests for the exclusive-start and single-app gates.
 
