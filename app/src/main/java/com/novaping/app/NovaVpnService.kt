@@ -150,7 +150,7 @@ internal class NovaVpnService : VpnService() {
     @Volatile private var tunnelEstablished = false
     @Volatile private var terminalError: String? = null
     @Volatile private var terminalState: String? = null
-    @Volatile private var pendingStopRequestId: String? = null
+    private val pendingStopRequests = StopRequestTracker()
     @Volatile private var mobileTransportPreferenceEnabled = false
     @Volatile private var preferredMobileNetwork: Network? = null
     @Volatile private var mobileNetworkCallback: ConnectivityManager.NetworkCallback? = null
@@ -176,10 +176,9 @@ internal class NovaVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                pendingStopRequestId = intent.getStringExtra(EXTRA_STOP_REQUEST_ID)
+                pendingStopRequests.register(intent.getStringExtra(EXTRA_STOP_REQUEST_ID))
                 if (!tunnelEstablished && engineThread == null && bridge == null && tunDescriptor == null) {
-                    publishState("stopped", null, pendingStopRequestId)
-                    pendingStopRequestId = null
+                    publishStopAcknowledgements("stopped", null)
                     stopSelf(startId)
                 } else {
                     stopTunnel()
@@ -813,8 +812,7 @@ internal class NovaVpnService : VpnService() {
         VpnDiagnostics.finish(this)
         terminalError = null
         terminalState = null
-        publishState(finalState, error, pendingStopRequestId)
-        pendingStopRequestId = null
+        publishStopAcknowledgements(finalState, error)
         stopSelf()
     }
 
@@ -927,6 +925,19 @@ internal class NovaVpnService : VpnService() {
             putExtra(EXTRA_ENDPOINTS_JSON, payload.toString())
             if (sessionJson != null) putExtra(EXTRA_ENDPOINT_SESSION_JSON, sessionJson)
         })
+    }
+
+    /**
+     * A stop may already be in progress when another caller requests confirmation.
+     * Drain every registered request so each waiter receives its own terminal acknowledgement.
+     */
+    private fun publishStopAcknowledgements(state: String, error: String?) {
+        val requestIds = pendingStopRequests.drain()
+        if (requestIds.isEmpty()) {
+            publishState(state, error)
+        } else {
+            requestIds.forEach { requestId -> publishState(state, error, requestId) }
+        }
     }
 
     private fun publishState(state: String, error: String?, stopRequestId: String? = null) {
