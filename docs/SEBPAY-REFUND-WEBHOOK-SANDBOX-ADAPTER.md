@@ -25,7 +25,9 @@
 4. The provider API read exposes aggregate refund information, not an individual refund lookup. The webhook's refund `transaction_id` must therefore still be matched against the exact local `billing.refunds.provider_refund_id` row, scoped to the trusted provider account; the row's transaction must also match the event's `refund.original_transaction_id`. No amount-only or reference-only matching is permitted.
 5. Resolve the active `billing.provider_accounts` row from server configuration. Do not accept account ID/environment from the webhook body.
 6. Only then invoke `billing.process_verified_refund_provider_event_v1` with the resolved account ID, event ID, SHA-256 digest of the exact raw bytes, refund's own `transaction_id`, and normalized outcome.
-7. Add an integration test with synthetic sandbox fixtures and run the existing RPE suite on disposable PostgreSQL.
+7. The draft migration `20270101002000_billing_sebpay_refund_correlation_v2.sql` adds a SebPay-only service-role RPC wrapper. It reuses the v1 state machine and, before commit, checks the local provider refund ID, original provider transaction ID, immutable external reference, XAF payment amount/currency, and SebPay aggregate refund amount/status. A mismatch raises inside the same transaction and rolls back all v1 writes.
+8. Synthetic rollback-only tests are in `supabase/tests/billing_sebpay_refund_correlation_v2.sql`; the disposable PostgreSQL 17 workflow now runs them after the v1 RPE suite.
+9. The Edge Function still does not call this RPC. It must first resolve the payment kind and lookup reference from trusted persisted Billing data, call the read-only sandbox API, compare the signed event to the API snapshot, then call this wrapper with the trusted account ID and verified values. Until that orchestration is implemented and the complete CI passes, HTTP 503 remains mandatory.
 
 ## Confirmed sandbox API contract
 
