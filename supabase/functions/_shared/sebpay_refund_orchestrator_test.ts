@@ -1,0 +1,138 @@
+import {
+  reconcileSebPayRefundEvent,
+  type SebPayOrchestrationConfig,
+} from "./sebpay_refund_orchestrator.ts";
+import { parseSebPayRefundEvent } from "./sebpay_refund_webhook.ts";
+
+const encoder = new TextEncoder();
+const config: SebPayOrchestrationConfig = {
+  supabaseUrl: "https://project.example.supabase.co",
+  serviceRoleKey: "service-role-test-only",
+  providerAccountId: "11111111-1111-4111-8111-111111111111",
+  publicKey: "pk_test_synthetic",
+  secretKey: "sk_test_synthetic",
+};
+
+function event(checkoutSessionId?: string) {
+  return parseSebPayRefundEvent(encoder.encode(JSON.stringify({
+    event_id: "evt_sandbox_orchestration_01",
+    event: "refund.approved",
+    transaction_id: "sebpay_refund_01",
+    external_reference: "NOVA-ORDER-01",
+    status: "approved",
+    amount: 250,
+    currency: "XAF",
+    ...(checkoutSessionId ? { checkout_session_id: checkoutSessionId } : {}),
+    refund: {
+      original_transaction_id: "sebpay_payment_01",
+      original_external_reference: "NOVA-ORDER-01",
+      reason: "customer_request",
+      payment_refund: { status: "partial", amount: 250, currency: "XAF" },
+    },
+  })));
+}
+
+function dbRows(table: string): unknown[] {
+  if (table === "provider_accounts") return [{
+    id: config.providerAccountId, provider_code: "sebpay", environment: "test", active: true,
+  }];
+  if (table === "refunds") return [{
+    id: "22222222-2222-4222-8222-222222222222",
+    transaction_id: "33333333-3333-4333-8333-333333333333",
+    provider_account_id: config.providerAccountId,
+    provider_refund_id: "sebpay_refund_01",
+    amount_minor: 250,
+    currency: "XAF",
+    status: "pending",
+  }];
+  if (table === "transactions") return [{
+    id: "33333333-3333-4333-8333-333333333333",
+    order_id: "44444444-4444-4444-8444-444444444444",
+    provider_account_id: config.providerAccountId,
+    provider_transaction_id: "sebpay_payment_01",
+    amount_minor: 1000,
+    currency: "XAF",
+    status: "succeeded",
+  }];
+  if (table === "orders") return [{
+    id: "44444444-4444-4444-8444-444444444444",
+    provider_account_id: config.providerAccountId,
+    provider_code: "sebpay",
+    provider_reference: "NOVA-ORDER-01",
+    provider_payment_kind: "checkout",
+    provider_checkout_session_id: "trusted-session-01",
+    amount_minor: 1000,
+    currency: "XAF",
+    status: "paid",
+  }];
+  throw new Error("unexpected table " + table);
+}
+
+function successfulFetcher(options: { missingRefund?: boolean; wrongPayment?: boolean } = {}) {
+  let rpcCalls = 0;
+  let checkoutLookup = "";
+  const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input));
+    if (url.hostname === "api.sandbox.sebpay.africa") {
+      checkoutLookup = url.pathname;
+      return new Response(JSON.stringify({
+        success: true,
+        data: {
+          transaction_id: options.wrongPayment ? "different-payment" : "sebpay_payment_01",
+          transaction_status: "approved",
+          external_reference: "NOVA-ORDER-01",
+          amount: 1000,
+          currency: "XAF",
+          refund: { status: "partial", amount: 250, currency: "XAF" },
+        },
+      }), { status: 200 });
+    }
+    const table = url.pathname.split("/").pop() ?? "";
+    if (table === "process_verified_sebpay_refund_event_v2") {
+      rpcCalls++;
+      if (init?.method !== "POST") throw new Error("RPC must be POST");
+      return new Response(JSON.stringify({ status: "processed", reconciled: true }), { status: 200 });
+    }
+    const rows = options.missingRefund && table === "refunds" ? [] : dbRows(table);
+    return new Response(JSON.stringify(rows), { status: 200 });
+  };
+  return { fetcher, get rpcCalls() { return rpcCalls; }, get checkoutLookup() { return checkoutLookup; } };
+}
+
+Deno.test("reconciles only after trusted local identity and sandbox snapshot match", async () => {
+  const mock = successfulFetcher();
+  const raw = encoder.encode('{"synthetic":"signed-event"}');
+  const result = await reconcileSebPayRefundEvent(event(), raw, config, { fetcher: mock.fetcher });
+  if (result.status !== "processed" || mock.rpcCalls !== 1) {
+    throw new Error("fully reconciled event must call RPC exactly once");
+  }
+  if (!mock.checkoutLookup.endsWith("/checkout/sessions/trusted-session-01")) {
+    throw new Error("checkout lookup must use persisted local session, not webhook input");
+  }
+});
+
+Deno.test("does not call RPC when provider original payment differs", async () => {
+  const mock = successfulFetcher({ wrongPayment: true });
+  let rejected = false;
+  try {
+    await reconcileSebPayRefundEvent(event(), encoder.encode("{}"), config, { fetcher: mock.fetcher });
+  } catch {
+    rejected = true;
+  }
+  if (!rejected || mock.rpcCalls !== 0) {
+    throw new Error("payment mismatch must fail closed before RPC");
+  }
+});
+
+Deno.test("does not call RPC when refund has no account-scoped local match", async () => {
+  const mock = successfulFetcher({ missingRefund: true });
+  let rejected = false;
+  try {
+    await reconcileSebPayRefundEvent(event(), encoder.encode("{}"), config, { fetcher: mock.fetcher });
+  } catch {
+    rejected = true;
+  }
+  if (!rejected || mock.rpcCalls !== 0) {
+    throw new Error("unmatched refund must fail closed before RPC");
+  }
+});
