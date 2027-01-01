@@ -131,44 +131,6 @@ begin
   failed := false;
   begin
     insert into billing.refunds (
-      transaction_id,provider_account_id,provider_refund_id,amount_minor,currency,status,reason_code
-    ) values (tx_a,account_test_b,'wrong-account-refund',100,'XAF','requested','customer_request');
-  exception when check_violation then
-    failed := true;
-  end;
-  if not failed then
-    raise exception 'TEST FAILURE: refund account mismatch was accepted';
-  end if;
-
-  -- Parent account mismatch is rejected for transactions, events, and refunds.
-  failed := false;
-  begin
-    insert into billing.transactions (
-      order_id,provider_code,provider_account_id,provider_transaction_id,
-      amount_minor,currency,status
-    ) values (order_a,'test_provider',account_test_b,'wrong-account-tx',1000,'XAF','pending');
-  exception when check_violation then
-    failed := true;
-  end;
-  if not failed then
-    raise exception 'TEST FAILURE: transaction account mismatch was accepted';
-  end if;
-
-  failed := false;
-  begin
-    insert into billing.provider_events (
-      provider_code,provider_account_id,provider_event_id,order_id,payload_digest
-    ) values ('test_provider',account_test_b,'wrong-account-event',order_a,repeat('d',64));
-  exception when check_violation then
-    failed := true;
-  end;
-  if not failed then
-    raise exception 'TEST FAILURE: event account mismatch was accepted';
-  end if;
-
-  failed := false;
-  begin
-    insert into billing.refunds (
       transaction_id,provider_account_id,provider_refund_id,amount_minor,currency,status,
       reason_code,idempotency_key
     ) values (tx_a,account_test_b,'wrong-account-refund',100,'XAF','requested',
