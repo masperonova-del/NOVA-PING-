@@ -630,8 +630,8 @@ def seed_c10_case(label):
        where id='{order}' and status='pending';
       insert into billing.subscriptions(
         id,user_id,plan_id,source_order_id,status,starts_at,ends_at
-      ) select '{subscription}',user_id,plan_id,id,'active',clock_timestamp(),
-               clock_timestamp()+make_interval(days=>duration_days_snapshot::integer)
+      ) select '{subscription}',user_id,plan_id,id,'active',now(),
+               now()+make_interval(days=>duration_days_snapshot::integer)
           from billing.orders where id='{order}';
       insert into billing.refunds(
         id,transaction_id,idempotency_key,amount_minor,currency,status,reason_code

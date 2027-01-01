@@ -1,0 +1,54 @@
+name: SebPay webhook verifier tests
+
+on:
+  push:
+    branches:
+      - feature/sebpay-refund-webhook-sandbox-v1
+      - fix/sebpay-webhook-typecheck-v1
+      - test/sebpay-webhook-http-handler-v1
+    paths:
+      - "supabase/functions/_shared/sebpay_refund_webhook.ts"
+      - "supabase/functions/_shared/sebpay_refund_webhook_test.ts"
+      - "supabase/functions/_shared/sebpay_sandbox_api.ts"
+      - "supabase/functions/_shared/sebpay_sandbox_api_test.ts"
+      - "supabase/functions/_shared/sebpay_refund_orchestrator.ts"
+      - "supabase/functions/_shared/sebpay_refund_orchestrator_test.ts"
+      - "supabase/functions/sebpay-refund-webhook/**"
+      - "supabase/functions/_shared/sebpay_refund_webhook_handler.ts"
+      - "supabase/functions/_shared/sebpay_refund_webhook_handler_test.ts"
+      - ".github/workflows/sebpay-webhook-verifier.yml"
+  pull_request:
+    branches:
+      - feature/refund-webhook-contract-rpe-v1
+      - feature/sebpay-refund-webhook-sandbox-v1
+      - fix/sebpay-webhook-typecheck-v1
+      - test/sebpay-webhook-http-handler-v1
+    paths:
+      - "supabase/functions/_shared/sebpay_refund_webhook.ts"
+      - "supabase/functions/_shared/sebpay_refund_webhook_test.ts"
+      - "supabase/functions/_shared/sebpay_sandbox_api.ts"
+      - "supabase/functions/_shared/sebpay_sandbox_api_test.ts"
+      - "supabase/functions/sebpay-refund-webhook/**"
+      - "supabase/functions/_shared/sebpay_refund_orchestrator.ts"
+      - "supabase/functions/_shared/sebpay_refund_orchestrator_test.ts"
+      - ".github/workflows/sebpay-webhook-verifier.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verifier-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check webhook handler and test modules
+        run: deno check supabase/functions/sebpay-refund-webhook/index.ts supabase/functions/_shared/sebpay_refund_webhook_handler_test.ts supabase/functions/_shared/sebpay_refund_webhook_test.ts supabase/functions/_shared/sebpay_sandbox_api_test.ts supabase/functions/_shared/sebpay_refund_orchestrator_test.ts
+      - name: Run isolated signature, payload, sandbox API, and orchestration tests
+        run: deno test --no-check supabase/functions/_shared/sebpay_refund_webhook_handler_test.ts supabase/functions/_shared/sebpay_refund_webhook_test.ts supabase/functions/_shared/sebpay_sandbox_api_test.ts supabase/functions/_shared/sebpay_refund_orchestrator_test.ts

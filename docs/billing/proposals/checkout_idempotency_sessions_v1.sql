@@ -7,6 +7,7 @@ begin;
 do $test$
 declare
   test_user uuid := pg_catalog.gen_random_uuid();
+  provider_account_id_value uuid := pg_catalog.gen_random_uuid();
   plan_id_value uuid;
   order_id_value uuid := pg_catalog.gen_random_uuid();
   session_one uuid;
@@ -25,6 +26,12 @@ begin
 
   select id into strict plan_id_value
     from billing.plans where code = 'weekly';
+
+  insert into billing.provider_accounts (
+    id, provider_code, environment, account_key, active
+  ) values (
+    provider_account_id_value, 'test_provider', 'test', 'merchant_sandbox_01', true
+  );
 
   insert into billing.orders (
     id, user_id, plan_id, plan_code_snapshot, duration_days_snapshot,
@@ -58,6 +65,18 @@ begin
      or session_row.status <> 'creating'
      or length(session_row.provider_idempotency_key) < 16 then
     raise exception 'TEST FAILURE: first attempt fields are invalid';
+  end if;
+
+  if not exists (
+    select 1 from billing.orders o
+     where o.id = order_id_value
+       and o.provider_code = 'test_provider'
+       and o.provider_account_key = 'merchant_sandbox_01'
+       and o.provider_environment = 'sandbox'
+       and o.provider_account_id = provider_account_id_value
+       and o.provider_reference like 'NOVA-%'
+  ) then
+    raise exception 'TEST FAILURE: order was not bound to canonical provider account and stable external reference';
   end if;
 
   -- Session identity cannot be rewritten.
@@ -111,11 +130,10 @@ begin
   -- A provider event must point to the exact matching order/provider/session.
   insert into billing.provider_events (
     provider_code, provider_event_id, order_id, checkout_session_id,
-    provider_account_key, provider_environment,
-    payload_digest, processing_status
+    provider_account_id, payload_digest, processing_status
   ) values (
     'test_provider', 'checkout-session-event-001', order_id_value,
-    session_one, 'merchant_sandbox_01', 'sandbox', repeat('b', 64), 'received'
+    session_one, provider_account_id_value, repeat('b', 64), 'received'
   );
 
   begin

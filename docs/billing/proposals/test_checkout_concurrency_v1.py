@@ -42,17 +42,28 @@ def fixture_order(status="created", idem=None, expires_seconds=1800):
             cur.execute("select id from billing.plans where code='weekly'")
             plan_id = cur.fetchone()[0]
             cur.execute(
+                """insert into billing.provider_accounts
+                   (provider_code,environment,account_key,active)
+                   values (%s,'test',%s,true)
+                   on conflict (provider_code,environment,account_key)
+                   do update set active=true
+                   returning id""",
+                (PROVIDER, ACCOUNT),
+            )
+            provider_account_id = cur.fetchone()[0]
+            cur.execute(
                 """insert into billing.orders
                    (id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,
                     market_code,currency,amount_minor,status,idempotency_key,
                     request_fingerprint_version,request_fingerprint,
                     provider_code,provider_account_key,provider_environment,
-                    created_at,expires_at)
-                   values (%s,%s,%s,'weekly',7,'GA','XAF',1000,%s,%s,1,%s,%s,%s,%s,
+                    provider_account_id,created_at,expires_at)
+                   values (%s,%s,%s,'weekly',7,'GA','XAF',1000,%s,%s,1,%s,%s,%s,%s,%s,
                            now() + (case when %s < 0 then (%s - 1) else 0 end) * interval '1 second',
                            now() + (%s * interval '1 second'))""",
                 (order_id, user_id, plan_id, status, idem, uuid.uuid4().hex * 2,
-                 PROVIDER, ACCOUNT, 'sandbox', expires_seconds, expires_seconds, expires_seconds),
+                 PROVIDER, ACCOUNT, 'sandbox', provider_account_id,
+                 expires_seconds, expires_seconds, expires_seconds),
             )
     return user_id, order_id, idem
 
@@ -239,12 +250,16 @@ def test_cks07():
         conn.execute("update billing.checkout_sessions set status='expired' where id=%s", (first,))
     second = reserve(order_id)
     with connect() as conn:
+        provider_account_id = conn.execute(
+            "select provider_account_id from billing.orders where id=%s",
+            (order_id,),
+        ).fetchone()[0]
         conn.execute(
             """insert into billing.provider_events
                (provider_code,provider_event_id,order_id,checkout_session_id,
-                provider_account_key,provider_environment,payload_digest,processing_status)
-               values (%s,%s,%s,%s,%s,'sandbox',%s,'received')""",
-            (PROVIDER, f"late-{uuid.uuid4().hex}", order_id, first, ACCOUNT, "c" * 64),
+                provider_account_id,payload_digest,processing_status)
+               values (%s,%s,%s,%s,%s,%s,'received')""",
+            (PROVIDER, f"late-{uuid.uuid4().hex}", order_id, first, provider_account_id, "c" * 64),
         )
         bound = conn.execute(
             "select checkout_session_id from billing.provider_events where order_id=%s",
@@ -419,11 +434,14 @@ def test_cks11():
 
 
 if __name__ == "__main__":
+    # CKS-08 is the separate verified-capture/finalizer scenario. It depends
+    # on the proof-ledger proposal, which is intentionally not part of this
+    # focused checkout-reservation validation run.
     tests = [
         test_cks01, test_cks02, test_cks03, test_cks04,
-        test_cks05, test_cks06, test_cks07, test_cks08,
+        test_cks05, test_cks06, test_cks07,
         test_cks09, test_cks10, test_cks11,
     ]
     for test in tests:
         test()
-    print("PASS: all eleven multi-connection checkout concurrency/recovery scenarios")
+    print("PASS: all ten multi-connection checkout reservation/recovery scenarios")
