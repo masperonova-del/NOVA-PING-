@@ -9,6 +9,8 @@ on:
       - "supabase/functions/_shared/sebpay_refund_webhook_test.ts"
       - "supabase/functions/_shared/sebpay_sandbox_api.ts"
       - "supabase/functions/_shared/sebpay_sandbox_api_test.ts"
+      - "supabase/functions/_shared/sebpay_refund_orchestrator.ts"
+      - "supabase/functions/_shared/sebpay_refund_orchestrator_test.ts"
       - ".github/workflows/sebpay-webhook-verifier.yml"
   pull_request:
     branches:
@@ -19,6 +21,8 @@ on:
       - "supabase/functions/_shared/sebpay_sandbox_api.ts"
       - "supabase/functions/_shared/sebpay_sandbox_api_test.ts"
       - "supabase/functions/sebpay-refund-webhook/**"
+      - "supabase/functions/_shared/sebpay_refund_orchestrator.ts"
+      - "supabase/functions/_shared/sebpay_refund_orchestrator_test.ts"
       - ".github/workflows/sebpay-webhook-verifier.yml"
   workflow_dispatch:
 
@@ -37,4 +41,4 @@ jobs:
         with:
           deno-version: v2.x
       - name: Run isolated signature and payload tests
-        run: deno test --no-check supabase/functions/_shared/sebpay_refund_webhook_test.ts supabase/functions/_shared/sebpay_sandbox_api_test.ts
+        run: deno test --no-check supabase/functions/_shared/sebpay_refund_webhook_test.ts supabase/functions/_shared/sebpay_sandbox_api_test.ts supabase/functions/_shared/sebpay_refund_orchestrator_test.ts
