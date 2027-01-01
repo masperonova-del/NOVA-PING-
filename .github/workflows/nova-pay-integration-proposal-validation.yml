@@ -1,0 +1,153 @@
+name: NOVA PAY Integration Proposal Validation
+
+on:
+  push:
+    branches:
+      - integration/novaping-sebpay-checkout-v1
+    paths:
+      - "docs/billing/proposals/**"
+      - "supabase/functions/billing-create-order/**"
+      - ".github/workflows/nova-pay-integration-proposal-validation.yml"
+  workflow_dispatch:
+
+# Proposal validation only; never connects to live Supabase.
+# Financial reconciliation fixtures are synthetic and use disposable PostgreSQL only.
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-17-proposal-validation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nova_pay_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nova_pay_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: nova_pay_test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Deno for Edge Function type-check
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: 2.9.10
+
+      - name: Type-check authenticated create-order Edge Function
+        run: |
+          deno check --no-lock supabase/functions/billing-create-order/index.ts
+
+      - name: Bootstrap minimal Supabase-compatible auth roles
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create schema auth;
+          create table auth.users (
+            id uuid primary key,
+            aud text,
+            role text,
+            email text unique,
+            encrypted_password text,
+            email_confirmed_at timestamptz,
+            created_at timestamptz,
+            updated_at timestamptz
+          );
+          create or replace function auth.uid()
+          returns uuid
+          language sql
+          stable
+          as $$
+            select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+          $$;
+          SQL
+
+      - name: Apply the seven existing Billing migrations to disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          for migration in supabase/migrations/*.sql; do
+            echo "::group::Applying $migration"
+            psql -v ON_ERROR_STOP=1 -f "$migration"
+            echo "::endgroup::"
+          done
+
+      - name: Apply proposed checkout idempotency/session migration (proposal copy only)
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_checkout_idempotency_sessions_v1.sql
+
+      - name: Apply W-01 create-order proposal (proposal copy only)
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20270101_create_order_v1.sql
+
+      - name: Apply payment proof ledger proposal (proposal copy only)
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_payment_proof_ledger_v1.sql
+
+      - name: Apply event processing and reconciliation proposal (proposal copy only)
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_event_processing_reconciliation_v1.sql
+
+      - name: Run checkout idempotency/session SQL regression suite
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/checkout_idempotency_sessions_v1.sql
+
+      - name: Run payment proof ledger SQL regression suite
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/payment_proof_ledger_v1.sql
+
+      - name: Run event processing and reconciliation SQL regression suite
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/event_processing_reconciliation_v1.sql
+
+      - name: Apply financial reconciliation evidence proposal (proposal copy only)
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_financial_reconciliation_evidence_v1.sql
+
+      - name: Run financial reconciliation evidence SQL regression suite
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/financial_reconciliation_evidence_v1.sql
+
+      - name: Apply atomic verified-capture finalizer proposal (proposal copy only)
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_atomic_verified_capture_finalizer_v1.sql
+
+      - name: Install disposable PostgreSQL test client
+        run: |
+          python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4"
+
+      - name: Run W-01 create-order acceptance suite
+        run: |
+          python docs/billing/proposals/test_create_order_v1.py
+
+      - name: Run eleven independent-connection concurrency and recovery scenarios
+        run: |
+          python docs/billing/proposals/test_checkout_concurrency_v1.py
+
+      - name: Run independent-connection verified-capture finalizer tests
+        run: |
+          python docs/billing/proposals/test_atomic_verified_capture_finalizer_v1.py
+
+      - name: Run negative verified-capture evidence tests
+        run: |
+          python docs/billing/proposals/test_atomic_verified_capture_negative_evidence_v1.py
+
+      - name: Report validation scope
+        run: |
+          echo "PASS: existing Billing migrations + W-01 create-order, checkout, payment-proof, event-processing, financial-reconciliation and atomic-finalizer proposal migrations + SQL regressions + W-01, checkout, finalizer concurrency/recovery and negative-evidence tests completed on disposable PostgreSQL 17."
+          echo "This job does not connect to Supabase and does not execute provider/payment operations. Passing tests do not certify production readiness or provider authenticity."
