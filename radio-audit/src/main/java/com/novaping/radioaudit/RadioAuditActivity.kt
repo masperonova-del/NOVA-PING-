@@ -169,7 +169,8 @@ class RadioAuditActivity : Activity() {
                     diagnostics.text = diagnostics.text.toString().substringBefore("\nCallbacks Android :") +
                         "\nCallbacks Android : ${callbackDiagnostics.callbackCount}" +
                         "\nDélai du premier callback : ${callbackDiagnostics.firstCallbackDelayMs} ms" +
-                        "\nIntervalle précédent : ${callbackDiagnostics.lastCallbackIntervalMs?.let { "$it ms" } ?: "—"}"
+                        "\nIntervalle précédent : ${callbackDiagnostics.lastCallbackIntervalMs?.let { "$it ms" } ?: "—"}" +
+                        "\nIntervalle maximum observé : ${callbackDiagnostics.longestCallbackIntervalMs?.let { "$it ms" } ?: "—"}"
                 }
                 val value = reading.level
                 level.text = value?.let { "$it / 4" } ?: "Indisponible"
