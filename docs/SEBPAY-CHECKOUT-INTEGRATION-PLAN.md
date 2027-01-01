@@ -1,6 +1,6 @@
 # SebPay checkout integration — implementation gate
 
-**Status:** audit and implementation plan only. No checkout endpoint or payment producer is implemented by this document.
+**Status:** audit and implementation plan only. No checkout endpoint or payment producer is implemented by this document. Last official-doc review: 2027-01-01.
 **Target branch:** `feature/sebpay-refund-webhook-sandbox-v1`
 **Scope:** sandbox-only design for NOVA PING Billing in Gabon (GA/XAF).
 
@@ -55,9 +55,9 @@ The current official v2 hosted-checkout page documents:
 - `GET /checkout/sessions/{id_or_reference}` returns `transaction_id`, `transaction_status`, amount, currency and external reference; only `transaction_status='approved'` is paid. A client return URL is not proof of payment.
 - Gabon is listed as active with currency XAF.
 
-**Critical unresolved contradiction in SebPay's own current docs:** the v2 checkout page and authentication examples specify `https://newapi.sebpay.bj/api/v1/checkout/sessions`, while the current concepts page identifies the sandbox base as `https://api.sandbox.sebpay.africa/api/v1` and live as `https://api.sebpay.africa/api/v1`. The docs explain that `pk_test_` keys select sandbox, but do not explicitly state the v2 `newapi.sebpay.bj` sandbox routing or show the equivalent sandbox v2 base URL. The existing refund adapter pins the older `api.sandbox.sebpay.africa` host. We must not guess whether v2 endpoints are available at that host, whether `newapi.sebpay.bj` routes by key prefix, or whether the two hosts expose identical API versions.
+**Remaining REST-host ambiguity:** the v2 checkout page says the official SDK automatically chooses sandbox for `pk_test_` keys and live for `pk_live_` keys, but those SDK packages are not yet published. Its raw REST examples hardcode `https://newapi.sebpay.bj/api/v1/checkout/sessions`. Separately, the concepts page identifies `https://api.sandbox.sebpay.africa/api/v1` as the sandbox base and `https://api.sebpay.africa/api/v1` as live. The docs do not explicitly map the raw v2 checkout endpoints onto the concepts-page sandbox host, nor explicitly state whether `newapi.sebpay.bj` routes by key prefix. The existing refund adapter pins the older sandbox host. We must not guess whether v2 checkout endpoints are deployed at that host or whether the two hosts expose equivalent API versions.
 
-Before writing the payment producer, obtain an explicit provider confirmation of the v2 sandbox base URL and the expected `pk_test_` / `sk_test_` behavior for both POST and GET checkout-session endpoints. Until then, no HTTP call or host change is safe.
+Before writing a network-enabled payment producer, obtain an explicit provider confirmation of the v2 REST sandbox base URL and the expected `pk_test_` / `sk_test_` behavior for both POST and GET checkout-session endpoints. Until then, no HTTP call or host change is safe. The official docs list `support@sebpay.africa` for technical questions; any merchant-account, eligibility, or live-payment arrangements must be handled by an authorized adult, not by a minor.
 
 Other implementation dependencies:
 - Decide and test the database transaction/recovery design for provider timeouts.
