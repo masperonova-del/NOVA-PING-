@@ -8,7 +8,9 @@ language plpgsql
 set search_path = pg_catalog
 as $function$
 begin
-  if old.status = 'paid' and new.status = 'refunded' then
+  if old.status = 'paid'
+     and new.status = 'refunded'
+     and new.id::text = current_setting('billing.test_fail_order_id', true) then
     raise exception 'injected test-only order finalization failure'
       using errcode = '23514';
   end if;
@@ -359,6 +361,7 @@ begin
     'pending','test_rollback','refund-rpc-idempotency-rollback-01'
   );
 
+  perform set_config('billing.test_fail_order_id', order_rollback::text, true);
   failed := false;
   begin
     perform billing.process_verified_refund_provider_event_v1(
