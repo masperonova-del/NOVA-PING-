@@ -177,4 +177,79 @@ begin
 end;
 $test$;
 
+rollback;  -- Parent account mismatch is rejected for transactions, events, and refunds.
+  failed := false;
+  begin
+    insert into billing.transactions (
+      order_id,provider_code,provider_account_id,provider_transaction_id,
+      amount_minor,currency,status
+    ) values (order_a,'test_provider',account_test_b,'wrong-account-tx',1000,'XAF','pending');
+  exception when check_violation then
+    failed := true;
+  end;
+  if not failed then
+    raise exception 'TEST FAILURE: transaction account mismatch was accepted';
+  end if;
+
+  failed := false;
+  begin
+    insert into billing.provider_events (
+      provider_code,provider_account_id,provider_event_id,order_id,payload_digest
+    ) values ('test_provider',account_test_b,'wrong-account-event',order_a,repeat('d',64));
+  exception when check_violation then
+    failed := true;
+  end;
+  if not failed then
+    raise exception 'TEST FAILURE: event account mismatch was accepted';
+  end if;
+
+  failed := false;
+  begin
+    insert into billing.refunds (
+      transaction_id,provider_account_id,provider_refund_id,amount_minor,currency,status,reason_code
+    ) values (tx_a,account_test_b,'wrong-account-refund',100,'XAF','requested','customer_request');
+  exception when check_violation then
+    failed := true;
+  end;
+  if not failed then
+    raise exception 'TEST FAILURE: refund account mismatch was accepted';
+  end if;
+
+  -- A binding cannot be changed after it has been assigned.
+  failed := false;
+  begin
+    update billing.orders set provider_account_id=account_test_b where id=order_a;
+  exception when check_violation then
+    failed := true;
+  end;
+  if not failed then
+    raise exception 'TEST FAILURE: immutable order account binding was changed';
+  end if;
+
+  -- Same event ID within the same account must still be rejected.
+  failed := false;
+  begin
+    insert into billing.provider_events (
+      provider_code,provider_account_id,provider_event_id,payload_digest
+    ) values ('test_provider',account_test_a,'same-provider-event',repeat('e',64));
+  exception when unique_violation then
+    failed := true;
+  end;
+  if not failed then
+    raise exception 'TEST FAILURE: duplicate event ID in one account was accepted';
+  end if;
+
+  -- Registry uniqueness separates test/live and distinct merchant accounts.
+  if (select count(*) from billing.provider_accounts
+       where provider_code='test_provider') <> 3 then
+    raise exception 'TEST FAILURE: provider account registry fixture count mismatch';
+  end if;
+
+  raise notice 'PASS: provider references, transaction IDs, event IDs and refund IDs are account-scoped';
+  raise notice 'PASS: test/live and merchant account identities remain isolated';
+  raise notice 'PASS: legacy unbound identities retain global uniqueness; account-bound identities are scoped';
+  raise notice 'PASS: cross-table account mismatches and binding rewrites are rejected';
+end;
+$test$;
+
 rollback;
