@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - docs/nova-pay-server-contract-v1
+      - feature/nova-pay-refund-webhook-v1
     paths:
       - "docs/billing/proposals/**"
       - "supabase/functions/billing-create-order/**"
@@ -98,6 +99,14 @@ jobs:
       - name: Apply payment proof ledger proposal (proposal copy only)
         run: |
           psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_payment_proof_ledger_v1.sql
+
+      - name: Apply refund provider identity scope proposal (proposal copy only)
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20270101_refund_provider_identity_scope_v1.sql
+
+      - name: Run refund provider identity scope SQL regression suite
+        run: |
+          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/refund_provider_identity_scope_v1.sql
 
       - name: Apply event processing and reconciliation proposal (proposal copy only)
         run: |
