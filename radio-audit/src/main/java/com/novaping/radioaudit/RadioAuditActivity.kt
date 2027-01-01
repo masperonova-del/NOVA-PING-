@@ -26,6 +26,8 @@ class RadioAuditActivity : Activity() {
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
     private var collector: RadioSignalCollector? = null
+    // Reject queued readings from a collection that has already stopped or been replaced.
+    private var collectionSessionId = 0L
     private var sampleCount = 0
     private var callbackDiagnostics = RadioCallbackDiagnostics.empty()
     private var collectionStartedAtElapsedMs = 0L
@@ -155,9 +157,11 @@ class RadioAuditActivity : Activity() {
         stopButton.isEnabled = true
 
         val instance = RadioSignalCollector(this)
+        val sessionId = ++collectionSessionId
         collector = instance
         val result = instance.start { reading ->
             runOnUiThread {
+                if (sessionId != collectionSessionId || collector !== instance) return@runOnUiThread
                 sampleCount += 1
                 if (reading.availability == RadioSignalReading.Availability.AVAILABLE && reading.receivedAtElapsedMs != null) {
                     callbackDiagnostics = callbackDiagnostics.record(reading.receivedAtElapsedMs, collectionStartedAtElapsedMs)
@@ -259,6 +263,7 @@ class RadioAuditActivity : Activity() {
     }
 
     private fun finishFailedStart(instance: RadioSignalCollector) {
+        collectionSessionId += 1
         instance.close()
         if (collector === instance) collector = null
         startButton.isEnabled = true
@@ -266,6 +271,7 @@ class RadioAuditActivity : Activity() {
     }
 
     private fun stopCollection(message: String) {
+        collectionSessionId += 1
         mainHandler.removeCallbacks(callbackTimeout)
         collector?.close()
         collector = null
