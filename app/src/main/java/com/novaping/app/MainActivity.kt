@@ -1775,11 +1775,6 @@ class MainActivity : Activity() {
         // requests the live endpoint snapshot after the UI state has been applied.
     }
 
-    override fun onDestroy() {
-        resumeRefreshExecutor.shutdownNow()
-        super.onDestroy()
-    }
-
     override fun onPause() {
         if (codmPingReceiverRegistered) {
             unregisterReceiver(codmPingReceiver)
@@ -4263,6 +4258,7 @@ class MainActivity : Activity() {
             wifiScanReceiverRegistered = false
         }
 
+        resumeRefreshExecutor.shutdownNow()
         executor.shutdownNow()
         super.onDestroy()
     }
