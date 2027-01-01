@@ -32,7 +32,7 @@ def scalar(sql):
     return run(sql, "refund_rpc_rpe15_probe").stdout.strip().splitlines()[-1]
 
 
-def wait_for_lock(app, timeout=10):
+def wait_for_lock(app, proc=None, timeout=10):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         count = scalar(
@@ -41,8 +41,23 @@ def wait_for_lock(app, timeout=10):
         )
         if count != "0":
             return
+        if proc is not None and proc.poll() is not None:
+            out, err = proc.communicate()
+            raise RuntimeError(f"RPE-15: {app} exited before lock wait: {out} {err}")
         time.sleep(0.05)
-    raise RuntimeError(f"RPE-15: {app} never blocked on the expected database lock")
+    details = scalar(
+        "select coalesce(state,'') || ':' || coalesce(wait_event_type,'') || ':' || "
+        "coalesce(wait_event,'') || ':' || left(query,180) "
+        f"from pg_stat_activity where application_name='{app}'"
+    )
+    controller_locks = scalar(
+        "select count(*) from pg_locks l join pg_stat_activity a on a.pid=l.pid "
+        "where a.application_name='refund_rpc_rpe15_gate_controller' "
+        "and l.locktype='advisory' and l.granted"
+    )
+    raise RuntimeError(
+        f"RPE-15: {app} never blocked; activity={details!r}; controller_locks={controller_locks}"
+    )
 
 
 def seed_case(label, refund_amounts):
@@ -136,6 +151,13 @@ def start_controller():
     proc.stdin.write(f"select pg_advisory_lock({GATE});\n\\echo RPE15_GATE_HELD\n")
     proc.stdin.flush()
     read_marker(proc, "RPE15_GATE_HELD")
+    held = scalar(
+        "select count(*) from pg_locks l join pg_stat_activity a on a.pid=l.pid "
+        "where a.application_name='refund_rpc_rpe15_gate_controller' "
+        "and l.locktype='advisory' and l.granted"
+    )
+    if held != "1":
+        raise RuntimeError(f"RPE-15: controller did not retain its advisory gate: {held}")
     return proc
 
 
@@ -209,13 +231,13 @@ def race_pair(label, case, first_refund, second_refund, same_event):
         f"{label}_worker_a", case["account_id"], first_event, first_digest,
         first_refund["provider_refund_id"]
     )
-    wait_for_lock(f"{label}_worker_a")
+    wait_for_lock(f"{label}_worker_a", first)
     second = start_second_worker(
         f"{label}_worker_b", case["account_id"], second_event, second_digest,
         first_refund["provider_refund_id"] if same_event else second_refund["provider_refund_id"]
     )
 
-    wait_for_lock(f"{label}_worker_b")
+    wait_for_lock(f"{label}_worker_b", second)
     release_controller(gate)
     first_out, _ = finish(first)
     second_out, _ = finish(second)
