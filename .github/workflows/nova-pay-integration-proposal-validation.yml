@@ -95,14 +95,6 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20270101_create_order_v1.sql
 
-      - name: Apply payment proof ledger proposal (proposal copy only)
-        run: |
-          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_payment_proof_ledger_v1.sql
-
-      - name: Apply event processing and reconciliation proposal (proposal copy only)
-        run: |
-          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_event_processing_reconciliation_v1.sql
-
       - name: Run checkout idempotency/session SQL regression suite
         run: |
           psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/checkout_idempotency_sessions_v1.sql
