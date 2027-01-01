@@ -21,7 +21,7 @@ The documented `POST /functions/v1/billing-checkout` in `docs/NOVA-PAY-ARCHITECT
 
 ## 2. Required checkout flow
 
-Implement only after the provider's current sandbox create-payment/hosted-checkout documentation has been revalidated.
+Hosted-checkout v2 request/response fields have now been revalidated against the current official docs (2027-01-01), but implementation remains blocked by an official sandbox-host contradiction described in §4. Do not call either host until SebPay confirms the correct v2 sandbox origin.
 
 1. Require a valid Supabase user session. Derive `user_id` exclusively from the verified JWT; never accept it from request JSON.
 2. Accept only a plan code and an idempotency key. Do not accept client-supplied price, currency, duration, market, provider account, or payment status.
@@ -45,11 +45,23 @@ Implement only after the provider's current sandbox create-payment/hosted-checko
 - Do not allow client-side writes to billing orders, transactions, refunds, or subscriptions.
 - Add tests for duplicate requests, concurrent idempotency, provider timeout/unknown outcome, provider rejection, malformed provider response, collection identity, checkout identity, and cross-account isolation.
 
-## 4. Dependencies before implementation
+## 4. Provider contract revalidation and blockers (2027-01-01)
 
-- Re-read the official SebPay sandbox documentation for payment creation, required fields, response IDs, hosted checkout URL handling, and idempotency guarantees. Do not infer create-payment payloads from refund or lookup endpoints.
+The current official v2 hosted-checkout page documents:
+- `POST /checkout/sessions` with required `amount` (positive), `currency`, and `redirect_url`; optional `external_reference`, `callback_url`, `cancel_url`, `description`, customer fields, and `metadata`.
+- Required server headers `X-Public-Key` and `X-Secret-Key`; checkout sessions are server-only.
+- Response `id` is the provider-issued `checkout_session_id`; `checkout_url` is the hosted navigation URL; the session expires after 30 minutes.
+- `external_reference` with identical parameters is idempotent; changed parameters produce `409 EXTERNAL_REFERENCE_CONFLICT`.
+- `GET /checkout/sessions/{id_or_reference}` returns `transaction_id`, `transaction_status`, amount, currency and external reference; only `transaction_status='approved'` is paid. A client return URL is not proof of payment.
+- Gabon is listed as active with currency XAF.
+
+**Critical unresolved contradiction in SebPay's own current docs:** the v2 checkout page and authentication examples specify `https://newapi.sebpay.bj/api/v1/checkout/sessions`, while the current concepts page identifies the sandbox base as `https://api.sandbox.sebpay.africa/api/v1` and live as `https://api.sebpay.africa/api/v1`. The docs explain that `pk_test_` keys select sandbox, but do not explicitly state the v2 `newapi.sebpay.bj` sandbox routing or show the equivalent sandbox v2 base URL. The existing refund adapter pins the older `api.sandbox.sebpay.africa` host. We must not guess whether v2 endpoints are available at that host, whether `newapi.sebpay.bj` routes by key prefix, or whether the two hosts expose identical API versions.
+
+Before writing the payment producer, obtain an explicit provider confirmation of the v2 sandbox base URL and the expected `pk_test_` / `sk_test_` behavior for both POST and GET checkout-session endpoints. Until then, no HTTP call or host change is safe.
+
+Other implementation dependencies:
 - Decide and test the database transaction/recovery design for provider timeouts.
-- Confirm whether a provider checkout session ID and collection transaction ID are distinct and exactly which response field supplies each.
+- Persist the provider session `id` separately from the eventual payment `transaction_id`; the docs define them as distinct fields.
 - Keep `refund.rejected` aggregate semantics as a separate unresolved webhook gate; do not relax its fail-closed checks to make checkout work.
 
 ## 5. Explicit non-goals
