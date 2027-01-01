@@ -328,6 +328,7 @@ set search_path = pg_catalog
 as $function$
 declare
   target_order billing.orders%rowtype;
+  account_row record;
   active_session_id uuid;
   next_attempt integer;
   new_session_id uuid;
@@ -366,6 +367,28 @@ begin
     raise exception 'invalid provider environment' using errcode = '22023';
   end if;
 
+  -- Resolve the opaque provider account to its immutable Billing account ID.
+  -- The checkout session and order must carry the same merchant identity that
+  -- the refund webhook later uses for account-scoped reconciliation.
+  select a.id, a.provider_code, a.environment, a.account_key, a.active
+    into account_row
+    from billing.provider_accounts a
+   where a.provider_code = p_provider_code
+     and a.account_key = p_provider_account_key
+     and a.environment = case p_provider_environment
+       when 'sandbox' then 'test'
+       when 'production' then 'live'
+     end
+   for share;
+
+  if not found
+     or account_row.active is not true
+     or account_row.provider_code is distinct from p_provider_code
+     or account_row.account_key is distinct from p_provider_account_key then
+    raise exception 'active provider account binding required'
+      using errcode = '23514';
+  end if;
+
   if target_order.request_fingerprint_version is null
      or target_order.request_fingerprint is null then
     raise exception 'order is missing durable checkout request fingerprint'
@@ -385,14 +408,28 @@ begin
       using errcode = '23514';
   end if;
 
-  -- First assignment is serialized by the order row lock. The existing v2
-  -- immutability trigger permits this initial binding but blocks later rewrites.
+  if target_order.provider_account_id is not null
+     and target_order.provider_account_id is distinct from account_row.id then
+    raise exception 'order provider account ID cannot be changed'
+      using errcode = '23514';
+  end if;
+
+  -- First assignment is serialized by the order row lock. Persist both the
+  -- opaque configuration key and the canonical provider_accounts UUID used by
+  -- refund reconciliation. Generate the stable merchant reference once.
   if target_order.provider_code is null
-     or target_order.provider_account_key is null then
+     or target_order.provider_account_key is null
+     or target_order.provider_account_id is null
+     or target_order.provider_reference is null then
     update billing.orders
        set provider_code = p_provider_code,
            provider_account_key = p_provider_account_key,
-           provider_environment = p_provider_environment
+           provider_environment = p_provider_environment,
+           provider_account_id = account_row.id,
+           provider_reference = coalesce(
+             provider_reference,
+             'NOVA-' || pg_catalog.upper(pg_catalog.replace(p_order_id::text, '-', ''))
+           )
      where id = p_order_id;
   end if;
 
