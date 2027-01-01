@@ -176,11 +176,11 @@ def start_first_worker(app, account_id, event_id, digest, provider_refund_id):
         stderr=subprocess.PIPE, text=True, bufsize=1, env=env
     )
     sql = (
-        "begin;\\n"
+        "begin;\n"
         "select billing.process_verified_refund_provider_event_v1("
-        f"'{account_id}','{event_id}','{digest}','{provider_refund_id}','succeeded');\\n"
-        f"select pg_advisory_xact_lock({GATE});\\n"
-        "commit;\\n"
+        f"'{account_id}','{event_id}','{digest}','{provider_refund_id}','succeeded');\n"
+        f"select pg_advisory_xact_lock({GATE});\n"
+        "commit;\n"
     )
     proc.stdin.write(sql)
     proc.stdin.flush()
