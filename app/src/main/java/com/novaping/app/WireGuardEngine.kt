@@ -92,12 +92,12 @@ internal object WireGuardEngine {
                 check(result == Tunnel.State.UP) { "WireGuard n'a pas confirmé l'état actif" }
             }
         } catch (error: Exception) {
-            // setState(UP) can fail after the backend has partially changed state.
-            // Query first, then attempt a bounded synchronous rollback through the same backend.
+            // A failed UP request may leave the backend transitioning. Query its actual
+            // state and request DOWN for every state except an already-confirmed DOWN.
             try {
                 val actualState = activeBackend.getState(tunnel)
                 currentState = actualState
-                if (actualState == Tunnel.State.UP) {
+                if (WireGuardStartPolicy.shouldAttemptRollback(actualState)) {
                     val rollbackState = activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
                     currentState = rollbackState
                     check(rollbackState == Tunnel.State.DOWN) {
@@ -127,11 +127,14 @@ internal object WireGuardEngine {
     }
 }
 
-/** Pure allowlist policy, kept separate so the routing boundary can be unit-tested. */
+/** Pure allowlist and lifecycle policies, kept separate for unit testing. */
 internal object WireGuardStartPolicy {
     fun canProceedAfterHevStop(stopAcknowledgement: String?, anotherVpnActive: Boolean): Boolean =
         stopAcknowledgement == "stopped" && !anotherVpnActive
 
     fun isSingleAppAllowlist(includedApps: Set<String>, ownPackage: String): Boolean =
         includedApps.size == 1 && includedApps.none { it == ownPackage }
+
+    fun shouldAttemptRollback(state: Tunnel.State): Boolean =
+        state != Tunnel.State.DOWN
 }
