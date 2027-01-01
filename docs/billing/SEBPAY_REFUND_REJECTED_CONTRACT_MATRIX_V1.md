@@ -77,3 +77,38 @@ These are implementation constraints, not verified statements about SebPay. The 
 - Agree on terminal versus retryable treatment of `conflict` and `unmatched`.
 - Add tests for confirmed provider shapes and run the TypeScript and SQL suites.
 - Keep all changes on a feature branch and review through a pull request. No merge, deployment or live payment is part of this matrix.
+
+
+## Retry and acknowledgement policy audit (static code review)
+
+### Observed current behavior
+
+| Outcome | SQL / orchestration behavior | HTTP handler behavior | Operational interpretation |
+|---|---|---|---|
+| `processed` | Event persisted as processed | 200 | Acknowledge |
+| `duplicate` | Same event identity and digest already terminal | 200 | Acknowledge |
+| `ignored` | Stale failure after success is persisted as processed/ignored | 200 | Acknowledge |
+| `unmatched` | V1 stores event as failed with `refund_not_correlated`; v1 returns `retryable: true`. The orchestration layer currently reduces this to status `unmatched` and discards the retryable field. | 503 | Retry requested, but retry policy is not represented explicitly in the TypeScript result |
+| `conflict` | V1 stores event as failed with `refund_terminal_conflict`; no retryable flag is returned. A repeat with the same event ID/digest remains eligible for processing and reaches the same conflict branch. | 503 | Repeated delivery can create a retry loop without a state transition or operator resolution |
+| thrown error | Database/provider/validation error is surfaced to the handler as a generic reconciliation failure | 503 | Retryable versus terminal is not distinguished |
+
+### Design recommendation (not implemented)
+
+1. Keep `unmatched` retryable only when the missing local correlation may legitimately appear later (for example, delayed local persistence). Add bounded retry/backoff and an operational alert/dead-letter threshold; do not retry indefinitely.
+2. Treat `conflict` as a durable manual-review condition, not as an ordinary transient failure. Before acknowledging it with HTTP 2xx, persist a dedicated terminal/quarantined event state and enough non-sensitive reason metadata for operators. If the current schema cannot represent that state, design and test the schema change first.
+3. Do not simply change the handler to return 200 for every `conflict`: the current SQL result does not prove that the event has been durably quarantined in a distinct terminal state, and a 2xx could suppress provider retries while leaving the discrepancy operationally invisible.
+4. Do not use HTTP 4xx for a transient `unmatched` condition unless SebPay's retry contract explicitly says it retries that class. Confirm provider retry semantics before final status mapping.
+5. Introduce an explicit result classification such as `retryable`, `terminal_manual_review`, and `acknowledged` only after database state transitions, monitoring, and tests agree. Avoid inferring retryability from an HTTP status alone.
+
+### Required synthetic handler tests
+
+- `unmatched` returns the documented retry response and preserves a retryable classification.
+- `conflict` is not acknowledged until a durable manual-review/quarantine record exists.
+- Replaying a quarantined conflict does not repeat financial mutation and returns the same terminal classification.
+- A transient provider lookup/network failure remains retryable.
+- A permanent identity/digest mismatch is surfaced distinctly and alerted, without leaking internal details to the provider.
+- Verify the actual provider's retry schedule and acknowledgement contract before adopting any HTTP response policy.
+
+### Important boundary
+
+The above is a design assessment based on the current repository code. It is not evidence of SebPay's webhook retry schedule, and it does not establish that SebPay will retry either HTTP 4xx or HTTP 5xx responses.
