@@ -48,9 +48,11 @@ def fixture_order(status="created", idem=None, expires_seconds=1800):
                     request_fingerprint_version,request_fingerprint,
                     provider_code,provider_account_key,provider_environment,
                     created_at,expires_at)
-                   values (%s,%s,%s,'weekly',7,'GA','XAF',1000,%s,%s,1,%s,%s,%s,%s,now(),now()+(%s * interval '1 second'))""",
+                   values (%s,%s,%s,'weekly',7,'GA','XAF',1000,%s,%s,1,%s,%s,%s,%s,
+                           now() + (case when %s < 0 then (%s - 1) else 0 end) * interval '1 second',
+                           now() + (%s * interval '1 second'))""",
                 (order_id, user_id, plan_id, status, idem, uuid.uuid4().hex * 2,
-                 PROVIDER, ACCOUNT, 'sandbox', expires_seconds),
+                 PROVIDER, ACCOUNT, 'sandbox', expires_seconds, expires_seconds, expires_seconds),
             )
     return user_id, order_id, idem
 
