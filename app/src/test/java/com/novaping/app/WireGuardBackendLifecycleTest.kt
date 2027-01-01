@@ -180,5 +180,6 @@ class WireGuardBackendLifecycleTest {
         }.exceptionOrNull()
 
         assertTrue(error is IllegalStateException)
+        assertEquals(listOf("setState:UP", "getState", "setState:DOWN"), backend.calls)
     }
 }
