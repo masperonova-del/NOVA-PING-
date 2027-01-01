@@ -79,10 +79,10 @@ begin
   -- Refund IDs use the same account-scoped identity and must match the transaction account.
   insert into billing.refunds (
     id,transaction_id,provider_account_id,provider_refund_id,amount_minor,currency,
-    status,reason_code,created_at
+    status,reason_code,idempotency_key,created_at
   ) values
-    (refund_a,tx_a,account_test_a,'same-provider-refund',100,'XAF','requested','customer_request',now_value),
-    (refund_b,tx_b,account_test_b,'same-provider-refund',100,'XAF','requested','customer_request',now_value);
+    (refund_a,tx_a,account_test_a,'same-provider-refund',100,'XAF','requested','customer_request','provider-account-refund-a-01',now_value),
+    (refund_b,tx_b,account_test_b,'same-provider-refund',100,'XAF','requested','customer_request','provider-account-refund-b-01',now_value);
 
   -- Legacy unbound identities remain compatible and keep their historical
   -- provider-global uniqueness. The future webhook RPC must reject these rows.
