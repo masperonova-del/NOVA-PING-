@@ -1,16 +1,137 @@
 package com.novaping.app
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.VpnService
+import android.os.Looper
 import com.wireguard.android.backend.GoBackend
+import com.wireguard.android.backend.Tunnel
+import com.wireguard.config.Config
+import java.io.BufferedReader
+import java.io.StringReader
 
 /**
- * Small integration boundary around the maintained WireGuard Android backend.
+ * Exclusive WireGuard backend adapter.
  *
- * Creating the backend loads its native engine. This does not start a VPN,
- * request VPN consent, or route any application traffic.
+ * All start/stop calls must run off the main thread. The supplied configuration
+ * is parsed and retained only in memory; callers must never log or persist it.
  */
 internal object WireGuardEngine {
-    fun detectVersion(context: Context): String {
-        return GoBackend(context.applicationContext).getVersion()
+    private const val TUNNEL_NAME = "NOVA-PING-WireGuard"
+    @Volatile private var currentState: Tunnel.State = Tunnel.State.DOWN
+    private var backend: GoBackend? = null
+
+    private val tunnel = object : Tunnel {
+        override fun getName(): String = TUNNEL_NAME
+        override fun onStateChange(newState: Tunnel.State) {
+            currentState = newState
+        }
     }
+
+    private fun requireWorkerThread() {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Les opérations WireGuard synchrones doivent être exécutées depuis un thread de travail"
+        }
+    }
+
+    fun detectVersion(context: Context): String =
+        GoBackend(context.applicationContext).getVersion()
+
+    fun state(): Tunnel.State = currentState
+
+    @Synchronized
+    fun start(context: Context, configText: String): Tunnel.State {
+        requireWorkerThread()
+        val appContext = context.applicationContext
+        check(VpnService.prepare(appContext) == null) {
+            "Le consentement VPN Android est requis avant le démarrage WireGuard"
+        }
+
+        // Validate the complete profile before stopping the currently active HEV tunnel.
+        // A malformed or unsuitable profile must not interrupt the user's connection.
+        val config = Config.parse(BufferedReader(StringReader(configText)))
+        val includedApps = config.getInterface().getIncludedApplications()
+        check(WireGuardStartPolicy.isSingleAppAllowlist(includedApps, appContext.packageName)) {
+            "La configuration doit cibler une seule application installée et exclure NOVA PING"
+        }
+        check(config.getPeers().size == 1) {
+            "Un seul relais WireGuard est accepté pour ce profil"
+        }
+        val selectedPackage = includedApps.single()
+        try {
+            appContext.packageManager.getApplicationInfo(selectedPackage, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            throw IllegalArgumentException("L'application de jeu configurée n'est pas installée")
+        }
+
+        // Reconcile the cached callback state with the backend before touching HEV.
+        // The backend is authoritative for this process; a failed query must fail closed.
+        val activeBackend = backend ?: GoBackend(appContext).also { backend = it }
+        val backendState = activeBackend.getState(tunnel)
+        currentState = backendState
+        check(backendState == Tunnel.State.DOWN) {
+            "Le tunnel WireGuard est déjà actif selon le backend"
+        }
+
+        // Only a validated profile may request the exclusive HEV -> WireGuard handoff.
+        // Never trust a stale SharedPreferences state as proof that HEV released Android's VPN slot.
+        val hevStopState = NovaVpnService.requestStopAndAwait(appContext)
+        val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val anotherVpnOwnsNetwork = connectivity.allNetworks.any { network ->
+            connectivity.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        check(WireGuardStartPolicy.canProceedAfterHevStop(hevStopState, anotherVpnOwnsNetwork)) {
+            "Arrêt HEV non confirmé ou un autre VPN reste actif (état : ${hevStopState ?: "délai dépassé"}). WireGuard reste désactivé."
+        }
+
+        return try {
+            activeBackend.setState(tunnel, Tunnel.State.UP, config).also { result ->
+                check(result == Tunnel.State.UP) { "WireGuard n'a pas confirmé l'état actif" }
+            }
+        } catch (error: Exception) {
+            // setState(UP) can fail after the backend has partially changed state.
+            // Query first, then attempt a bounded synchronous rollback through the same backend.
+            try {
+                val actualState = activeBackend.getState(tunnel)
+                currentState = actualState
+                if (actualState == Tunnel.State.UP) {
+                    val rollbackState = activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
+                    currentState = rollbackState
+                    check(rollbackState == Tunnel.State.DOWN) {
+                        "Le backend n'a pas confirmé l'arrêt après l'échec du démarrage"
+                    }
+                }
+            } catch (cleanupError: Exception) {
+                error.addSuppressed(cleanupError)
+            }
+            throw error
+        }
+    }
+
+    @Synchronized
+    fun stop(): Tunnel.State {
+        requireWorkerThread()
+        val activeBackend = backend ?: return Tunnel.State.DOWN
+        val actualState = activeBackend.getState(tunnel)
+        currentState = actualState
+        if (actualState == Tunnel.State.DOWN) return Tunnel.State.DOWN
+        return activeBackend.setState(tunnel, Tunnel.State.DOWN, null).also { result ->
+            currentState = result
+            check(result == Tunnel.State.DOWN) {
+                "WireGuard n'a pas confirmé l'arrêt du tunnel"
+            }
+        }
+    }
+}
+
+/** Pure allowlist policy, kept separate so the routing boundary can be unit-tested. */
+internal object WireGuardStartPolicy {
+    fun canProceedAfterHevStop(stopAcknowledgement: String?, anotherVpnActive: Boolean): Boolean =
+        stopAcknowledgement == "stopped" && !anotherVpnActive
+
+    fun isSingleAppAllowlist(includedApps: Set<String>, ownPackage: String): Boolean =
+        includedApps.size == 1 && includedApps.none { it == ownPackage }
 }
