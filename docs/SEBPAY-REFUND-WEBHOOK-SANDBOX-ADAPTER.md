@@ -20,14 +20,14 @@
 2. The read-only helper supports API reconciliation for the original payment:
    - collection: read `GET /collections/{id_or_reference}`;
    - hosted checkout: read `GET /checkout/sessions/{id_or_reference}`.
-   The adapter must select the correct read path using trusted persisted payment type/session identity, not an untrusted guess.
+   Migration `20270101003000_billing_sebpay_payment_lookup_identity_v1.sql` adds `billing.orders.provider_payment_kind` (`collection` or `checkout`) and `provider_checkout_session_id`. The kind and session identity are constrained, account-scoped, and immutable once assigned. Legacy rows remain NULL and must fail closed. The order/payment creation path must persist these values before webhook orchestration can process the corresponding payment.
 3. The helper compares the API result with the signed event's original transaction ID, external reference, approved payment state, and aggregate refund state/currency.
 4. The provider API read exposes aggregate refund information, not an individual refund lookup. The webhook's refund `transaction_id` must therefore still be matched against the exact local `billing.refunds.provider_refund_id` row, scoped to the trusted provider account; the row's transaction must also match the event's `refund.original_transaction_id`. No amount-only or reference-only matching is permitted.
-5. Resolve the active `billing.provider_accounts` row from server configuration. Do not accept account ID/environment from the webhook body.
+5. Resolve the active `billing.provider_accounts` row from server configuration. Do not accept account ID/environment from the webhook body. The trusted account ID and test keys must come only from server environment configuration; the account row must independently confirm `provider_code='sebpay'`, `environment='test'`, and `active=true`.
 6. Only then invoke `billing.process_verified_refund_provider_event_v1` with the resolved account ID, event ID, SHA-256 digest of the exact raw bytes, refund's own `transaction_id`, and normalized outcome.
 7. The draft migration `20270101002000_billing_sebpay_refund_correlation_v2.sql` adds a SebPay-only service-role RPC wrapper. It reuses the v1 state machine and, before commit, checks the local provider refund ID, original provider transaction ID, immutable external reference, XAF payment amount/currency, and SebPay aggregate refund amount/status. A mismatch raises inside the same transaction and rolls back all v1 writes.
 8. Synthetic rollback-only tests are in `supabase/tests/billing_sebpay_refund_correlation_v2.sql`; the disposable PostgreSQL 17 workflow now runs them after the v1 RPE suite.
-9. The Edge Function still does not call this RPC. It must first resolve the payment kind and lookup reference from trusted persisted Billing data, call the read-only sandbox API, compare the signed event to the API snapshot, then call this wrapper with the trusted account ID and verified values. Until that orchestration is implemented and the complete CI passes, HTTP 503 remains mandatory.
+9. The Edge Function still does not call this RPC. It must first resolve the local refund by account-scoped provider refund ID, follow its transaction to the order, resolve the active account from trusted server configuration, select collection vs checkout using `provider_payment_kind`, read the original payment through the pinned sandbox API, compare all signed-event and local ledger identities, then call this wrapper with trusted values. The order-creation path must populate the new lookup identity columns. Until that orchestration and its mocked integration tests are implemented and the complete CI passes, HTTP 503 remains mandatory.
 
 ## Confirmed sandbox API contract
 
@@ -41,6 +41,9 @@
 
 - `SEBPAY_TEST_WEBHOOK_SECRET`
 - `SEBPAY_TEST_WEBHOOK_SECRET_PREVIOUS` (optional during rotation)
+- `SEBPAY_TEST_PROVIDER_ACCOUNT_ID` (trusted UUID for an active SebPay `test` account)
+- `SEBPAY_TEST_PUBLIC_KEY` (`pk_test_` only)
+- `SEBPAY_TEST_SECRET_KEY` (`sk_test_` only)
 
 No live secret names are supported by this stage. Do not enable refund webhooks in the SebPay dashboard: the current endpoint intentionally responds 503.
 
