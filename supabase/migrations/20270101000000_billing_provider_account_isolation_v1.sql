@@ -32,6 +32,31 @@ revoke all on table billing.provider_accounts from public, anon, authenticated;
 grant select, insert, update on table billing.provider_accounts to service_role;
 revoke delete, truncate on table billing.provider_accounts from service_role;
 
+create or replace function billing.guard_provider_account_identity_v1()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+begin
+  if new.provider_code is distinct from old.provider_code
+     or new.environment is distinct from old.environment
+     or new.account_key is distinct from old.account_key
+     or new.created_at is distinct from old.created_at then
+    raise exception 'provider account identity is immutable; only active status may change'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$function$;
+
+revoke all on function billing.guard_provider_account_identity_v1()
+  from public, anon, authenticated;
+
+create trigger provider_accounts_identity_immutable_v1
+before update of provider_code, environment, account_key, created_at
+on billing.provider_accounts
+for each row execute function billing.guard_provider_account_identity_v1();
+
 alter table billing.orders
   add column provider_account_id uuid;
 
