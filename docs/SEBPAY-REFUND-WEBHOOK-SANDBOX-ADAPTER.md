@@ -16,16 +16,24 @@
 
 ## Mandatory blockers before processing can be enabled
 
-1. Confirm the exact sandbox API origin with SebPay. Its public documentation says test keys use a separate server but the public pages reviewed do not state the sandbox origin.
-2. Implement API reconciliation for the original payment:
+1. The official documentation now confirms the sandbox API origin: `https://api.sandbox.sebpay.africa/api/v1`. The read-only helper pins this host and rejects keys that do not begin with `pk_test_` / `sk_test_`.
+2. The read-only helper supports API reconciliation for the original payment:
    - collection: read `GET /collections/{id_or_reference}`;
    - hosted checkout: read `GET /checkout/sessions/{id_or_reference}`.
    The adapter must select the correct read path using trusted persisted payment type/session identity, not an untrusted guess.
-3. Compare the API result with the signed event's original transaction/session identity, external reference, approved payment state, and aggregate refund state/currency.
-4. Confirm with SebPay whether the aggregate `payment_refund` data is sufficient to reconcile an individual refund ID, or whether a refund-specific read endpoint exists. Do not apply a refund row based only on aggregate values.
+3. The helper compares the API result with the signed event's original transaction ID, external reference, approved payment state, and aggregate refund state/currency.
+4. The provider API read exposes aggregate refund information, not an individual refund lookup. The webhook's refund `transaction_id` must therefore still be matched against the exact local `billing.refunds.provider_refund_id` row, scoped to the trusted provider account; the row's transaction must also match the event's `refund.original_transaction_id`. No amount-only or reference-only matching is permitted.
 5. Resolve the active `billing.provider_accounts` row from server configuration. Do not accept account ID/environment from the webhook body.
 6. Only then invoke `billing.process_verified_refund_provider_event_v1` with the resolved account ID, event ID, SHA-256 digest of the exact raw bytes, refund's own `transaction_id`, and normalized outcome.
 7. Add an integration test with synthetic sandbox fixtures and run the existing RPE suite on disposable PostgreSQL.
+
+## Confirmed sandbox API contract
+
+- Base URL: `https://api.sandbox.sebpay.africa/api/v1`.
+- Collection lookup: `GET /collections/{transaction_id_or_external_reference}`; response data includes `transaction_id`, `status`, `external_reference`, `amount`, `currency`, and aggregate `refund`.
+- Hosted checkout lookup: `GET /checkout/sessions/{session_id_or_external_reference}`; response data includes the paid attempt's `transaction_id`, `transaction_status`, `external_reference`, `amount`, `currency`, and aggregate `refund`.
+- Both use `X-Public-Key` and `X-Secret-Key` server-side. The helper accepts only `pk_test_` and `sk_test_` keys and has no live host configuration.
+- The provider API reports aggregate refund state; it does not expose an individual refund-ID lookup in the reviewed endpoints.
 
 ## Runtime configuration reserved for sandbox
 
