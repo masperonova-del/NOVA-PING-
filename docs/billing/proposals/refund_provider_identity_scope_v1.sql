@@ -8,7 +8,9 @@ declare
   test_user uuid := pg_catalog.gen_random_uuid();
   plan_id_value uuid;
   order_id_value uuid := pg_catalog.gen_random_uuid();
+  order_id_value_2 uuid := pg_catalog.gen_random_uuid();
   transaction_id_value uuid := pg_catalog.gen_random_uuid();
+  transaction_id_value_2 uuid := pg_catalog.gen_random_uuid();
   refund_id_value uuid := pg_catalog.gen_random_uuid();
   event_id_value uuid;
   verification_id_value uuid := pg_catalog.gen_random_uuid();
@@ -54,6 +56,30 @@ begin
 
   -- Legacy-style insert omits the newly added scope columns. The BEFORE trigger
   -- must derive them from the immutable parent transaction.
+  insert into billing.orders (
+    id, user_id, plan_id, plan_code_snapshot, duration_days_snapshot,
+    market_code, currency, amount_minor, status, idempotency_key,
+    provider_code, provider_reference,
+    request_fingerprint_version, request_fingerprint,
+    provider_account_key, provider_environment,
+    created_at, expires_at
+  ) values (
+    order_id_value_2, test_user, plan_id_value, 'weekly', 7,
+    'GA', 'XAF', 1000, 'pending', 'refund-scope-order-key-002',
+    'test_provider', 'refund-scope-order-ref-002',
+    1, repeat('d', 64), 'merchant_sandbox_01', 'sandbox',
+    now_value, now_value + interval '30 minutes'
+  );
+
+  insert into billing.transactions (
+    id, order_id, provider_code, provider_account_key, provider_environment,
+    provider_transaction_id, amount_minor, currency, status, verified_at, created_at
+  ) values (
+    transaction_id_value_2, order_id_value_2, 'test_provider',
+    'merchant_sandbox_01', 'sandbox', 'refund-scope-capture-002',
+    1000, 'XAF', 'succeeded', now_value, now_value
+  );
+
   insert into billing.refunds (
     id, transaction_id, provider_refund_id, amount_minor, currency,
     status, reason_code, idempotency_key
@@ -166,7 +192,7 @@ begin
       transaction_id, provider_refund_id, amount_minor, currency,
       status, reason_code, idempotency_key
     ) values (
-      transaction_id_value, 'refund-scope-provider-refund-001',
+      transaction_id_value_2, 'refund-scope-provider-refund-001',
       1000, 'XAF', 'requested', 'test_duplicate', 'refund-scope-key-000003'
     );
     raise exception 'TEST FAILURE: duplicate provider refund ID was accepted';
