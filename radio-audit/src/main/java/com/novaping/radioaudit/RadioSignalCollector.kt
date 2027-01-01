@@ -51,6 +51,18 @@ class RadioSignalCollector(context: Context) : AutoCloseable {
                         val receivedAt = SystemClock.elapsedRealtime()
                         onReading(RadioSignalReading.callback(signalStrength.level, receivedAt))
                     }
+
+                    override fun onServiceStateChanged(serviceState: ServiceState) {
+                        val receivedAt = SystemClock.elapsedRealtime()
+                        val state = when (serviceState.state) {
+                            ServiceState.STATE_IN_SERVICE -> RadioServiceStateDiagnostics.State.IN_SERVICE
+                            ServiceState.STATE_OUT_OF_SERVICE -> RadioServiceStateDiagnostics.State.OUT_OF_SERVICE
+                            ServiceState.STATE_EMERGENCY_ONLY -> RadioServiceStateDiagnostics.State.EMERGENCY_ONLY
+                            ServiceState.STATE_POWER_OFF -> RadioServiceStateDiagnostics.State.POWER_OFF
+                            else -> RadioServiceStateDiagnostics.State.UNKNOWN
+                        }
+                        onServiceState(state, receivedAt)
+                    }
                 }
                 callback = listener
                 telephony.registerTelephonyCallback(executor, listener)
