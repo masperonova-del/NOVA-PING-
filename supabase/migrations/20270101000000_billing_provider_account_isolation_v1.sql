@@ -12,7 +12,7 @@ create table billing.provider_accounts (
   -- Opaque merchant-account label/identifier, never a credential or secret.
   account_key text not null
     check (char_length(account_key) between 1 and 128),
-  active boolean not null default true,
+  active boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (provider_code, environment, account_key),
@@ -127,15 +127,10 @@ begin
   end if;
 
   if tg_table_name = 'orders' then
-    if new.provider_reference is not null and new.provider_account_id is null then
-      raise exception 'provider order reference requires a merchant account binding'
-        using errcode = '23514';
-    end if;
+    -- NULL account IDs are retained only for legacy compatibility. The private
+    -- webhook RPC must refuse to process unbound provider records.
+    null;
   elsif tg_table_name = 'transactions' then
-    if new.provider_transaction_id is not null and new.provider_account_id is null then
-      raise exception 'provider transaction ID requires a merchant account binding'
-        using errcode = '23514';
-    end if;
     select o.provider_account_id, o.provider_code
       into parent_account_id, parent_provider_code
       from billing.orders o
@@ -150,10 +145,8 @@ begin
         using errcode = '23514';
     end if;
   elsif tg_table_name = 'provider_events' then
-    if new.provider_account_id is null then
-      raise exception 'provider event requires a merchant account binding'
-        using errcode = '23514';
-    end if;
+    -- Legacy unbound events remain readable/deduplicated in the legacy index;
+    -- new webhook processing must require a non-null account ID in its RPC.
     if new.order_id is not null then
       select o.provider_account_id, o.provider_code
         into parent_account_id, parent_provider_code
@@ -245,6 +238,6 @@ comment on column billing.orders.provider_account_id is
 comment on column billing.transactions.provider_account_id is
   'Merchant account identity for provider transaction IDs; must match the parent order.';
 comment on column billing.provider_events.provider_account_id is
-  'Merchant account identity for event deduplication; required for newly inserted events.';
+  'Merchant account identity for event deduplication; NULL is retained for legacy rows and rejected by the webhook RPC.';
 comment on column billing.refunds.provider_account_id is
   'Merchant account identity for provider refund IDs; must match the parent transaction.';
