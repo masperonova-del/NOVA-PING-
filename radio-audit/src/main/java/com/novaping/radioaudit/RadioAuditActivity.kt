@@ -188,7 +188,16 @@ class RadioAuditActivity : Activity() {
                     status.text = "COLLECTE ACTIVE"
                 }
             }
-        }
+        }, onServiceState = { state, atElapsedMs ->
+            runOnUiThread {
+                if (sessionId != collectionSessionId || collector !== instance) return@runOnUiThread
+                serviceStateDiagnostics = serviceStateDiagnostics.record(state, atElapsedMs)
+                val recent = serviceStateDiagnostics.transitions.takeLast(5).joinToString("\n") { transition ->
+                    "${transition.state} — +${transition.atElapsedMs} ms"
+                }.ifEmpty { "Aucun changement reçu." }
+                serviceStateView.text = "État actuel : ${serviceStateDiagnostics.currentState}\nTransitions conservées : ${serviceStateDiagnostics.transitions.size} (max. ${RadioServiceStateDiagnostics.MAX_HISTORY})\n$recent"
+            }
+        })
 
         when (result) {
             is RadioSignalCollector.StartResult.Started -> {
