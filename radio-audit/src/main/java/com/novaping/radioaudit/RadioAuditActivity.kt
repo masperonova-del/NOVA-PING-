@@ -20,7 +20,8 @@ import android.widget.TextView
 class RadioAuditActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var level: TextView
-    private lateinit var details: TextView\n    private lateinit var serviceStateView: TextView
+    private lateinit var details: TextView
+    private lateinit var serviceStateView: TextView
     private lateinit var history: TextView
     private lateinit var diagnostics: TextView
     private lateinit var startButton: Button
@@ -29,7 +30,8 @@ class RadioAuditActivity : Activity() {
     // Reject queued readings from a collection that has already stopped or been replaced.
     private var collectionSessionId = 0L
     private var sampleCount = 0
-    private var callbackDiagnostics = RadioCallbackDiagnostics.empty()\n    private var serviceStateDiagnostics = RadioServiceStateDiagnostics.empty()
+    private var callbackDiagnostics = RadioCallbackDiagnostics.empty()
+    private var serviceStateDiagnostics = RadioServiceStateDiagnostics.empty()
     private var collectionStartedAtElapsedMs = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
     private val callbackTimeout = Runnable {
@@ -78,7 +80,9 @@ class RadioAuditActivity : Activity() {
         signalPanel.addView(level)
         details = heading("Aucune mesure reçue pour le moment.", 13f, Color.LTGRAY)
         signalPanel.addView(details)
-        root.addView(signalPanel, matchWrap())\n\n        val servicePanel = panel()\n        servicePanel.addView(heading("ÉTAT DU SERVICE CELLULAIRE", 12f, Color.rgb(125, 190, 255)))\n        serviceStateView = heading("État : INCONNU\\nAucun callback de service reçu.", 13f, Color.LTGRAY)\n        servicePanel.addView(serviceStateView)\n        root.addView(servicePanel, matchWrap())
+        root.addView(signalPanel, matchWrap())
+
+        val servicePanel = panel()\n        servicePanel.addView(heading("ÉTAT DU SERVICE CELLULAIRE", 12f, Color.rgb(125, 190, 255)))\n        serviceStateView = heading("État : INCONNU\\nAucun callback de service reçu.", 13f, Color.LTGRAY)\n        servicePanel.addView(serviceStateView)\n        root.addView(servicePanel, matchWrap())
 
         startButton = Button(this).apply {
             text = "DÉMARRER LA COLLECTE"
