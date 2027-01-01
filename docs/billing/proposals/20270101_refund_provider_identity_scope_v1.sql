@@ -155,8 +155,10 @@ alter table billing.provider_events
     check (
       (normalized_provider_refund_id is null and normalized_refund_outcome is null)
       or
-      (normalized_provider_refund_id is not null
+      (normalized_event_type is not null
+        and normalized_provider_refund_id is not null
         and char_length(normalized_provider_refund_id) between 1 and 192
+        and normalized_refund_outcome is not null
         and normalized_refund_outcome in ('succeeded', 'failed'))
     ),
   add constraint provider_events_refund_type_requires_identity_v1
