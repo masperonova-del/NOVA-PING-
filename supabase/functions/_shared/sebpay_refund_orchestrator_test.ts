@@ -41,7 +41,7 @@ function contextValue() {
       transaction_id: "33333333-3333-4333-8333-333333333333",
       provider_account_id: config.providerAccountId,
       provider_refund_id: "sebpay_refund_01",
-      amount_minor: 250,
+      amount_minor: options.wrongRefundAmount ? 300 : 250,
       currency: "XAF",
       status: "pending",
     },
@@ -68,7 +68,7 @@ function contextValue() {
   };
 }
 
-function successfulFetcher(options: { missingRefund?: boolean; wrongPayment?: boolean } = {}) {
+function successfulFetcher(options: { missingRefund?: boolean; wrongPayment?: boolean; wrongRefundAmount?: boolean } = {}) {
   let rpcCalls = 0;
   let checkoutLookup = "";
   const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -137,5 +137,18 @@ Deno.test("does not call RPC when refund has no account-scoped local match", asy
   );
   if (result.status !== "unmatched" || mock.rpcCalls !== 0) {
     throw new Error("unmatched refund must remain unacknowledged and never call RPC");
+  }
+});
+
+Deno.test("does not call RPC when individual refund amount differs from local ledger", async () => {
+  const mock = successfulFetcher({ wrongRefundAmount: true });
+  let rejected = false;
+  try {
+    await reconcileSebPayRefundEvent(event(), encoder.encode("{}"), config, { fetcher: mock.fetcher });
+  } catch {
+    rejected = true;
+  }
+  if (!rejected || mock.rpcCalls !== 0) {
+    throw new Error("individual refund amount mismatch must fail before RPC");
   }
 });
