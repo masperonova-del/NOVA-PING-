@@ -507,6 +507,13 @@ internal class NovaVpnService : VpnService() {
         ) return
 
         val poller = Thread({
+            // Native counters are cumulative. Capture a baseline once per HEV session,
+            // then publish only interval deltas to GNI (never packet payloads/endpoints).
+            var previousTransferMetrics = runCatching {
+                HevMetadataNative.transferMetrics().get(1, TimeUnit.SECONDS)
+            }.getOrNull()
+            var lastTransferMetricsReadAt = SystemClock.elapsedRealtime()
+
             while (metadataPolling.get()) {
                 try {
                     var drainedThisCycle = 0
@@ -541,6 +548,36 @@ internal class NovaVpnService : VpnService() {
                         input = dropped.first,
                         output = dropped.second
                     )
+
+                    val transferMetricsNow = SystemClock.elapsedRealtime()
+                    if (transferMetricsNow - lastTransferMetricsReadAt >= 1_000L) {
+                        val current = HevMetadataNative.transferMetrics()
+                            .get(1, TimeUnit.SECONDS)
+                        if (current != null) {
+                            val previous = previousTransferMetrics ?: current
+                            val delta = current.deltaFrom(previous)
+                            val changed = delta.tunReadSuccess > 0L ||
+                                delta.tunWriteSuccess > 0L ||
+                                delta.tunWriteWouldBlock > 0L ||
+                                delta.tunWriteError > 0L
+                            if (changed) {
+                                GniEventRepository.record(
+                                    this@NovaVpnService,
+                                    GniSourceAdapters.tunnelDataPath(
+                                        cumulative = current,
+                                        delta = delta,
+                                        sourceSessionId = gniSourceSessionId
+                                            ?: endpointObservationSession?.sessionId,
+                                        occurredAtEpochMs = System.currentTimeMillis(),
+                                        receivedAtElapsedRealtimeMs = transferMetricsNow
+                                    )
+                                )
+                            }
+                            previousTransferMetrics = current
+                        }
+                        lastTransferMetricsReadAt = transferMetricsNow
+                    }
+
                     // A bounded burst cycle is followed by a short yield; idle polling
                     // backs off to avoid waking continuously when no records exist.
                     Thread.sleep(if (drainedThisCycle == 0) 50L else 10L)

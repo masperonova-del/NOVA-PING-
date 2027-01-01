@@ -130,6 +130,7 @@ class MainActivity : Activity() {
     private lateinit var endpointObservationOptInCheckBox: CheckBox
     private lateinit var endpointObservationResults: TextView
     private lateinit var endpointObservationRefreshButton: Button
+    private lateinit var gniTimelineResults: TextView
     private lateinit var phaseMarkerButtons: List<Button>
     private lateinit var automaticSuggestionsToggleButton: Button
     private var automaticSuggestionsEnabled = true
@@ -798,6 +799,25 @@ class MainActivity : Activity() {
             setOnClickListener { requestEndpointObservations() }
         }
         vpnConsentCard.addView(endpointObservationRefreshButton)
+        vpnConsentCard.addView(label(
+            "GNI — CHRONOLOGIE RÉSEAU",
+            11f, accentColor, true, Gravity.START
+        ).apply { setPadding(0, dp(14), 0, dp(4)) })
+        gniTimelineResults = label(
+            "Chronologie non chargée. Appuie sur actualiser pour consulter les événements conservés.",
+            11f, mutedColor, false, Gravity.START
+        ).apply {
+            setPadding(0, dp(6), 0, dp(8))
+            setTextIsSelectable(true)
+        }
+        vpnConsentCard.addView(gniTimelineResults)
+        vpnConsentCard.addView(Button(this).apply {
+            text = "ACTUALISER LA CHRONOLOGIE GNI"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = actionButtonBackground()
+            setOnClickListener { refreshGniTimeline() }
+        })
         vpnConsentCard.addView(label(
             "MARQUEURS DE PHASE — HORODATAGE MANUEL",
             11f, accentColor, true, Gravity.START
@@ -3516,6 +3536,84 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun refreshGniTimeline() {
+        if (!::gniTimelineResults.isInitialized) return
+        val snapshot = runCatching { GniEventRepository.snapshot(this) }.getOrNull()
+        if (snapshot == null) {
+            gniTimelineResults.text = "Impossible de lire la chronologie GNI."
+            return
+        }
+        val dateFormat = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
+        val events = snapshot.events.takeLast(80).asReversed()
+        val lines = buildList {
+            add("ÉVÉNEMENTS CONSERVÉS : ${snapshot.events.size} / 2048")
+            add("ÉVÉNEMENTS ÉVINCÉS : ${snapshot.droppedEvents}")
+            add("DERNIÈRE SÉQUENCE : ${snapshot.lastSequence} • GÉNÉRATION RÉSEAU : ${snapshot.networkGeneration}")
+            add("")
+            val path = TunnelDataPathMetrics.snapshot()
+            add("PREUVES SOCKS5 — COMPTEURS CUMULATIFS DU PROCESSUS")
+            add("Les compteurs natifs TUN/HEV apparaissent séparément dans la chronologie avec leurs deltas par intervalle.")
+            add("TCP CONNECT : ${path.tcpConnectSuccesses} réussis / ${path.tcpConnectAttempts} tentatives • ${path.tcpConnectFailures} échecs")
+            add("TCP OCTETS COPIÉS : client → amont ${path.tcpClientToUpstreamBytes} • amont → client ${path.tcpUpstreamToClientBytes}")
+            add("TCP : ${path.tcpCopyErrors} erreurs inattendues de copie • ${path.tcpHalfCloseSuccesses} demi-fermetures confirmées")
+            add("UDP client admis : ${path.udpClientDatagramsAdmitted} • envois amont réussis : ${path.udpUpstreamSendSuccesses} • échecs : ${path.udpUpstreamSendFailures}")
+            add("UDP réponses amont reçues : ${path.udpUpstreamDatagramsReceived} • renvois client réussis : ${path.udpClientResponseForwards} • échecs : ${path.udpClientResponseForwardFailures}")
+            add("Ces compteurs décrivent les étapes du relais SOCKS5, pas la livraison jusqu'au serveur de jeu. Valeurs cumulatives depuis le démarrage du processus.")
+            add("")
+            if (events.isEmpty()) {
+                add("Aucun événement GNI enregistré.")
+            } else {
+                events.forEach { event ->
+                    val title = when (event.type) {
+                        GniEventType.NETWORK_STATUS -> "ÉTAT RÉSEAU"
+                        GniEventType.NETWORK_TRANSITION -> "TRANSITION RÉSEAU"
+                        GniEventType.TUNNEL_STATE -> "ÉTAT TUNNEL"
+                        GniEventType.TUNNEL_DATA_PATH_METRICS -> "COMPTEURS NATIFS TUN / HEV"
+                        GniEventType.FLOW_AGGREGATE -> "AGRÉGAT DE FLUX"
+                        GniEventType.GAME_PHASE_MARKER -> when (event.payload["phase"]) {
+                            "lobby" -> "LOBBY"
+                            "match_start" -> "DÉBUT DE PARTIE"
+                            "match_end" -> "FIN DE PARTIE"
+                            "return_lobby" -> "RETOUR AU LOBBY"
+                            "traffic_transition" -> "SUGGESTION : TRANSITION DE FLUX"
+                            else -> "MARQUEUR DE PHASE"
+                        }
+                        GniEventType.MEASUREMENT_RESULT -> "RÉSULTAT DE MESURE"
+                    }
+                    val detail = when (event.type) {
+                        GniEventType.GAME_PHASE_MARKER -> event.payload["marker_source"] ?: "source inconnue"
+                        GniEventType.TUNNEL_STATE -> event.payload["state"] ?: "état non précisé"
+                        GniEventType.TUNNEL_DATA_PATH_METRICS -> {
+                            val p = event.payload
+                            "Δ lecture TUN ${p["tun_read_success_delta"] ?: "0"} • " +
+                                "Δ écriture TUN ${p["tun_write_success_delta"] ?: "0"} • " +
+                                "blocages ${p["tun_write_would_block_delta"] ?: "0"} • " +
+                                "erreurs ${p["tun_write_error_delta"] ?: "0"} " +
+                                "(cumul lecture ${p["tun_read_success_total"] ?: "0"}, " +
+                                "écriture ${p["tun_write_success_total"] ?: "0"})"
+                        }
+                        GniEventType.NETWORK_STATUS, GniEventType.NETWORK_TRANSITION ->
+                            event.payload["source_event_type"] ?: "événement réseau"
+                        GniEventType.FLOW_AGGREGATE -> {
+                            val address = event.payload["remote_address"] ?: "adresse inconnue"
+                            val port = event.payload["remote_port"] ?: "?"
+                            val transport = event.payload["transport"] ?: "?"
+                            "$address:$port • $transport • ${event.payload["observation_count"] ?: "0"} observations"
+                        }
+                        GniEventType.MEASUREMENT_RESULT ->
+                            "${event.payload["measurement_class"] ?: "mesure"} • ${event.payload["method"] ?: "méthode inconnue"}"
+                    }
+                    add("#${event.sequence} • ${dateFormat.format(Date(event.occurredAtEpochMs))}")
+                    add("$title — $detail")
+                    add("Source : ${event.source} • Génération réseau : ${event.networkGeneration}")
+                    add("")
+                }
+            }
+            add("Affichage limité aux 80 événements les plus récents. Les flux observés ne prouvent pas l'identité d'un serveur de match.")
+        }
+        gniTimelineResults.text = lines.joinToString("\n")
+    }
+
     private fun markGamePhase(phase: String) {
         if (!vpnTunnelStartRequested || !endpointObservationSessionActive) return
         runCatching {
@@ -3684,6 +3782,7 @@ class MainActivity : Activity() {
         }
         endpointObservationResults.text = lines.joinToString("\n")
         endpointObservationRefreshButton.isEnabled = true
+        refreshGniTimeline()
     }
 
     private fun startGameTunnel() {

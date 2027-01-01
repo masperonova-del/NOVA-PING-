@@ -6,6 +6,30 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
 /** Header-only packet metadata returned by the native HEV observer. */
+data class HevTunnelTransferMetrics(
+    val tunReadSuccess: Long,
+    val tunWriteSuccess: Long,
+    val tunWriteWouldBlock: Long,
+    val tunWriteError: Long
+) {
+    /**
+     * Returns counter deltas for one observed interval. If the native engine restarts
+     * and a process-local counter decreases, the current value is treated as the new
+     * interval contribution rather than producing a negative delta.
+     */
+    internal fun deltaFrom(previous: HevTunnelTransferMetrics): HevTunnelTransferMetrics =
+        HevTunnelTransferMetrics(
+            tunReadSuccess = counterDelta(tunReadSuccess, previous.tunReadSuccess),
+            tunWriteSuccess = counterDelta(tunWriteSuccess, previous.tunWriteSuccess),
+            tunWriteWouldBlock = counterDelta(tunWriteWouldBlock, previous.tunWriteWouldBlock),
+            tunWriteError = counterDelta(tunWriteError, previous.tunWriteError)
+        )
+
+    private fun counterDelta(current: Long, previous: Long): Long =
+        if (current >= previous) current - previous else current
+}
+
+/** Header-only packet metadata returned by the native HEV observer. */
 data class HevPacketMetadata(
     val ipVersion: Int,
     val remoteAddress: String,
@@ -46,6 +70,7 @@ object HevMetadataNative {
     private external fun nativeDropped(): Long
     private external fun nativeDroppedInput(): Long
     private external fun nativeDroppedOutput(): Long
+    private external fun nativeTransferMetrics(): LongArray?
 
     /** Loads the packaged HEV shared library without activating the tunnel. */
     @Synchronized
@@ -85,6 +110,19 @@ object HevMetadataNative {
     fun droppedSamplesByQueue(): Future<Pair<Long, Long>> = consumer.submit<Pair<Long, Long>> {
         if (!isAvailable()) return@submit 0L to 0L
         nativeDroppedInput().coerceAtLeast(0L) to nativeDroppedOutput().coerceAtLeast(0L)
+    }
+
+    /** Reads cumulative HEV TUN boundary counters on the sole native consumer. */
+    fun transferMetrics(): Future<HevTunnelTransferMetrics?> = consumer.submit<HevTunnelTransferMetrics?> {
+        if (!isAvailable()) return@submit null
+        val raw = nativeTransferMetrics() ?: return@submit null
+        if (raw.size != 4) return@submit null
+        HevTunnelTransferMetrics(
+            tunReadSuccess = raw[0].coerceAtLeast(0L),
+            tunWriteSuccess = raw[1].coerceAtLeast(0L),
+            tunWriteWouldBlock = raw[2].coerceAtLeast(0L),
+            tunWriteError = raw[3].coerceAtLeast(0L)
+        )
     }
 
     internal fun decode(raw: LongArray): HevPacketMetadata? {

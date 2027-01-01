@@ -15,6 +15,7 @@ enum class GniEventType {
     NETWORK_STATUS,
     NETWORK_TRANSITION,
     TUNNEL_STATE,
+    TUNNEL_DATA_PATH_METRICS,
     FLOW_AGGREGATE,
     GAME_PHASE_MARKER,
     MEASUREMENT_RESULT
@@ -163,6 +164,30 @@ internal object GniSourceAdapters {
             put("state", state)
             if (!error.isNullOrBlank()) put("error", error)
         }
+    )
+
+    fun tunnelDataPath(
+        cumulative: HevTunnelTransferMetrics,
+        delta: HevTunnelTransferMetrics,
+        sourceSessionId: String?,
+        occurredAtEpochMs: Long,
+        receivedAtElapsedRealtimeMs: Long
+    ): GniEventEnvelope = create(
+        sessionId = sourceSessionId,
+        source = GniEventSource.VPN_TUNNEL,
+        type = GniEventType.TUNNEL_DATA_PATH_METRICS,
+        occurredAtEpochMs = occurredAtEpochMs,
+        receivedAtElapsedRealtimeMs = receivedAtElapsedRealtimeMs,
+        payload = mapOf(
+            "tun_read_success_total" to cumulative.tunReadSuccess.toString(),
+            "tun_write_success_total" to cumulative.tunWriteSuccess.toString(),
+            "tun_write_would_block_total" to cumulative.tunWriteWouldBlock.toString(),
+            "tun_write_error_total" to cumulative.tunWriteError.toString(),
+            "tun_read_success_delta" to delta.tunReadSuccess.toString(),
+            "tun_write_success_delta" to delta.tunWriteSuccess.toString(),
+            "tun_write_would_block_delta" to delta.tunWriteWouldBlock.toString(),
+            "tun_write_error_delta" to delta.tunWriteError.toString()
+        )
     )
 
     fun phase(
