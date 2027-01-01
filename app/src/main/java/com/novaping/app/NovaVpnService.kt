@@ -150,6 +150,11 @@ internal class NovaVpnService : VpnService() {
     private val endpointPublicationExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "NovaEndpointPublisher").apply { isDaemon = true }
     }
+    // VPN setup may involve Binder, storage and socket initialization; never run it on the service main thread.
+    private val vpnStartExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "NovaVpnStarter").apply { isDaemon = true }
+    }
+    private val startInProgress = AtomicBoolean(false)
     @Volatile private var metadataThread: Thread? = null
     @Volatile private var readinessThread: Thread? = null
     @Volatile private var engineStarted = false
@@ -187,7 +192,9 @@ internal class NovaVpnService : VpnService() {
         when (intent?.action) {
             ACTION_STOP -> {
                 pendingStopRequestId = intent.getStringExtra(EXTRA_STOP_REQUEST_ID)
-                if (!tunnelEstablished && engineThread == null && bridge == null && tunDescriptor == null) {
+                if (startInProgress.get()) {
+                    stopTunnel()
+                } else if (!tunnelEstablished && engineThread == null && bridge == null && tunDescriptor == null) {
                     publishState("stopped", null, pendingStopRequestId)
                     pendingStopRequestId = null
                     stopSelf(startId)
@@ -216,51 +223,38 @@ internal class NovaVpnService : VpnService() {
                 return START_NOT_STICKY
             }
             ACTION_START -> {
-                if (tunnelEstablished || engineThread?.isAlive == true) return START_NOT_STICKY
+                if (tunnelEstablished || engineThread?.isAlive == true ||
+                    !startInProgress.compareAndSet(false, true)
+                ) return START_NOT_STICKY
                 gniSourceSessionId = UUID.randomUUID().toString()
                 endpointObservationOptInForStart =
                     intent.getBooleanExtra(EXTRA_ENDPOINT_OBSERVATION_OPT_IN, false)
                 VpnDiagnostics.tracker.beginSession()
                 terminalState = null
                 terminalError = null
+                stopping.set(false)
                 try {
+                    // Android requires foreground promotion promptly; the expensive
+                    // network, storage and bridge setup continues on NovaVpnStarter.
                     startForeground(NOTIFICATION_ID, buildNotification())
-                    startTunnel()
                 } catch (error: Exception) {
-                    terminalError = error.message ?: "Démarrage VPN impossible"
-                    if (mobileTransportPreferenceEnabled) {
-                        val transportStatus = getSharedPreferences(
-                            VPN_PREFERENCES, Context.MODE_PRIVATE
-                        ).getString(KEY_MOBILE_TRANSPORT_STATUS, null)
-                        if (transportStatus !in setOf("unavailable", "bind_failed", "selection_failed", "monitor_failed", "mobile_lost")) {
-                            publishMobileTransportStatus("start_failed")
-                        }
+                    vpnStartExecutor.execute {
+                        handleStartFailure(error, startId)
+                        startInProgress.set(false)
                     }
-                    VpnDiagnostics.tracker.setTunnelState("Échec au démarrage")
-                    VpnDiagnostics.tracker.setBridgeState("Échec ou non démarré")
-                    VpnDiagnostics.tracker.setTunState("Non établi")
-                    stopHevReadinessMonitor()
-                    stopHevMetadataPolling()
-                    unregisterPreferredMobileNetworkMonitor()
-                    preferredMobileNetwork = null
-                    mobileTransportPreferenceEnabled = false
-                    runCatching { setUnderlyingNetworks(null) }
-                    bridge?.close()
-                    bridge = null
-                    tunDescriptor?.let { fd ->
-                        runCatching { ParcelFileDescriptor.adoptFd(fd).close() }
+                    return START_NOT_STICKY
+                }
+                vpnStartExecutor.execute {
+                    try {
+                        startTunnel()
+                    } catch (cancelled: java.util.concurrent.CancellationException) {
+                        cleanupCancelledStart(startId)
+                    } catch (error: Throwable) {
+                        if (stopping.get()) cleanupCancelledStart(startId)
+                        else handleStartFailure(error, startId)
+                    } finally {
+                        startInProgress.set(false)
                     }
-                    tunDescriptor = null
-                    tunnelEstablished = false
-                    engineStarted = false
-                    engineThread = null
-                    finishEndpointObservationSession("start_failed")
-                    endpointObservationOptInForStart = false
-                    stopping.set(false)
-                    publishState("error", terminalError)
-                    VpnDiagnostics.finish(this)
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf(startId)
                 }
                 return START_NOT_STICKY
             }
@@ -271,7 +265,80 @@ internal class NovaVpnService : VpnService() {
         }
     }
 
+    private fun handleStartFailure(error: Throwable, startId: Int) {
+        terminalError = error.message ?: "Démarrage VPN impossible"
+        if (mobileTransportPreferenceEnabled) {
+            val transportStatus = getSharedPreferences(
+                VPN_PREFERENCES, Context.MODE_PRIVATE
+            ).getString(KEY_MOBILE_TRANSPORT_STATUS, null)
+            if (transportStatus !in setOf("unavailable", "bind_failed", "selection_failed", "monitor_failed", "mobile_lost")) {
+                publishMobileTransportStatus("start_failed")
+            }
+        }
+        VpnDiagnostics.tracker.setTunnelState("Échec au démarrage")
+        VpnDiagnostics.tracker.setBridgeState("Échec ou non démarré")
+        VpnDiagnostics.tracker.setTunState("Non établi")
+        stopHevReadinessMonitor()
+        stopHevMetadataPolling()
+        unregisterPreferredMobileNetworkMonitor()
+        preferredMobileNetwork = null
+        mobileTransportPreferenceEnabled = false
+        runCatching { setUnderlyingNetworks(null) }
+        runCatching { bridge?.close() }
+        bridge = null
+        tunDescriptor?.let { fd ->
+            runCatching { ParcelFileDescriptor.adoptFd(fd).close() }
+        }
+        tunDescriptor = null
+        tunnelEstablished = false
+        engineStarted = false
+        engineThread = null
+        finishEndpointObservationSession("start_failed")
+        endpointObservationOptInForStart = false
+        stopping.set(false)
+        publishState("error", terminalError)
+        VpnDiagnostics.finish(this)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
+    private fun cleanupCancelledStart(startId: Int) {
+        stopHevReadinessMonitor()
+        stopHevMetadataPolling()
+        unregisterPreferredMobileNetworkMonitor()
+        preferredMobileNetwork = null
+        mobileTransportPreferenceEnabled = false
+        runCatching { setUnderlyingNetworks(null) }
+        runCatching { bridge?.close() }
+        bridge = null
+        tunDescriptor?.let { fd ->
+            runCatching { ParcelFileDescriptor.adoptFd(fd).close() }
+        }
+        tunDescriptor = null
+        tunnelEstablished = false
+        engineStarted = false
+        engineThread = null
+        finishEndpointObservationSession("start_cancelled")
+        endpointObservationOptInForStart = false
+        terminalError = null
+        terminalState = null
+        VpnDiagnostics.finish(this)
+        publishState("stopped", null, pendingStopRequestId)
+        pendingStopRequestId = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopping.set(false)
+        // A newer ACTION_STOP may have a larger startId than ACTION_START.
+        stopSelf()
+    }
+
+    private fun ensureStartNotCancelled() {
+        if (stopping.get()) {
+            throw java.util.concurrent.CancellationException("Démarrage VPN annulé")
+        }
+    }
+
     private fun startTunnel() {
+        ensureStartNotCancelled()
         val vpnAuthorizationPresent = VpnService.prepare(this) == null
         VpnDiagnostics.tracker.recordVpnAuthorizationAtStart(vpnAuthorizationPresent)
         check(vpnAuthorizationPresent) {
@@ -299,6 +366,7 @@ internal class NovaVpnService : VpnService() {
                 .remove(KEY_LAST_ENDPOINT_SESSION_JSON)
                 .commit()
         }
+        ensureStartNotCancelled()
         // In per-app mode, only the selected game is routed into TUN. NOVA PING's
         // own process is outside the VPN unless its package is explicitly allowed.
         val allowedVpnPackages = setOf(gamePackage)
@@ -353,6 +421,7 @@ internal class NovaVpnService : VpnService() {
         )
         bridge = localBridge
         val socksPort = localBridge.start()
+        ensureStartNotCancelled()
         VpnDiagnostics.tracker.setBridgeState("Prêt")
 
         val builder = Builder()
@@ -381,6 +450,10 @@ internal class NovaVpnService : VpnService() {
 
         val pfd = builder.establish()
             ?: throw IllegalStateException("Android n'a pas pu établir l'interface VPN")
+        if (stopping.get()) {
+            pfd.close()
+            throw java.util.concurrent.CancellationException("Démarrage VPN annulé")
+        }
         VpnDiagnostics.tracker.setTunState("Établi")
         VpnDiagnostics.tracker.setTunnelState("Interface VPN établie")
         val fd = try {
@@ -395,13 +468,17 @@ internal class NovaVpnService : VpnService() {
             "Bibliothèque HEV indisponible pour cette architecture"
         }
 
-        stopping.set(false)
+        ensureStartNotCancelled()
         tunnelEstablished = true
         if (mobileTransportPreferenceEnabled && mobileNetwork != null) {
             registerPreferredMobileNetworkMonitor(connectivity, mobileNetwork)
         }
         publishState("starting", null)
         val thread = Thread({
+            if (stopping.get()) {
+                mainHandler.post { finishTunnel() }
+                return@Thread
+            }
             engineStarted = true
             VpnDiagnostics.tracker.setEngineState("Initialisation native en cours")
             VpnDiagnostics.tracker.setTunnelState("Initialisation HEV non confirmée")
@@ -433,6 +510,10 @@ internal class NovaVpnService : VpnService() {
         engineThread = thread
         check(HevTunnelNative.prepareStart()) {
             "Impossible de réserver le démarrage natif HEV"
+        }
+        if (stopping.get()) {
+            HevTunnelNative.cancelPreparedStart()
+            throw java.util.concurrent.CancellationException("Démarrage VPN annulé")
         }
         try {
             thread.start()
@@ -841,6 +922,11 @@ internal class NovaVpnService : VpnService() {
     }
 
     private fun stopTunnel() {
+        if (startInProgress.get() && engineThread?.isAlive != true) {
+            // Let the starter unwind its own partially-created resources.
+            stopping.set(true)
+            return
+        }
         if (!tunnelEstablished && engineThread == null && bridge == null && tunDescriptor == null) return
         if (!stopping.compareAndSet(false, true)) return
         // Keep SOCKS5 available while HEV drains and exits. Closing the bridge
@@ -917,6 +1003,7 @@ internal class NovaVpnService : VpnService() {
         finishEndpointObservationSession("service_destroyed")
         // Drain queued endpoint publications and finalization before rejecting new work.
         endpointPublicationExecutor.shutdown()
+        vpnStartExecutor.shutdown()
         unregisterPreferredMobileNetworkMonitor()
         preferredMobileNetwork = null
         mobileTransportPreferenceEnabled = false
