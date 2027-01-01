@@ -343,13 +343,29 @@ begin
     raise exception 'billing order not found' using errcode = 'P0002';
   end if;
 
+  decision_time := pg_catalog.clock_timestamp();
+
   if target_order.status not in ('created', 'pending') then
     raise exception 'checkout cannot be started for terminal order state'
       using errcode = '23514';
   end if;
 
   if p_provider_code is null
-     or p_provider_code !~ '^[a-z][a-z0-9_]{1,47}
+     or p_provider_code !~ '^[a-z][a-z0-9_]{1,47}$' then
+    raise exception 'invalid provider binding' using errcode = '22023';
+  end if;
+
+  if p_provider_account_key is null
+     or pg_catalog.btrim(p_provider_account_key) = ''
+     or pg_catalog.char_length(p_provider_account_key) > 128 then
+    raise exception 'invalid provider account binding' using errcode = '22023';
+  end if;
+
+  if p_provider_environment is null
+     or p_provider_environment not in ('sandbox', 'production') then
+    raise exception 'invalid provider environment' using errcode = '22023';
+  end if;
+
   if target_order.request_fingerprint_version is null
      or target_order.request_fingerprint is null then
     raise exception 'order is missing durable checkout request fingerprint'
@@ -379,9 +395,6 @@ begin
            provider_environment = p_provider_environment
      where id = p_order_id;
   end if;
-
-  -- Use one timestamp for the order-expiry decision after acquiring the order lock.
-  decision_time := pg_catalog.clock_timestamp();
 
   select s.id
     into active_session_id
@@ -420,7 +433,7 @@ begin
 
   return new_session_id;
 end;
-$function$;
+$function$
 
 revoke all on function billing.reserve_checkout_session_attempt_v1(
   uuid, text, text, text
