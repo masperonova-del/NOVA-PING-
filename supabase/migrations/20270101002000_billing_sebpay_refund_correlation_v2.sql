@@ -43,6 +43,7 @@ begin
      or p_provider_aggregate_refund_amount <= 0
      or p_provider_aggregate_refund_amount <> trunc(p_provider_aggregate_refund_amount)
      or p_provider_aggregate_refund_currency is distinct from 'XAF'
+     or p_provider_aggregate_refund_status is null
      or p_provider_aggregate_refund_status not in ('partial', 'full') then
     raise exception 'invalid SebPay reconciliation snapshot'
       using errcode = '22023';
