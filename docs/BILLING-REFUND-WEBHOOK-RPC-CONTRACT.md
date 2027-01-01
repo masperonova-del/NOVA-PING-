@@ -1,6 +1,6 @@
 # NOVA PAY — Verified refund webhook RPC contract
 
-**Status:** contract proposal. Not executable SQL and not a deployed RPC.
+**Status:** implemented as draft SQL on `feature/refund-webhook-contract-rpe-v1`; not deployed. The RPC assumes its caller has already verified the provider signature.
 
 ## 1. Trust boundary
 
@@ -23,18 +23,10 @@ Proposed inputs:
 - `p_payload_digest text` — lowercase SHA-256 hex of exact raw bytes
 - `p_provider_refund_id text` — stable provider refund identity
 - `p_outcome text` — normalized to `succeeded` or `failed`
-- `p_provider_occurred_at timestamptz` — optional informational timestamp; never used to reorder state transitions
 
 Do not accept amount, currency, order ID, transaction ID, user ID, provider code, or environment as authoritative mutation inputs. Resolve the account's provider code/environment from the account registry. Resolve the refund by exact account-scoped provider refund ID, then derive its transaction and order from foreign keys.
 
-Proposed result fields:
-- `result_code text`
-- `provider_event_row_id uuid`
-- `refund_id uuid`
-- `transaction_id uuid`
-- `order_id uuid`
-
-Stable result codes should distinguish `processed`, `duplicate`, `unmatched_refund`, `digest_collision`, `inactive_account`, and `invalid_transition`. Do not leak internal SQL errors, credentials, or raw payloads to the HTTP response.
+Actual result is JSONB. Normal paths return `status` values `processed`, `duplicate`, `unmatched`, `ignored`, or `conflict`, with the event/refund identifiers where applicable. An unmatched event is retained as `failed` with `failure_code='refund_not_correlated'` and `retryable=true`. Digest collisions, inactive accounts, invalid arguments and invalid transitions raise SQLSTATE errors; the Edge Function must map them to safe HTTP responses without leaking SQL details.
 
 ## 3. Correlation race
 
