@@ -26,16 +26,20 @@ declare
   plan_row record;
   account_id uuid := gen_random_uuid();
   inactive_account_id uuid := gen_random_uuid();
+  other_account_id uuid := gen_random_uuid();
   order_partial uuid := gen_random_uuid();
   order_race uuid := gen_random_uuid();
   order_failure uuid := gen_random_uuid();
+  order_rollback uuid := gen_random_uuid();
   tx_partial uuid := gen_random_uuid();
   tx_race uuid := gen_random_uuid();
   tx_failure uuid := gen_random_uuid();
+  tx_rollback uuid := gen_random_uuid();
   refund_300 uuid := gen_random_uuid();
   refund_700 uuid := gen_random_uuid();
   refund_race uuid := gen_random_uuid();
   refund_failure uuid := gen_random_uuid();
+  refund_rollback uuid := gen_random_uuid();
   now_value timestamptz := clock_timestamp();
   result_value jsonb;
   failed boolean;
@@ -79,7 +83,8 @@ begin
     id,provider_code,environment,account_key,active
   ) values
     (account_id,'test_provider','test','refund-rpc-test-account',true),
-    (inactive_account_id,'test_provider','test','refund-rpc-inactive-account',false);
+    (inactive_account_id,'test_provider','test','refund-rpc-inactive-account',false),
+    (other_account_id,'test_provider','live','refund-rpc-other-active-account',true);
 
   -- Partial refund path: 300 succeeds while the order and capture remain paid/succeeded.
   insert into billing.orders (
@@ -303,7 +308,7 @@ begin
 
   -- An account cannot process a refund ID bound to another account.
   result_value := billing.process_verified_refund_provider_event_v1(
-    inactive_account_id,'refund-rpc-other-account-event',repeat('2',64),
+    other_account_id,'refund-rpc-other-account-event',repeat('2',64),
     'refund-rpc-provider-refund-fail','failed'
   );
   if result_value->>'status' <> 'unmatched' then
@@ -329,6 +334,30 @@ begin
 
   -- Atomic rollback: force the final order transition to fail after the refund
   -- and transaction updates; the entire RPC call must leave no partial writes.
+  insert into billing.orders (
+    id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,currency,
+    amount_minor,status,idempotency_key,provider_code,provider_reference,provider_account_id,
+    created_at,expires_at,paid_at
+  ) values (
+    order_rollback,user_id,plan_row.id,plan_row.code,plan_row.duration_days,'GA','XAF',
+    400,'paid','refund-rpc-order-rollback-01','test_provider','refund-rpc-order-ref-rollback',
+    account_id,now_value,now_value+interval '30 minutes',now_value
+  );
+  insert into billing.transactions (
+    id,order_id,provider_code,provider_account_id,provider_transaction_id,
+    amount_minor,currency,status,verified_at,created_at
+  ) values (
+    tx_rollback,order_rollback,'test_provider',account_id,'refund-rpc-tx-rollback',
+    400,'XAF','succeeded',now_value,now_value
+  );
+  insert into billing.refunds (
+    id,transaction_id,provider_account_id,provider_refund_id,amount_minor,currency,
+    status,reason_code,idempotency_key
+  ) values (
+    refund_rollback,tx_rollback,account_id,'refund-rpc-provider-refund-rollback',400,'XAF',
+    'pending','test_rollback','refund-rpc-idempotency-rollback-01'
+  );
+
   failed := false;
   begin
     perform billing.process_verified_refund_provider_event_v1(
@@ -338,10 +367,22 @@ begin
   exception when check_violation then
     failed := true;
   end;
-  -- The rollback case is exercised below with a dedicated fixture and trigger.
   if not failed then
-    -- No matching refund means unmatched, which is not a rollback test.
-    null;
+    raise exception 'TEST FAILURE: injected order-finalization failure did not abort RPC';
+  end if;
+
+  select status into refund_status from billing.refunds where id=refund_rollback;
+  select status into transaction_status from billing.transactions where id=tx_rollback;
+  select status into order_status from billing.orders where id=order_rollback;
+  if refund_status <> 'pending'
+     or transaction_status <> 'succeeded'
+     or order_status <> 'paid'
+     or exists (
+       select 1 from billing.provider_events
+        where provider_account_id=account_id
+          and provider_event_id='refund-rpc-event-rollback'
+     ) then
+    raise exception 'TEST FAILURE: partial refund/event writes survived injected rollback';
   end if;
 
   raise notice 'PASS RPE-01: RPC execution is restricted to service_role';
@@ -350,6 +391,7 @@ begin
   raise notice 'PASS RPE-07/08: account-scoped refund correlation and webhook-before-ID retry';
   raise notice 'PASS RPE-09: RPC accepts no client-supplied financial or ownership fields';
   raise notice 'PASS RPE-10/11/12/13: partial/final refunds, over-refund guard and late outcome protection';
+  raise notice 'PASS RPE-14: injected order-finalization failure rolls back event, refund and transaction updates';
 end;
 $test$;
 
