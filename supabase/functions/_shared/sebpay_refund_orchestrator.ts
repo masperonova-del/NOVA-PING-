@@ -74,8 +74,14 @@ function minor(value: number | string, label: string): number {
   if (!Number.isSafeInteger(parsed) || parsed <= 0) throw new Error(`invalid_local_${label}`);
   return parsed;
 }
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
 async function digestHex(body: Uint8Array): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", toArrayBuffer(body)));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
