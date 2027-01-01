@@ -32,6 +32,7 @@ begin
      or char_length(p_provider_refund_id) not between 1 and 255
      or p_payload_digest is null
      or p_payload_digest !~ '^[0-9a-f]{64}$'
+     or p_outcome is null
      or p_outcome not in ('succeeded', 'failed') then
     raise exception 'invalid verified refund event arguments'
       using errcode = '22023';
