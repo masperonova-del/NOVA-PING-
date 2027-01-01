@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two-session RPE-15 race test for the private refund webhook RPC.
+"""Two-session RPE-15 races for the private refund webhook RPC.
 
 Runs only against the disposable PostgreSQL 17 service in GitHub Actions.
 No deployed Supabase project or external payment provider is contacted.
@@ -41,11 +41,76 @@ def wait_for_lock(app, timeout=10):
         if count != "0":
             return
         time.sleep(0.05)
-    raise RuntimeError(f"RPE-15: {app} never blocked on the event identity lock")
+    raise RuntimeError(f"RPE-15: {app} never blocked on the expected database lock")
 
 
-def start_first_worker(account_id, event_id, digest, refund_id):
-    app = "refund_rpc_rpe15_worker_a"
+def seed_case(label, refund_amounts):
+    user_id = str(uuid.uuid4())
+    account_id = str(uuid.uuid4())
+    order_id = str(uuid.uuid4())
+    transaction_id = str(uuid.uuid4())
+    account_key = f"{label}-{uuid.uuid4().hex}"
+    provider_order = f"{label}-order-{uuid.uuid4().hex[:12]}"
+    provider_tx = f"{label}-tx-{uuid.uuid4().hex[:12]}"
+    refunds = []
+    for amount in refund_amounts:
+        refunds.append({
+            "id": str(uuid.uuid4()),
+            "provider_refund_id": f"{label}-refund-{uuid.uuid4().hex}",
+            "amount": amount,
+            "event_id": f"{label}-event-{uuid.uuid4().hex}",
+            "digest": uuid.uuid4().hex * 2,
+        })
+
+    sql = f"""
+      insert into auth.users
+        (id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
+      values
+        ('{user_id}','authenticated','authenticated','{user_id}@rpe15.test','',now(),now(),now());
+
+      insert into billing.provider_accounts
+        (id,provider_code,environment,account_key,active)
+      values
+        ('{account_id}','test_provider','test','{account_key}',true);
+
+      insert into billing.orders
+        (id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,currency,
+         amount_minor,status,idempotency_key,provider_code,provider_reference,provider_account_id,
+         created_at,expires_at,paid_at)
+      select
+        '{order_id}','{user_id}',p.id,p.code,p.duration_days,'GA','XAF',
+        {sum(refund_amounts)},'paid','{label}-order-key-{uuid.uuid4().hex[:18]}',
+        'test_provider','{provider_order}','{account_id}',
+        now(),now()+interval '30 minutes',now()
+      from billing.plans p where p.code='weekly';
+
+      insert into billing.transactions
+        (id,order_id,provider_code,provider_account_id,provider_transaction_id,
+         amount_minor,currency,status,verified_at,created_at)
+      values
+        ('{transaction_id}','{order_id}','test_provider','{account_id}',
+         '{provider_tx}',{sum(refund_amounts)},'XAF','succeeded',now(),now());
+    """
+    for index, refund in enumerate(refunds):
+        sql += f"""
+        insert into billing.refunds
+          (id,transaction_id,provider_account_id,provider_refund_id,amount_minor,currency,
+           status,reason_code,idempotency_key)
+        values
+          ('{refund["id"]}','{transaction_id}','{account_id}','{refund["provider_refund_id"]}',
+           {refund["amount"]},'XAF','pending','rpe15_concurrency',
+           '{label}-refund-key-{index}-{uuid.uuid4().hex[:18]}');
+        """
+    run(sql, f"{label}_seed")
+    return {
+        "account_id": account_id,
+        "order_id": order_id,
+        "transaction_id": transaction_id,
+        "refunds": refunds,
+    }
+
+
+def start_first_worker(app, account_id, event_id, digest, provider_refund_id):
     env = dict(os.environ, PGAPPNAME=app)
     proc = subprocess.Popen(
         PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -54,8 +119,8 @@ def start_first_worker(account_id, event_id, digest, refund_id):
     sql = (
         "begin;\n"
         "select billing.process_verified_refund_provider_event_v1("
-        f"'{account_id}','{event_id}','{digest}','{refund_id}','succeeded');\n"
-        "\\echo RPE15_A_RPC_DONE\n"
+        f"'{account_id}','{event_id}','{digest}','{provider_refund_id}','succeeded');\n"
+        f"\\echo {app.upper()}_RPC_DONE\n"
         "select pg_sleep(3);\n"
         "commit;\n"
     )
@@ -64,21 +129,39 @@ def start_first_worker(account_id, event_id, digest, refund_id):
     proc.stdin.close()
 
     output = []
+    marker = f"{app.upper()}_RPC_DONE"
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         ready, _, _ = select.select([proc.stdout], [], [], 0.25)
         if not ready:
             if proc.poll() is not None:
-                raise RuntimeError("RPE-15: first worker exited before completion marker")
+                raise RuntimeError(f"{app} exited before its RPC marker")
             continue
         line = proc.stdout.readline()
         if not line:
-            raise RuntimeError("RPE-15: first worker closed output before marker")
-        if line.strip() == "RPE15_A_RPC_DONE":
+            raise RuntimeError(f"{app} closed output before its RPC marker")
+        if line.strip() == marker:
             return proc, output
         output.append(line)
     proc.kill()
-    raise RuntimeError("RPE-15: first worker did not reach the held-transaction marker")
+    raise RuntimeError(f"{app} did not reach its held-transaction marker")
+
+
+def start_second_worker(app, account_id, event_id, digest, provider_refund_id):
+    env = dict(os.environ, PGAPPNAME=app)
+    proc = subprocess.Popen(
+        PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, bufsize=1, env=env
+    )
+    proc.stdin.write(
+        "begin;\n"
+        "select billing.process_verified_refund_provider_event_v1("
+        f"'{account_id}','{event_id}','{digest}','{provider_refund_id}','succeeded');\n"
+        "commit;\n"
+    )
+    proc.stdin.flush()
+    proc.stdin.close()
+    return proc
 
 
 def finish(proc, prefix=None):
@@ -88,102 +171,87 @@ def finish(proc, prefix=None):
     return "".join(prefix or []) + out, err
 
 
-def main():
-    user_id = str(uuid.uuid4())
-    account_id = str(uuid.uuid4())
-    order_id = str(uuid.uuid4())
-    transaction_id = str(uuid.uuid4())
-    refund_id = str(uuid.uuid4())
-    provider_refund_id = "rpe15-refund-" + uuid.uuid4().hex
-    event_id = "rpe15-event-" + uuid.uuid4().hex
-    digest = "f" * 64
+def result_json(output):
+    line = next((line.strip() for line in output.splitlines()
+                 if line.strip().startswith("{")), "")
+    if not line:
+        raise RuntimeError(f"RPE-15: missing JSON RPC result in {output!r}")
+    return json.loads(line)
 
-    run(f"""
-      insert into auth.users
-        (id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
-      values
-        ('{user_id}','authenticated','authenticated','{user_id}@rpe15.test','',now(),now(),now());
 
-      insert into billing.provider_accounts
-        (id,provider_code,environment,account_key,active)
-      values
-        ('{account_id}','test_provider','test','rpe15-{account_id}',true);
+def race_pair(label, case, first_refund, second_refund, same_event):
+    first_event = first_refund["event_id"]
+    first_digest = first_refund["digest"]
+    second_event = first_event if same_event else second_refund["event_id"]
+    second_digest = first_digest if same_event else second_refund["digest"]
 
-      insert into billing.orders
-        (id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,currency,
-         amount_minor,status,idempotency_key,provider_code,provider_reference,provider_account_id,
-         created_at,expires_at,paid_at)
-      select
-        '{order_id}','{user_id}',p.id,p.code,p.duration_days,'GA','XAF',1000,'paid',
-        'rpe15-order-key-{order_id[:16]}','test_provider','rpe15-order-ref-{order_id[:12]}',
-        '{account_id}',now(),now()+interval '30 minutes',now()
-      from billing.plans p where p.code='weekly';
-
-      insert into billing.transactions
-        (id,order_id,provider_code,provider_account_id,provider_transaction_id,
-         amount_minor,currency,status,verified_at,created_at)
-      values
-        ('{transaction_id}','{order_id}','test_provider','{account_id}',
-         'rpe15-tx-{transaction_id[:16]}',1000,'XAF','succeeded',now(),now());
-
-      insert into billing.refunds
-        (id,transaction_id,provider_account_id,provider_refund_id,amount_minor,currency,
-         status,reason_code,idempotency_key)
-      values
-        ('{refund_id}','{transaction_id}','{account_id}','{provider_refund_id}',1000,'XAF',
-         'pending','rpe15_concurrency','rpe15-refund-key-{refund_id[:16]}');
-    """, "refund_rpc_rpe15_seed")
-
-    first, first_prefix = start_first_worker(account_id, event_id, digest, provider_refund_id)
-
-    app_b = "refund_rpc_rpe15_worker_b"
-    env_b = dict(os.environ, PGAPPNAME=app_b)
-    second = subprocess.Popen(
-        PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE, text=True, bufsize=1, env=env_b
+    first, prefix = start_first_worker(
+        f"{label}_worker_a", case["account_id"], first_event, first_digest,
+        first_refund["provider_refund_id"]
     )
-    second.stdin.write(
-        "begin;\n"
-        "select billing.process_verified_refund_provider_event_v1("
-        f"'{account_id}','{event_id}','{digest}','{provider_refund_id}','succeeded');\n"
-        "commit;\n"
+    second = start_second_worker(
+        f"{label}_worker_b", case["account_id"], second_event, second_digest,
+        first_refund["provider_refund_id"] if same_event else second_refund["provider_refund_id"]
     )
-    second.stdin.flush()
-    second.stdin.close()
 
-    wait_for_lock(app_b)
-    first_out, _ = finish(first, first_prefix)
+    wait_for_lock(f"{label}_worker_b")
+    first_out, _ = finish(first, prefix)
     second_out, _ = finish(second)
+    return result_json(first_out), result_json(second_out)
 
-    first_json = next((line.strip() for line in first_out.splitlines()
-                       if line.strip().startswith("{")), "")
-    second_json = next((line.strip() for line in second_out.splitlines()
-                        if line.strip().startswith("{")), "")
-    if not first_json or not second_json:
-        raise RuntimeError(f"RPE-15: missing worker result: {first_out!r} / {second_out!r}")
 
-    first_result = json.loads(first_json)
-    second_result = json.loads(second_json)
-    if first_result.get("status") != "processed" or second_result.get("status") != "duplicate":
-        raise RuntimeError(
-            f"RPE-15: expected processed + duplicate, got {first_result} / {second_result}"
-        )
+def main():
+    # Distinct concurrent refund events for the same capture. The reservation
+    # trigger admits 600+400 exactly; the order lock serializes both workers.
+    competing = seed_case("rpe15_competing", [600, 400])
+    first, second = race_pair(
+        "rpe15_competing", competing,
+        competing["refunds"][0], competing["refunds"][1], False
+    )
+    if first.get("status") != "processed" or second.get("status") != "processed":
+        raise RuntimeError(f"RPE-15 competing events did not both process: {first} / {second}")
 
-    final_state = scalar(f"""
+    state = scalar(f"""
       select
         (select count(*) from billing.provider_events
-          where provider_account_id='{account_id}' and provider_event_id='{event_id}') || ':' ||
-        (select status from billing.refunds where id='{refund_id}') || ':' ||
-        (select status from billing.transactions where id='{transaction_id}') || ':' ||
-        (select status from billing.orders where id='{order_id}')
+          where provider_account_id='{competing["account_id"]}'
+            and processing_status='processed') || ':' ||
+        (select count(*) from billing.refunds
+          where transaction_id='{competing["transaction_id"]}' and status='succeeded') || ':' ||
+        (select coalesce(sum(amount_minor),0) from billing.refunds
+          where transaction_id='{competing["transaction_id"]}' and status='succeeded') || ':' ||
+        (select status from billing.transactions where id='{competing["transaction_id"]}') || ':' ||
+        (select status from billing.orders where id='{competing["order_id"]}')
     """)
-    if final_state != "1:succeeded:refunded:refunded":
-        raise RuntimeError(f"RPE-15: concurrent duplicate delivery left invalid state: {final_state}")
+    if state != "2:2:1000:refunded:refunded":
+        raise RuntimeError(f"RPE-15 competing refund race left invalid state: {state}")
 
-    print("PASS RPE-15: two independent PostgreSQL sessions raced on one event; one processed, one duplicate")
-    print("PASS RPE-15: exactly one event/refund effect; transaction and order reached refunded once")
+    # Same event identity delivered concurrently: one worker processes it, the
+    # other waits on the account/event unique identity and returns duplicate.
+    duplicate_case = seed_case("rpe15_duplicate", [500])
+    first, second = race_pair(
+        "rpe15_duplicate", duplicate_case,
+        duplicate_case["refunds"][0], duplicate_case["refunds"][0], True
+    )
+    if first.get("status") != "processed" or second.get("status") != "duplicate":
+        raise RuntimeError(f"RPE-15 duplicate event race was not idempotent: {first} / {second}")
+
+    duplicate_state = scalar(f"""
+      select
+        (select count(*) from billing.provider_events
+          where provider_account_id='{duplicate_case["account_id"]}'
+            and provider_event_id='{duplicate_case["refunds"][0]["event_id"]}') || ':' ||
+        (select status from billing.refunds where id='{duplicate_case["refunds"][0]["id"]}') || ':' ||
+        (select status from billing.transactions where id='{duplicate_case["transaction_id"]}') || ':' ||
+        (select status from billing.orders where id='{duplicate_case["order_id"]}')
+    """)
+    if duplicate_state != "1:succeeded:refunded:refunded":
+        raise RuntimeError(f"RPE-15 duplicate event race left invalid state: {duplicate_state}")
+
+    print("PASS RPE-15: two independent sessions processed concurrent 600+400 refunds; final total exactly 1,000")
+    print("PASS RPE-15: concurrent duplicate delivery returned processed + duplicate with one financial effect")
     print("All RPE-15 workers used the disposable PostgreSQL database.")
-    
+
 
 if __name__ == "__main__":
     main()
