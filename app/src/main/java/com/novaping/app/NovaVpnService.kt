@@ -327,7 +327,8 @@ internal class NovaVpnService : VpnService() {
         pendingStopRequestId = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopping.set(false)
-        stopSelf(startId)
+        // A newer ACTION_STOP may have a larger startId than ACTION_START.
+        stopSelf()
     }
 
     private fun ensureStartNotCancelled() {
