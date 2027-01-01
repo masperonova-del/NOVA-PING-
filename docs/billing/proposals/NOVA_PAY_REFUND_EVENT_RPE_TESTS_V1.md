@@ -26,7 +26,7 @@ The test harness must create an isolated fixture user/order/capture/refund/event
 | RPE-05 | Digest mismatch | Receipt digest differs from persisted event digest | Reject/quarantine; original event and receipt remain immutable |
 | RPE-06 | Provider/account/environment mismatch | Event/receipt/refund/transaction scope differs in one dimension | Reject; no financial state change |
 | RPE-07 | Unknown provider refund ID | Authenticated event references no pre-bound local refund | Quarantine/reconciliation result; no amount-based or order-only fallback |
-| RPE-08 | Ambiguous provider refund identity | Resolver sees multiple candidates in a fixture that bypasses the intended uniqueness index | Fail closed; no arbitrary row selection |
+| RPE-08 | Duplicate scoped provider refund identity | Insert a second refund with the same provider/account/environment/refund-ID tuple | Unique constraint rejects it; existing row remains unchanged. Also verify the retained global index still rejects a duplicate refund ID across scopes until provider documentation authorizes relaxing it |
 | RPE-09 | Partial refund unsupported in v1 | Refund amount is less than captured amount | Reject with partial_refund_unsupported; all rows unchanged |
 | RPE-10 | Over-reservation race | Two independent sessions reserve refunds whose sum exceeds capture | At most one reservation commits; other fails; total active reservations never exceeds capture |
 | RPE-11 | Provider failure outcome | Matching requested/pending refund receives authenticated failed outcome | Refund becomes failed; transaction and order remain succeeded/paid |
