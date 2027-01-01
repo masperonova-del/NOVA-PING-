@@ -398,4 +398,5 @@ $test$;
 drop trigger test_force_refund_order_failure_v1 on billing.orders;
 drop function billing.test_force_refund_order_failure_v1();
 
+set constraints all immediate;
 rollback;
