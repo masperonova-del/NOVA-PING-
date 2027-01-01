@@ -119,6 +119,17 @@ begin
       using errcode = '23514';
   end if;
 
+  -- A replay or a stale failure that v1 has already classified as ignored
+  -- must remain idempotent even if later refunds changed the current aggregate.
+  -- Parent identity is still checked above; no financial mutation is possible here.
+  if result_value->>'status' in ('duplicate', 'ignored', 'conflict') then
+    return result_value || jsonb_build_object(
+      'reconciled', true,
+      'provider_refund_id', p_provider_refund_id,
+      'original_transaction_id', p_original_provider_transaction_id
+    );
+  end if;
+
   select coalesce(sum(r.amount_minor), 0)
     into successful_refunds
     from billing.refunds r
