@@ -1491,7 +1491,6 @@ class MainActivity : Activity() {
     }
 
     private fun refreshWifiLockFromNetworkCallback() {
-        if (isFinishing || isDestroyed) return
         refreshResumeNetworkUi()
         runOnUiThread {
             if (!isFinishing && !isDestroyed && ::comparisonStatusView.isInitialized) {
