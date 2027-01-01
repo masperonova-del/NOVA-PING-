@@ -129,13 +129,13 @@ Deno.test("does not call RPC when provider original payment differs", async () =
 
 Deno.test("does not call RPC when refund has no account-scoped local match", async () => {
   const mock = successfulFetcher({ missingRefund: true });
-  let rejected = false;
-  try {
-    await reconcileSebPayRefundEvent(event(), encoder.encode("{}"), config, { fetcher: mock.fetcher });
-  } catch {
-    rejected = true;
-  }
-  if (!rejected || mock.rpcCalls !== 0) {
-    throw new Error("unmatched refund must fail closed before RPC");
+  const result = await reconcileSebPayRefundEvent(
+    event(),
+    encoder.encode("{}"),
+    config,
+    { fetcher: mock.fetcher },
+  );
+  if (result.status !== "unmatched" || mock.rpcCalls !== 0) {
+    throw new Error("unmatched refund must remain unacknowledged and never call RPC");
   }
 });
