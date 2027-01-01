@@ -175,11 +175,13 @@ class WireGuardBackendLifecycleTest {
             }
         }
 
+        val observed = mutableListOf<Tunnel.State>()
         val error = runCatching {
-            WireGuardBackendLifecycle.startWithRollback(backend, tunnel, null)
+            WireGuardBackendLifecycle.startWithRollback(backend, tunnel, null, observed::add)
         }.exceptionOrNull()
 
         assertTrue(error is IllegalStateException)
         assertEquals(listOf("setState:UP", "getState", "setState:DOWN"), backend.calls)
+        assertEquals(listOf(Tunnel.State.TOGGLE, Tunnel.State.DOWN), observed)
     }
 }
