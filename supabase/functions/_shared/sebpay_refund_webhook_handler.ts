@@ -40,7 +40,7 @@ const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 
 async function readBoundedBody(request: Request): Promise<Uint8Array> {
   const declaredLength = request.headers.get("content-length");
-  if (declaredLength && /^\\d+$/.test(declaredLength)
+  if (declaredLength && /^\d+$/.test(declaredLength)
     && Number(declaredLength) > MAX_WEBHOOK_BODY_BYTES) {
     throw new RangeError("webhook_body_too_large");
   }
