@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
+import android.telephony.ServiceState
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -23,7 +24,10 @@ class RadioSignalCollector(context: Context) : AutoCloseable {
     private var started = false
     private var closed = false
 
-    fun start(onReading: (RadioSignalReading) -> Unit): StartResult {
+    fun start(
+        onReading: (RadioSignalReading) -> Unit,
+        onServiceState: (RadioServiceStateDiagnostics.State, Long) -> Unit = { _, _ -> }
+    ): StartResult {
         if (closed) return StartResult.Failed("CollectorClosed")
         if (started) return StartResult.Started
 
@@ -42,7 +46,7 @@ class RadioSignalCollector(context: Context) : AutoCloseable {
             onReading(RadioSignalReading.cached(cachedLevel))
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val listener = object : TelephonyCallback(), TelephonyCallback.SignalStrengthsListener {
+                val listener = object : TelephonyCallback(), TelephonyCallback.SignalStrengthsListener, TelephonyCallback.ServiceStateListener {
                     override fun onSignalStrengthsChanged(signalStrength: android.telephony.SignalStrength) {
                         val receivedAt = SystemClock.elapsedRealtime()
                         onReading(RadioSignalReading.callback(signalStrength.level, receivedAt))
