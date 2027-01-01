@@ -1,5 +1,6 @@
 package com.novaping.app
 
+import com.wireguard.android.backend.Tunnel
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,5 +46,12 @@ class WireGuardStartPolicyTest {
         assertFalse(
             WireGuardStartPolicy.isSingleAppAllowlist(emptySet(), "com.novaping.app")
         )
+    }
+
+    @Test
+    fun rollbackIsAttemptedForUpAndTransitioningStatesButNotConfirmedDown() {
+        assertTrue(WireGuardStartPolicy.shouldAttemptRollback(Tunnel.State.UP))
+        assertTrue(WireGuardStartPolicy.shouldAttemptRollback(Tunnel.State.TOGGLE))
+        assertFalse(WireGuardStartPolicy.shouldAttemptRollback(Tunnel.State.DOWN))
     }
 }
