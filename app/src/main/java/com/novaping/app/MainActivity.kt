@@ -40,6 +40,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.core.content.ContextCompat
 
 private const val MAX_STABILITY_EVENTS = 15
@@ -70,6 +71,11 @@ private data class TargetResult(
 
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
+    private val resumeRefreshExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "NovaResumeRefresh").apply { isDaemon = true }
+    }
+    private val resumeRefreshScheduled = AtomicBoolean(false)
+    @Volatile private var requestEndpointsAfterResume = false
     private var stabilityReceiverRegistered = false
     private var wifiScanReceiverRegistered = false
     private var defaultNetworkCallbackRegistered = false
@@ -92,7 +98,7 @@ class MainActivity : Activity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ACTION_STABILITY_HISTORY_UPDATED) {
                 refreshStabilityMonitorUi()
-                refreshMobileDataLockUi()
+                refreshResumeNetworkUi()
             }
         }
     }
@@ -152,7 +158,7 @@ class MainActivity : Activity() {
                 NovaVpnService.ACTION_STATE -> {
                     val state = intent.getStringExtra(NovaVpnService.EXTRA_STATE) ?: return
                     applyVpnUiState(state, intent.getStringExtra(NovaVpnService.EXTRA_ERROR))
-                    refreshMobileDataLockUi()
+                    refreshResumeNetworkUi()
                     if (state == "ready" && ::endpointObservationOptInCheckBox.isInitialized &&
                         endpointObservationOptInCheckBox.isChecked
                     ) requestEndpointObservations()
@@ -1485,12 +1491,12 @@ class MainActivity : Activity() {
     }
 
     private fun refreshWifiLockFromNetworkCallback() {
+        if (isFinishing || isDestroyed) return
+        refreshResumeNetworkUi()
         runOnUiThread {
-            if (isFinishing || isDestroyed) return@runOnUiThread
-            if (::wifiLockStatus.isInitialized) refreshWifiLockUi()
-            if (::mobileDataLockStatus.isInitialized) refreshMobileDataLockUi()
-            if (::status.isInitialized) refreshNetworkInfo()
-        if (::comparisonStatusView.isInitialized) refreshRouteComparisonStatus()
+            if (!isFinishing && !isDestroyed && ::comparisonStatusView.isInitialized) {
+                refreshRouteComparisonStatus()
+            }
         }
     }
 
@@ -1499,11 +1505,235 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
+    /**
+     * Reconcile network-dependent UI away from the main thread when the Activity
+     * returns from another app/window. Android ConnectivityManager calls and
+     * SharedPreferences reads are grouped into one coalesced background refresh.
+     */
+    private fun refreshResumeNetworkUi() {
+        if (!resumeRefreshScheduled.compareAndSet(false, true)) return
+        try {
+            resumeRefreshExecutor.execute {
+                try {
+                    val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                    val activeNetwork = connectivity.activeNetwork
+                    val activeCapabilities = activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
+                    val transport = when {
+                        activeCapabilities == null -> "Aucune connexion"
+                        activeCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+                        activeCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                        activeCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Données mobiles"
+                        activeCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                        else -> "Autre réseau"
+                    }
+                    val hasNetwork = activeNetwork != null && activeCapabilities != null
+                    val hasInternet = activeCapabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                    val validated = activeCapabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+                    val metered = hasNetwork && connectivity.isActiveNetworkMetered
+                    val networkDetails = "DÉTAILS TECHNIQUES\n" + currentNetworkContext().summary() +
+                        "\nLa bande passante est une estimation fournie par Android, pas une mesure de débit NOVA." +
+                        "\nDiagnostic : ${currentNetworkPreflight().userMessage}"
+                    val networkStateColor = when {
+                        !hasNetwork -> Color.rgb(255, 115, 105)
+                        validated -> Color.rgb(100, 210, 150)
+                        transport == "Wi-Fi" -> accentColor
+                        else -> Color.rgb(255, 185, 90)
+                    }
+                    val networkStatusText = when {
+                        !hasNetwork -> "Aucun réseau détecté"
+                        validated -> "Internet confirmé par Android"
+                        hasInternet -> "Réseau connecté — Internet à vérifier"
+                        else -> "Connexion à vérifier"
+                    }
+                    val internetLabel = when {
+                        !hasNetwork -> "HORS LIGNE"
+                        validated -> "VALIDÉ"
+                        hasInternet -> "À VÉRIFIER"
+                        else -> "INDISPONIBLE"
+                    }
+                    val meteredLabel = if (!hasNetwork) "—" else if (metered) "OUI" else "NON"
+                    val meteredColor = if (!hasNetwork) mutedColor
+                        else if (metered) Color.rgb(255, 185, 90) else Color.rgb(100, 210, 150)
+
+                    val preferredSsid = wifiLockPreferences.getString("preferred_ssid", null)
+                    val wifiEnabled = wifiLockPreferences.getBoolean("enabled", false)
+                    val wifiMode = wifiLockPreferences.getString("mode", "manual") ?: "manual"
+                    val connectedSsid = currentConnectedWifiSsid()
+                    val wifiMatches = !preferredSsid.isNullOrBlank() && preferredSsid == connectedSsid
+                    val wifiTransport = transportName(activeCapabilities)
+                    val wifiInternetState = when {
+                        activeCapabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true -> "validé"
+                        activeCapabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true -> "non validé"
+                        else -> "indisponible"
+                    }
+                    val activeNetworkIsWifi =
+                        activeCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                    val preferredWifiIsUsable = wifiEnabled && wifiMatches && activeNetworkIsWifi &&
+                        activeCapabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+                    val wifiObservation = "\nRéseau utilisé par Android : $wifiTransport · Internet : $wifiInternetState"
+                    val wifiStatusText = when {
+                        preferredSsid.isNullOrBlank() ->
+                            "Aucun réseau préféré enregistré.\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}"
+                        wifiMode == "smart" ->
+                            "Réseau préféré : $preferredSsid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nLe mode intelligent n'est pas encore implémenté."
+                        preferredWifiIsUsable ->
+                            "WI-FI PRÉFÉRÉ UTILISÉ — INTERNET VALIDÉ\nRéseau : $preferredSsid\nAndroid confirme cette connexion comme réseau actif."
+                        wifiEnabled && wifiMatches && !activeNetworkIsWifi ->
+                            "WI-FI PRÉFÉRÉ CONNECTÉ, MAIS PAS UTILISÉ PAR ANDROID\nWi-Fi : $preferredSsid\nRéseau actif : $wifiTransport. Android garde le contrôle du routage."
+                        wifiEnabled && wifiMatches ->
+                            "WI-FI PRÉFÉRÉ CONNECTÉ, INTERNET NON VALIDÉ\nRéseau : $preferredSsid\nAndroid n'a pas confirmé l'accès Internet sur le Wi-Fi."
+                        wifiEnabled ->
+                            "PRÉFÉRENCE ACTIVÉE — MAIS NON CONNECTÉE\nPréféré : $preferredSsid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nOuvre les paramètres Android et connecte-toi au réseau préféré."
+                        else ->
+                            "Réseau préféré : $preferredSsid\nConnecté : ${connectedSsid ?: "Wi-Fi non identifié"}\nPréférence enregistrée, mais désactivée."
+                    } + wifiObservation
+                    val wifiColor = if (preferredWifiIsUsable) Color.rgb(100, 210, 150)
+                        else if (wifiEnabled) Color.rgb(255, 185, 90) else accentColor
+                    val wifiButtonText = if (wifiEnabled) "DÉSACTIVER LA PRÉFÉRENCE"
+                        else "ACTIVER LA PRÉFÉRENCE"
+
+                    val mobileEnabled = mobileDataLockPreferences.getBoolean("enabled", false)
+                    val activeTransport = when {
+                        activeCapabilities == null -> "Aucun"
+                        activeCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+                        activeCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                        activeCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Données mobiles"
+                        activeCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                        else -> "Autre"
+                    }
+                    val mobileCapabilities = connectivity.allNetworks.mapNotNull { network ->
+                        connectivity.getNetworkCapabilities(network)
+                            ?.takeIf { it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) }
+                    }
+                    val mobileAvailable = mobileCapabilities.isNotEmpty()
+                    val mobileInternetValidated = when {
+                        mobileCapabilities.any { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) } -> true
+                        mobileCapabilities.isEmpty() -> null
+                        mobileCapabilities.all { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) } -> false
+                        else -> null
+                    }
+                    val mobileSnapshot = MobileDataLockResolver.resolve(
+                        enabled = mobileEnabled,
+                        activeTransport = activeTransport,
+                        activeInternetValidated = activeCapabilities?.hasCapability(
+                            NetworkCapabilities.NET_CAPABILITY_VALIDATED
+                        ),
+                        mobileNetworkAvailable = mobileAvailable,
+                        mobileInternetValidated = mobileInternetValidated
+                    )
+                    val monitorRunning = preferences.getBoolean("stability_monitor_running", false)
+                    val monitorError = preferences.getString("stability_monitor_error", null)
+                    val mobileStatusText = buildString {
+                        append("Réseau Android : ")
+                        append(mobileSnapshot.details)
+                        if (mobileEnabled) {
+                            append(if (monitorRunning) "\nSurveillance en arrière-plan active." else "\nSurveillance en arrière-plan inactive.")
+                            if (!monitorRunning && !monitorError.isNullOrBlank()) {
+                                append("\n")
+                                append(monitorError)
+                            }
+                        }
+                    }
+                    val mobileColor = when (mobileSnapshot.state) {
+                        MobileDataLockState.MOBILE_ACTIVE_VALIDATED -> Color.rgb(100, 210, 150)
+                        MobileDataLockState.DISABLED -> mutedColor
+                        MobileDataLockState.WIFI_ACTIVE_MOBILE_AVAILABLE,
+                        MobileDataLockState.WIFI_ACTIVE_MOBILE_UNAVAILABLE,
+                        MobileDataLockState.MOBILE_ACTIVE_UNVALIDATED,
+                        MobileDataLockState.VPN_ACTIVE -> Color.rgb(255, 185, 90)
+                        MobileDataLockState.OTHER_NETWORK_ACTIVE,
+                        MobileDataLockState.NO_NETWORK -> Color.rgb(255, 150, 130)
+                    }
+                    val tunnelStatus = getSharedPreferences(
+                        NovaVpnService.VPN_PREFERENCES, Context.MODE_PRIVATE
+                    ).getString(NovaVpnService.KEY_MOBILE_TRANSPORT_STATUS, "disabled")
+                    val tunnelStatusText = when (tunnelStatus) {
+                        "selecting" -> "Transport du tunnel : recherche d'un réseau mobile Internet."
+                        "selected" -> "Transport du tunnel : réseau mobile sélectionné ; liaison des sockets en attente."
+                        "bound" -> "Transport du tunnel : au moins une socket amont liée au réseau mobile. Cela ne prouve pas le transport de chaque paquet du jeu."
+                        "bind_failed" -> "Transport du tunnel : échec de liaison au réseau mobile. Le verrouillage n'est pas confirmé."
+                        "selection_failed" -> "Transport du tunnel : Android n'a pas accepté la configuration du réseau mobile."
+                        "start_failed" -> "Transport du tunnel : échec du démarrage après sélection du réseau mobile."
+                        "unavailable" -> "Transport du tunnel : réseau mobile indisponible au démarrage."
+                        "mobile_lost" -> "Transport du tunnel : réseau mobile perdu ; tunnel arrêté pour empêcher le basculement vers le Wi-Fi."
+                        "monitor_failed" -> "Transport du tunnel : surveillance du réseau mobile impossible ; tunnel non lancé."
+                        else -> "Transport du tunnel : inactif ou non confirmé."
+                    }
+                    val tunnelStatusColor = when (tunnelStatus) {
+                        "bound" -> Color.rgb(100, 210, 150)
+                        "selected" -> Color.rgb(255, 185, 90)
+                        "bind_failed", "unavailable", "selection_failed", "start_failed", "mobile_lost", "monitor_failed" ->
+                            Color.rgb(255, 150, 130)
+                        else -> mutedColor
+                    }
+                    val mobileButtonText = if (mobileEnabled) "DÉSACTIVER MOBILE DATA LOCK"
+                        else "ACTIVER MOBILE DATA LOCK"
+
+                    val (savedState, savedError) = NovaVpnService.readLastTunnelState(this@MainActivity)
+                    val vpnActive = hasActiveVpnTransport()
+                    val vpnState = VpnUiStateResolver.resolve(savedState, vpnActive)
+                    val vpnError = if (vpnState == savedState) savedError else null
+
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        if (::networkInfo.isInitialized) networkInfo.text = networkDetails
+                        if (::status.isInitialized) {
+                            status.text = networkStatusText
+                            status.setTextColor(networkStateColor)
+                            if (::networkIndicator.isInitialized) networkIndicator.setState(networkStateColor)
+                        }
+                        if (::networkTransportValue.isInitialized) {
+                            networkTransportValue.text = transport
+                            networkTransportValue.setTextColor(Color.WHITE)
+                        }
+                        if (::networkInternetValue.isInitialized) {
+                            networkInternetValue.text = internetLabel
+                            networkInternetValue.setTextColor(networkStateColor)
+                        }
+                        if (::networkMeteredValue.isInitialized) {
+                            networkMeteredValue.text = meteredLabel
+                            networkMeteredValue.setTextColor(meteredColor)
+                        }
+                        if (::wifiLockStatus.isInitialized) {
+                            wifiLockStatus.text = wifiStatusText
+                            wifiLockStatus.setTextColor(wifiColor)
+                        }
+                        if (::wifiLockToggleButton.isInitialized) {
+                            wifiLockToggleButton.text = wifiButtonText
+                        }
+                        if (::mobileDataLockStatus.isInitialized) {
+                            mobileDataLockStatus.text = mobileStatusText
+                            mobileDataLockStatus.setTextColor(mobileColor)
+                        }
+                        if (::mobileDataLockTunnelStatus.isInitialized) {
+                            mobileDataLockTunnelStatus.text = tunnelStatusText
+                            mobileDataLockTunnelStatus.setTextColor(tunnelStatusColor)
+                        }
+                        if (::mobileDataLockToggleButton.isInitialized) {
+                            mobileDataLockToggleButton.text = mobileButtonText
+                        }
+                        applyVpnUiState(vpnState, vpnError)
+                        if (requestEndpointsAfterResume) {
+                            requestEndpointsAfterResume = false
+                            if (vpnTunnelStartRequested) requestEndpointObservations()
+                        }
+                    }
+                } catch (error: Exception) {
+                    android.util.Log.w("MainActivity", "Resume network refresh failed", error)
+                } finally {
+                    resumeRefreshScheduled.set(false)
+                }
+            }
+        } catch (error: java.util.concurrent.RejectedExecutionException) {
+            resumeRefreshScheduled.set(false)
+            android.util.Log.w("MainActivity", "Resume refresh executor is unavailable", error)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
-        if (::status.isInitialized) refreshNetworkInfo()
-        if (::wifiLockStatus.isInitialized) refreshWifiLockUi()
-        if (::mobileDataLockStatus.isInitialized) refreshMobileDataLockUi()
+        requestEndpointsAfterResume = true
+        refreshResumeNetworkUi()
         if (!stabilityReceiverRegistered) {
             val filter = IntentFilter(ACTION_STABILITY_HISTORY_UPDATED)
             if (Build.VERSION.SDK_INT >= 33) {
@@ -1541,12 +1771,13 @@ class MainActivity : Activity() {
             }
             vpnStateReceiverRegistered = true
         }
-        // Broadcasts are not sticky: reconcile persisted service state whenever the
-        // activity returns, including after another VPN has replaced NOVA PING.
-        refreshVpnUiState()
-        // The foreground VPN service owns the live session. Reconcile it on every
-        // Activity return instead of trusting transient checkbox/view state.
-        if (vpnTunnelStartRequested) requestEndpointObservations()
+        // The coalesced background refresh reconciles persisted VPN state and
+        // requests the live endpoint snapshot after the UI state has been applied.
+    }
+
+    override fun onDestroy() {
+        resumeRefreshExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     override fun onPause() {
