@@ -32,11 +32,11 @@ begin
   select id, code, duration_days into strict plan_row
     from billing.plans where code = 'weekly';
 
-  insert into billing.provider_accounts (id, provider_code, environment, account_key)
+  insert into billing.provider_accounts (id, provider_code, environment, account_key, active)
   values
-    (account_test_a, 'test_provider', 'test', 'merchant-test-a'),
-    (account_test_b, 'test_provider', 'test', 'merchant-test-b'),
-    (account_live, 'test_provider', 'live', 'merchant-live-a');
+    (account_test_a, 'test_provider', 'test', 'merchant-test-a', true),
+    (account_test_b, 'test_provider', 'test', 'merchant-test-b', true),
+    (account_live, 'test_provider', 'live', 'merchant-live-a', true);
 
   -- Same provider reference is legal across distinct merchant accounts/environments.
   insert into billing.orders (
@@ -84,47 +84,22 @@ begin
     (refund_a,tx_a,account_test_a,'same-provider-refund',100,'XAF','requested','customer_request',now_value),
     (refund_b,tx_b,account_test_b,'same-provider-refund',100,'XAF','requested','customer_request',now_value);
 
-  -- A provider event cannot be inserted without a merchant-account identity.
+  -- Legacy unbound identities remain compatible and keep their historical
+  -- provider-global uniqueness. The future webhook RPC must reject these rows.
+  insert into billing.provider_events (
+    provider_code,provider_event_id,payload_digest
+  ) values ('test_provider','legacy-unbound-event',repeat('c',64));
+
   failed := false;
   begin
     insert into billing.provider_events (
       provider_code,provider_event_id,payload_digest
-    ) values ('test_provider','missing-account-event',repeat('c',64));
-  exception when check_violation then
+    ) values ('test_provider','legacy-unbound-event',repeat('d',64));
+  exception when unique_violation then
     failed := true;
   end;
   if not failed then
-    raise exception 'TEST FAILURE: provider event without account binding was accepted';
-  end if;
-
-  -- Provider references/transaction IDs/refund IDs cannot be introduced unscoped.
-  failed := false;
-  begin
-    insert into billing.orders (
-      user_id,plan_id,plan_code_snapshot,duration_days_snapshot,market_code,currency,
-      amount_minor,status,idempotency_key,provider_code,provider_reference,created_at,expires_at
-    ) values (
-      user_id,plan_row.id,plan_row.code,plan_row.duration_days,'GA','XAF',1000,'created',
-      'provider-account-unscoped-order1','test_provider','unscoped-order-ref',
-      now_value,now_value+interval '30 minutes'
-    );
-  exception when check_violation then
-    failed := true;
-  end;
-  if not failed then
-    raise exception 'TEST FAILURE: unscoped provider order reference was accepted';
-  end if;
-
-  failed := false;
-  begin
-    insert into billing.refunds (
-      transaction_id,provider_refund_id,amount_minor,currency,status,reason_code
-    ) values (tx_a,'unscoped-refund-id',100,'XAF','requested','customer_request');
-  exception when check_violation then
-    failed := true;
-  end;
-  if not failed then
-    raise exception 'TEST FAILURE: unscoped provider refund ID was accepted';
+    raise exception 'TEST FAILURE: duplicate legacy event identity was accepted';
   end if;
 
   -- Parent account mismatch is rejected for transactions, events, and refunds.
@@ -197,7 +172,7 @@ begin
 
   raise notice 'PASS: provider references, transaction IDs, event IDs and refund IDs are account-scoped';
   raise notice 'PASS: test/live and merchant account identities remain isolated';
-  raise notice 'PASS: account binding is mandatory for new events and provider result IDs';
+  raise notice 'PASS: legacy unbound identities retain global uniqueness; account-bound identities are scoped';
   raise notice 'PASS: cross-table account mismatches and binding rewrites are rejected';
 end;
 $test$;
