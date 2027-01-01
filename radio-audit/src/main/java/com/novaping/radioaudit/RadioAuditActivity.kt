@@ -82,7 +82,11 @@ class RadioAuditActivity : Activity() {
         signalPanel.addView(details)
         root.addView(signalPanel, matchWrap())
 
-        val servicePanel = panel()\n        servicePanel.addView(heading("ÉTAT DU SERVICE CELLULAIRE", 12f, Color.rgb(125, 190, 255)))\n        serviceStateView = heading("État : INCONNU\\nAucun callback de service reçu.", 13f, Color.LTGRAY)\n        servicePanel.addView(serviceStateView)\n        root.addView(servicePanel, matchWrap())
+        val servicePanel = panel()
+        servicePanel.addView(heading("ÉTAT DU SERVICE CELLULAIRE", 12f, Color.rgb(125, 190, 255)))
+        serviceStateView = heading("État : INCONNU\nAucun callback de service reçu.", 13f, Color.LTGRAY)
+        servicePanel.addView(serviceStateView)
+        root.addView(servicePanel, matchWrap())
 
         startButton = Button(this).apply {
             text = "DÉMARRER LA COLLECTE"
