@@ -48,6 +48,8 @@ declare
   transaction_status text;
   order_status text;
   function_args text;
+  error_message text;
+  error_state text;
 begin
   if has_function_privilege('anon',
        'billing.process_verified_refund_provider_event_v1(uuid,text,text,text,text)', 'EXECUTE')
@@ -364,11 +366,17 @@ begin
       account_id,'refund-rpc-event-rollback',repeat('3',64),
       'refund-rpc-provider-refund-rollback','succeeded'
     );
-  exception when check_violation then
+  exception when others then
+    get stacked diagnostics
+      error_message = message_text,
+      error_state = returned_sqlstate;
     failed := true;
   end;
-  if not failed then
-    raise exception 'TEST FAILURE: injected order-finalization failure did not abort RPC';
+  if not failed
+     or error_state <> '23514'
+     or error_message not like '%injected test-only order finalization failure%' then
+    raise exception 'TEST FAILURE: unexpected rollback error: state %, message %',
+      error_state, error_message;
   end if;
 
   select status into refund_status from billing.refunds where id=refund_rollback;
