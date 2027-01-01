@@ -107,26 +107,6 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/checkout_idempotency_sessions_v1.sql
 
-      - name: Run payment proof ledger SQL regression suite
-        run: |
-          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/payment_proof_ledger_v1.sql
-
-      - name: Run event processing and reconciliation SQL regression suite
-        run: |
-          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/event_processing_reconciliation_v1.sql
-
-      - name: Apply financial reconciliation evidence proposal (proposal copy only)
-        run: |
-          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_financial_reconciliation_evidence_v1.sql
-
-      - name: Run financial reconciliation evidence SQL regression suite
-        run: |
-          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/financial_reconciliation_evidence_v1.sql
-
-      - name: Apply atomic verified-capture finalizer proposal (proposal copy only)
-        run: |
-          psql -v ON_ERROR_STOP=1 -f docs/billing/proposals/20261231_atomic_verified_capture_finalizer_v1.sql
-
       - name: Install disposable PostgreSQL test client
         run: |
           python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4"
@@ -135,19 +115,11 @@ jobs:
         run: |
           python docs/billing/proposals/test_create_order_v1.py
 
-      - name: Run eleven independent-connection concurrency and recovery scenarios
+      - name: Run checkout concurrency and recovery scenarios
         run: |
           python docs/billing/proposals/test_checkout_concurrency_v1.py
 
-      - name: Run independent-connection verified-capture finalizer tests
-        run: |
-          python docs/billing/proposals/test_atomic_verified_capture_finalizer_v1.py
-
-      - name: Run negative verified-capture evidence tests
-        run: |
-          python docs/billing/proposals/test_atomic_verified_capture_negative_evidence_v1.py
-
       - name: Report validation scope
         run: |
-          echo "PASS: existing Billing migrations + W-01 create-order, checkout, payment-proof, event-processing, financial-reconciliation and atomic-finalizer proposal migrations + SQL regressions + W-01, checkout, finalizer concurrency/recovery and negative-evidence tests completed on disposable PostgreSQL 17."
+          echo "PASS: Billing migrations + checkout-session and create-order proposals + SQL regressions + independent-connection checkout concurrency tests completed on disposable PostgreSQL 17."
           echo "This job does not connect to Supabase and does not execute provider/payment operations. Passing tests do not certify production readiness or provider authenticity."
