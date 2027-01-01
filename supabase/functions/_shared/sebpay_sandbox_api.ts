@@ -61,7 +61,7 @@ export async function readSebPaySandboxPayment(
   }
 
   const data = envelope.data;
-  const transactionId = kind === "collection" ? data.transaction_id : data.transaction_id;
+  const transactionId = data.transaction_id;
   const paymentStatus = kind === "collection" ? data.status : data.transaction_status;
   const externalReference = data.external_reference;
   const amount = data.amount;
@@ -119,15 +119,13 @@ export function assertSebPayRefundMatchesOriginalPayment(
     throw new Error("sebpay_original_payment_mismatch");
   }
 
-  const aggregate = event.aggregateRefundStatus === null
-    ? null
-    : {
-      status: event.aggregateRefundStatus,
-      amount: event.aggregateRefundAmount,
-      currency: event.aggregateRefundCurrency,
-    };
+  const aggregate = {
+    status: event.aggregateRefundStatus,
+    amount: event.aggregateRefundAmount,
+    currency: event.aggregateRefundCurrency,
+  };
 
-  if (!aggregate || !snapshot.refund
+  if (!snapshot.refund
     || snapshot.refund.status !== aggregate.status
     || snapshot.refund.amount !== aggregate.amount
     || snapshot.refund.currency !== aggregate.currency) {
