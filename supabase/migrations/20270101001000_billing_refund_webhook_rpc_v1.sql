@@ -159,7 +159,8 @@ begin
     if p_outcome = 'failed' then
       update billing.provider_events
          set order_id = order_row.id,
-             processing_status = 'ignored',
+             processing_status = 'processed',
+             processed_at = now_value,
              failure_code = 'stale_failure_after_success'
        where id = event_row.id;
       return jsonb_build_object(
