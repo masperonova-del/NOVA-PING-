@@ -45,7 +45,6 @@ internal object WireGuardEngine {
     fun start(context: Context, configText: String): Tunnel.State {
         requireWorkerThread()
         val appContext = context.applicationContext
-        check(currentState != Tunnel.State.UP) { "Le tunnel WireGuard est déjà actif" }
         check(VpnService.prepare(appContext) == null) {
             "Le consentement VPN Android est requis avant le démarrage WireGuard"
         }
@@ -67,6 +66,15 @@ internal object WireGuardEngine {
             throw IllegalArgumentException("L'application de jeu configurée n'est pas installée")
         }
 
+        // Reconcile the cached callback state with the backend before touching HEV.
+        // The backend is authoritative for this process; a failed query must fail closed.
+        val activeBackend = backend ?: GoBackend(appContext).also { backend = it }
+        val backendState = activeBackend.getState(tunnel)
+        currentState = backendState
+        check(backendState == Tunnel.State.DOWN) {
+            "Le tunnel WireGuard est déjà actif selon le backend"
+        }
+
         // Only a validated profile may request the exclusive HEV -> WireGuard handoff.
         // Never trust a stale SharedPreferences state as proof that HEV released Android's VPN slot.
         val hevStopState = NovaVpnService.requestStopAndAwait(appContext)
@@ -79,13 +87,26 @@ internal object WireGuardEngine {
             "Arrêt HEV non confirmé ou un autre VPN reste actif (état : ${hevStopState ?: "délai dépassé"}). WireGuard reste désactivé."
         }
 
-        val activeBackend = backend ?: GoBackend(appContext).also { backend = it }
         return try {
             activeBackend.setState(tunnel, Tunnel.State.UP, config).also { result ->
                 check(result == Tunnel.State.UP) { "WireGuard n'a pas confirmé l'état actif" }
             }
         } catch (error: Exception) {
-            currentState = Tunnel.State.DOWN
+            // setState(UP) can fail after the backend has partially changed state.
+            // Query first, then attempt a bounded synchronous rollback through the same backend.
+            try {
+                val actualState = activeBackend.getState(tunnel)
+                currentState = actualState
+                if (actualState == Tunnel.State.UP) {
+                    val rollbackState = activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
+                    currentState = rollbackState
+                    check(rollbackState == Tunnel.State.DOWN) {
+                        "Le backend n'a pas confirmé l'arrêt après l'échec du démarrage"
+                    }
+                }
+            } catch (cleanupError: Exception) {
+                error.addSuppressed(cleanupError)
+            }
             throw error
         }
     }
@@ -94,8 +115,15 @@ internal object WireGuardEngine {
     fun stop(): Tunnel.State {
         requireWorkerThread()
         val activeBackend = backend ?: return Tunnel.State.DOWN
-        if (currentState == Tunnel.State.DOWN) return Tunnel.State.DOWN
-        return activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
+        val actualState = activeBackend.getState(tunnel)
+        currentState = actualState
+        if (actualState == Tunnel.State.DOWN) return Tunnel.State.DOWN
+        return activeBackend.setState(tunnel, Tunnel.State.DOWN, null).also { result ->
+            currentState = result
+            check(result == Tunnel.State.DOWN) {
+                "WireGuard n'a pas confirmé l'arrêt du tunnel"
+            }
+        }
     }
 }
 
