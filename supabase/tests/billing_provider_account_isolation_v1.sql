@@ -166,6 +166,19 @@ begin
     raise exception 'TEST FAILURE: duplicate event ID in one account was accepted';
   end if;
 
+  -- Merchant identity fields cannot be rewritten after provisioning.
+  failed := false;
+  begin
+    update billing.provider_accounts
+       set account_key='rewritten-merchant'
+     where id=account_test_a;
+  exception when check_violation then
+    failed := true;
+  end;
+  if not failed then
+    raise exception 'TEST FAILURE: provider account identity was mutable';
+  end if;
+
   -- Registry uniqueness separates test/live and distinct merchant accounts.
   if (select count(*) from billing.provider_accounts
        where provider_code='test_provider') <> 3 then
