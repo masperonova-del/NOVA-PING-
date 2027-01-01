@@ -3,6 +3,107 @@
 -- contact a provider, initiate refunds, or implement an Edge Function.
 -- Caller must verify the exact raw webhook bytes before invoking this RPC.
 
+-- Deferred checks must inspect the final row state at commit time. The v2
+-- implementation inspected the queued NEW image, which incorrectly rejected a
+-- paid -> refunded transition performed atomically within one transaction.
+create or replace function billing.validate_initial_success_state_v2()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+declare
+  current_order record;
+  current_transaction record;
+  current_event record;
+  successful_refunds numeric;
+begin
+  if tg_table_name = 'orders' then
+    select o.status, o.paid_at, o.amount_minor
+      into current_order
+      from billing.orders o
+     where o.id = new.id;
+
+    if not found then
+      return null;
+    end if;
+
+    if current_order.status = 'paid' then
+      if current_order.paid_at is null or not exists (
+        select 1 from billing.transactions t
+         where t.order_id = new.id and t.status = 'succeeded'
+      ) then
+        raise exception 'paid order requires a successful capture transaction'
+          using errcode = '23514';
+      end if;
+    elsif current_order.status = 'refunded' then
+      select coalesce(sum(r.amount_minor), 0)
+        into successful_refunds
+        from billing.transactions t
+        join billing.refunds r on r.transaction_id = t.id
+       where t.order_id = new.id and r.status = 'succeeded';
+
+      if successful_refunds <> current_order.amount_minor
+         or not exists (
+           select 1 from billing.transactions t
+            where t.order_id = new.id and t.status = 'refunded'
+         ) then
+        raise exception 'refunded order requires a fully refunded capture'
+          using errcode = '23514';
+      end if;
+    end if;
+
+  elsif tg_table_name = 'transactions' then
+    select t.status, t.verified_at, t.amount_minor, t.order_id
+      into current_transaction
+      from billing.transactions t
+     where t.id = new.id;
+
+    if not found then
+      return null;
+    end if;
+
+    if current_transaction.status = 'succeeded' then
+      if current_transaction.verified_at is null then
+        raise exception 'successful transaction requires a verification timestamp'
+          using errcode = '23514';
+      end if;
+    elsif current_transaction.status = 'refunded' then
+      select coalesce(sum(r.amount_minor), 0)
+        into successful_refunds
+        from billing.refunds r
+       where r.transaction_id = new.id and r.status = 'succeeded';
+
+      if successful_refunds <> current_transaction.amount_minor
+         or not exists (
+           select 1 from billing.orders o
+            where o.id = current_transaction.order_id and o.status = 'refunded'
+         ) then
+        raise exception 'refunded transaction requires full successful refunds and a refunded order'
+          using errcode = '23514';
+      end if;
+    end if;
+
+  elsif tg_table_name = 'provider_events' then
+    select e.processing_status, e.processed_at
+      into current_event
+      from billing.provider_events e
+     where e.id = new.id;
+
+    if found
+       and current_event.processing_status = 'processed'
+       and current_event.processed_at is null then
+      raise exception 'terminal provider event requires processed_at'
+        using errcode = '23514';
+    end if;
+  end if;
+
+  return null;
+end;
+$function$;
+
+revoke all on function billing.validate_initial_success_state_v2()
+  from public, anon, authenticated;
+
 create or replace function billing.process_verified_refund_provider_event_v1(
   p_provider_account_id uuid,
   p_provider_event_id text,
