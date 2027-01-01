@@ -32,7 +32,7 @@ function event(checkoutSessionId?: string) {
   })));
 }
 
-function contextValue() {
+function contextValue(options: { wrongRefundAmount?: boolean } = {}) {
   return {
     status: "matched",
     account: { id: config.providerAccountId, provider_code: "sebpay", environment: "test", active: true },
@@ -90,7 +90,7 @@ function successfulFetcher(options: { missingRefund?: boolean; wrongPayment?: bo
     if (url.pathname.endsWith("/get_sebpay_refund_context_v1")) {
       return new Response(JSON.stringify(options.missingRefund
         ? { status: "unmatched" }
-        : contextValue()), { status: 200 });
+        : contextValue(options)), { status: 200 });
     }
     if (url.pathname.endsWith("/process_verified_sebpay_refund_event_v3")) {
       rpcCalls++;
