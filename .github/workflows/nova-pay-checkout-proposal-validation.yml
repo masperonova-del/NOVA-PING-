@@ -135,7 +135,7 @@ jobs:
         run: |
           python docs/billing/proposals/test_create_order_v1.py
 
-      - name: Run eight independent-connection concurrency and recovery scenarios
+      - name: Run eleven independent-connection concurrency and recovery scenarios
         run: |
           python docs/billing/proposals/test_checkout_concurrency_v1.py
 
