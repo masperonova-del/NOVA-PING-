@@ -53,8 +53,8 @@ internal object WireGuardEngine {
         // A malformed or unsuitable profile must not interrupt the user's connection.
         val config = Config.parse(BufferedReader(StringReader(configText)))
         val includedApps = config.getInterface().getIncludedApplications()
-        check(WireGuardStartPolicy.isSingleGameAllowlist(includedApps, appContext.packageName)) {
-            "La configuration doit cibler une seule application de jeu et exclure NOVA PING"
+        check(WireGuardStartPolicy.isSingleAppAllowlist(includedApps, appContext.packageName)) {
+            "La configuration doit cibler une seule application installée et exclure NOVA PING"
         }
         check(config.getPeers().size == 1) {
             "Un seul relais WireGuard est accepté pour ce profil"
@@ -132,6 +132,6 @@ internal object WireGuardStartPolicy {
     fun canProceedAfterHevStop(stopAcknowledgement: String?, anotherVpnActive: Boolean): Boolean =
         stopAcknowledgement == "stopped" && !anotherVpnActive
 
-    fun isSingleGameAllowlist(includedApps: Set<String>, ownPackage: String): Boolean =
+    fun isSingleAppAllowlist(includedApps: Set<String>, ownPackage: String): Boolean =
         includedApps.size == 1 && includedApps.none { it == ownPackage }
 }
