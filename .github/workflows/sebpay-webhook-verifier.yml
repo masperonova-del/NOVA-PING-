@@ -5,6 +5,7 @@ on:
     branches:
       - feature/sebpay-refund-webhook-sandbox-v1
       - fix/sebpay-webhook-typecheck-v1
+      - test/sebpay-webhook-http-handler-v1
     paths:
       - "supabase/functions/_shared/sebpay_refund_webhook.ts"
       - "supabase/functions/_shared/sebpay_refund_webhook_test.ts"
@@ -18,6 +19,7 @@ on:
     branches:
       - feature/refund-webhook-contract-rpe-v1
       - feature/sebpay-refund-webhook-sandbox-v1
+      - fix/sebpay-webhook-typecheck-v1
     paths:
       - "supabase/functions/_shared/sebpay_refund_webhook.ts"
       - "supabase/functions/_shared/sebpay_refund_webhook_test.ts"
