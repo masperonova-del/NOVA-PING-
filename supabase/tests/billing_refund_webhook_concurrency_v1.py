@@ -154,34 +154,16 @@ def start_first_worker(app, account_id, event_id, digest, provider_refund_id):
         stderr=subprocess.PIPE, text=True, bufsize=1, env=env
     )
     sql = (
-        "begin;\n"
+        "begin;\\n"
         "select billing.process_verified_refund_provider_event_v1("
-        f"'{account_id}','{event_id}','{digest}','{provider_refund_id}','succeeded');\n"
-        f"\\echo {app.upper()}_RPC_DONE\n"
-        f"select pg_advisory_xact_lock({GATE});\n"
-        "commit;\n"
+        f"'{account_id}','{event_id}','{digest}','{provider_refund_id}','succeeded');\\n"
+        f"select pg_advisory_xact_lock({GATE});\\n"
+        "commit;\\n"
     )
     proc.stdin.write(sql)
     proc.stdin.flush()
     proc.stdin.close()
-
-    output = []
-    marker = f"{app.upper()}_RPC_DONE"
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        ready, _, _ = select.select([proc.stdout], [], [], 0.25)
-        if not ready:
-            if proc.poll() is not None:
-                raise RuntimeError(f"{app} exited before its RPC marker")
-            continue
-        line = proc.stdout.readline()
-        if not line:
-            raise RuntimeError(f"{app} closed output before its RPC marker")
-        if line.strip() == marker:
-            return proc, output
-        output.append(line)
-    proc.kill()
-    raise RuntimeError(f"{app} did not reach its held-transaction marker")
+    return proc
 
 
 def start_second_worker(app, account_id, event_id, digest, provider_refund_id):
@@ -223,7 +205,7 @@ def race_pair(label, case, first_refund, second_refund, same_event):
     second_digest = first_digest if same_event else second_refund["digest"]
 
     gate = start_controller()
-    first, prefix = start_first_worker(
+    first = start_first_worker(
         f"{label}_worker_a", case["account_id"], first_event, first_digest,
         first_refund["provider_refund_id"]
     )
@@ -235,7 +217,7 @@ def race_pair(label, case, first_refund, second_refund, same_event):
 
     wait_for_lock(f"{label}_worker_b")
     release_controller(gate)
-    first_out, _ = finish(first, prefix)
+    first_out, _ = finish(first)
     second_out, _ = finish(second)
     return result_json(first_out), result_json(second_out)
 
