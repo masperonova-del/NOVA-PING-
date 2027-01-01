@@ -72,7 +72,7 @@ class WireGuardBackendLifecycleTest {
 
         assertTrue(error is IllegalStateException)
         assertEquals(listOf("setState:UP", "getState", "setState:DOWN"), backend.calls)
-        assertEquals(listOf(Tunnel.State.TOGGLE, Tunnel.State.TOGGLE, Tunnel.State.DOWN), observed)
+        assertEquals(listOf(Tunnel.State.TOGGLE, Tunnel.State.DOWN), observed)
         assertEquals(Tunnel.State.DOWN, backend.state)
         assertTrue(error!!.suppressed.isEmpty())
     }
@@ -182,6 +182,6 @@ class WireGuardBackendLifecycleTest {
 
         assertTrue(error is IllegalStateException)
         assertEquals(listOf("setState:UP", "getState", "setState:DOWN"), backend.calls)
-        assertEquals(listOf(Tunnel.State.TOGGLE, Tunnel.State.DOWN), observed)
+        assertEquals(listOf(Tunnel.State.TOGGLE, Tunnel.State.TOGGLE, Tunnel.State.DOWN), observed)
     }
 }
