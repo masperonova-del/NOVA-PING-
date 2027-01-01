@@ -568,11 +568,35 @@ class MainActivity : Activity() {
         val gameCard = card()
         gameCard.addView(label("Sélectionne ton jeu", 14f, Color.WHITE, true, Gravity.START))
         gameSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(
+            val gameNames = GameCatalog.profiles.map { it.displayName }
+            adapter = object : ArrayAdapter<String>(
                 this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                GameCatalog.profiles.map { it.displayName }
-            )
+                android.R.layout.simple_spinner_item,
+                gameNames
+            ) {
+                override fun getView(position: Int, convertView: android.view.View?, parent: ViewGroup): android.view.View {
+                    val item = (convertView as? TextView) ?: TextView(this@MainActivity)
+                    item.text = getItem(position).orEmpty()
+                    item.setTextColor(Color.WHITE)
+                    item.textSize = 14f
+                    item.gravity = Gravity.CENTER_VERTICAL
+                    item.setPadding(dp(12), dp(10), dp(12), dp(10))
+                    item.setBackgroundColor(Color.TRANSPARENT)
+                    return item
+                }
+
+                override fun getDropDownView(position: Int, convertView: android.view.View?, parent: ViewGroup): android.view.View {
+                    val item = (convertView as? TextView) ?: TextView(this@MainActivity)
+                    item.text = getItem(position).orEmpty()
+                    item.setTextColor(Color.rgb(20, 29, 45))
+                    item.textSize = 14f
+                    item.gravity = Gravity.CENTER_VERTICAL
+                    item.setPadding(dp(16), dp(13), dp(16), dp(13))
+                    item.setBackgroundColor(Color.WHITE)
+                    item.minHeight = dp(48)
+                    return item
+                }
+            }
         }
         gameCard.addView(gameSpinner)
         val gameEvidenceStatus = label("", 13f, Color.WHITE, true, Gravity.START).apply {
@@ -3558,22 +3582,35 @@ class MainActivity : Activity() {
 
     private fun loadInstalledLaunchableApps(): List<InstalledLaunchableApp> {
         val launchIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return packageManager.queryIntentActivities(launchIntent, 0)
+        val launchableApps = packageManager.queryIntentActivities(launchIntent, 0)
             .mapNotNull { resolveInfo ->
                 val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
                 val appInfo = activityInfo.applicationInfo
                 if (activityInfo.packageName == packageName) return@mapNotNull null
-                // Keep the main NOVA PING tunnel restricted to apps Android identifies as games.
-                // The broader user-app fallback belongs only to the dedicated WireGuard setup screen.
-                if (appInfo.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) {
-                    return@mapNotNull null
-                }
                 InstalledLaunchableApp(
                     label = resolveInfo.loadLabel(packageManager).toString(),
                     packageName = activityInfo.packageName
-                )
+                ) to appInfo
             }
-            .distinctBy { it.packageName }
+            .distinctBy { it.first.packageName }
+
+        // Prefer apps explicitly categorized by Android as games.
+        val games = launchableApps
+            .filter { (_, appInfo) ->
+                appInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
+            }
+            .map { it.first }
+        if (games.isNotEmpty()) {
+            return games.sortedBy { it.label.lowercase(Locale.getDefault()) }
+        }
+
+        // Some Android/OEM builds do not expose CATEGORY_GAME reliably.
+        // If none are classified, expose launchable user apps as a fallback.
+        return launchableApps
+            .filter { (_, appInfo) ->
+                appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0
+            }
+            .map { it.first }
             .sortedBy { it.label.lowercase(Locale.getDefault()) }
     }
 
