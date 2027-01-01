@@ -497,11 +497,36 @@ class MainActivity : Activity() {
         val gameCard = card()
         gameCard.addView(label("Sélectionne ton jeu", 14f, Color.WHITE, true, Gravity.START))
         gameSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(
+            // Explicit row colors avoid invisible labels with some OEM Android spinner themes.
+            val gameNames = GameCatalog.profiles.map { it.displayName }
+            adapter = object : ArrayAdapter<String>(
                 this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                GameCatalog.profiles.map { it.displayName }
-            )
+                android.R.layout.simple_spinner_item,
+                gameNames
+            ) {
+                override fun getView(position: Int, convertView: android.view.View?, parent: ViewGroup): android.view.View {
+                    val item = (convertView as? TextView) ?: TextView(this@MainActivity)
+                    item.text = getItem(position).orEmpty()
+                    item.setTextColor(Color.WHITE)
+                    item.textSize = 14f
+                    item.gravity = Gravity.CENTER_VERTICAL
+                    item.setPadding(dp(12), dp(10), dp(12), dp(10))
+                    item.setBackgroundColor(Color.TRANSPARENT)
+                    return item
+                }
+
+                override fun getDropDownView(position: Int, convertView: android.view.View?, parent: ViewGroup): android.view.View {
+                    val item = (convertView as? TextView) ?: TextView(this@MainActivity)
+                    item.text = getItem(position).orEmpty()
+                    item.setTextColor(Color.rgb(20, 29, 45))
+                    item.textSize = 14f
+                    item.gravity = Gravity.CENTER_VERTICAL
+                    item.setPadding(dp(16), dp(13), dp(16), dp(13))
+                    item.setBackgroundColor(Color.WHITE)
+                    item.minHeight = dp(48)
+                    return item
+                }
+            }
         }
         gameCard.addView(gameSpinner)
         val gameEvidenceStatus = label("", 13f, Color.WHITE, true, Gravity.START).apply {
