@@ -1,6 +1,6 @@
 # NOVA PAY — Provider account and environment isolation
 
-**Status:** design proposal only. Not executable SQL. No database change or deployment is authorized by this document.
+**Status:** design baseline implemented as a draft migration in PR #138; not applied to the deployed database.
 
 ## 1. Current verified baseline
 
@@ -32,7 +32,7 @@ Add nullable `provider_account_id` references to:
 - `billing.provider_events`
 - `billing.refunds`
 
-The nullable stage is only for safe migration compatibility. Before any live provider flow is enabled, all provider-bound records must have a non-null account identity. Once assigned, the account identity is immutable.
+The nullable stage preserves legacy rows. Account-bound rows must match their parent order/transaction and the provider registry; once assigned, the account identity is immutable. Legacy unbound rows retain provider-global uniqueness. The future webhook RPC must reject any event/refund/order/transaction that lacks a resolved account binding; it must never infer an account from amount, currency, or provider ID alone.
 
 For a given order, transaction, refund, and provider event, enforce agreement on both `provider_code` and `provider_account_id`. A refund must inherit the same account identity as its transaction. A provider event must resolve only within its account.
 
@@ -42,7 +42,7 @@ Replace provider-global uniqueness with account-scoped uniqueness, after checkin
 - provider event ID: `(provider_account_id, provider_event_id)`
 - provider refund ID: `(provider_account_id, provider_refund_id)`
 
-Do not silently drop current unique constraints until a preflight proves there are no collisions or orphaned identities. Existing live tables are currently empty for orders, transactions, events, and refunds, but the migration must still include explicit preflight assertions.
+The migration replaces provider-global unique indexes with paired indexes: one retains global uniqueness for legacy rows whose account ID is NULL, and the other scopes bound rows by provider account. Existing live tables were empty for orders, transactions, events, and refunds at the last read-only audit; no live migration has been applied.
 
 ## 4. Environment isolation
 
@@ -69,4 +69,4 @@ The RPC must independently verify that the account exists and is active. It must
 
 ## 6. Explicit non-goals
 
-This design does not select a payment provider, create merchant credentials, activate plans/prices, implement checkout, accept a real webhook, execute refunds, or deploy anything. No changes are made to AUREX or its Supabase project.
+This design does not select a payment provider, create merchant credentials, activate a merchant account (the registry defaults to inactive), implement checkout, accept a real webhook, execute refunds, or authorize a live deployment. No changes are made to AUREX or its Supabase project.
