@@ -1,0 +1,29 @@
+name: SebPay webhook verifier tests
+
+on:
+  pull_request:
+    branches:
+      - feature/refund-webhook-contract-rpe-v1
+    paths:
+      - "supabase/functions/_shared/sebpay_refund_webhook.ts"
+      - "supabase/functions/_shared/sebpay_refund_webhook_test.ts"
+      - "supabase/functions/sebpay-refund-webhook/**"
+      - ".github/workflows/sebpay-webhook-verifier.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verifier-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Run isolated signature and payload tests
+        run: deno test --no-check supabase/functions/_shared/sebpay_refund_webhook_test.ts
