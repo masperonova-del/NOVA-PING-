@@ -77,6 +77,21 @@ Deno.test("fails closed when webhook secret is not configured", async () => {
   }
 });
 
+Deno.test("rejects oversized webhook bodies before signature verification", async () => {
+  const { handler, calls } = setup();
+  const oversized = new Request("https://local.invalid/sebpay-refund-webhook", {
+    method: "POST",
+    headers: { "X-SebPay-Webhook-Signature": "test-signature" },
+    body: "x".repeat(256 * 1024 + 1),
+  });
+  const response = await handler(oversized);
+  const body = await response.json();
+  if (response.status !== 413 || body.error !== "webhook_body_too_large"
+    || calls.verify !== 0 || calls.parse !== 0 || calls.reconcile !== 0) {
+    throw new Error("oversized webhook body must be rejected before processing");
+  }
+});
+
 Deno.test("rejects invalid signatures without parsing or reconciling", async () => {
   const { handler, calls } = setup({
     verify: async () => ({ valid: false, timestamp: null, reason: "invalid_signature" }),
