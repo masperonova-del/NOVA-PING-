@@ -126,3 +126,36 @@ W-02 remains open until all are true:
 This audit does not implement W-03 provider-session binding, W-04 provider event verification, W-05 capture finalization, W-06 order lifecycle transitions, or SEC-06 direct-write revocation. It does not authorize a production migration, provider integration, deployment, real payment, or merge.
 
 **Disposition:** W-02 is partially implemented as a proposal primitive, but remains blocked by W02-01 through W02-04. The next implementation step is to design the dedicated function-owner/RLS model and the expiry-safe reservation algorithm together, then add disposable PostgreSQL tests before changing the proposal SQL.
+
+
+## 7. Implementation checkpoint — 2027-01-01
+
+A proposal-only patch has now been added to the checkout SQL and its independent-connection acceptance script.
+
+### Implemented in the proposal copy
+
+- Captures one database decision timestamp after locking the order.
+- Reuses an already-existing active attempt (`creating/ready/pending/unknown`) before evaluating expiry, preserving idempotent recovery for unresolved provider outcomes.
+- Rejects allocation of a new attempt when `orders.expires_at <= decision_time`, using stable SQLSTATE `P1005`.
+- Does not mutate the order lifecycle status; that remains W-06 responsibility.
+- Explicitly rejects null, blank/whitespace-only, or overlong provider account keys, and environments other than `sandbox` or `production`.
+- Adds CKS-09 through CKS-11 for expired `created/pending` orders, reuse of an existing unresolved attempt after expiry, and invalid provider configuration values.
+
+### Validation status
+
+The first three CI attempts exposed editing defects in the proposal SQL (a malformed provider-code validation line and then a missing function terminator). Those runs failed while applying the proposal migration, before the checkout acceptance tests ran. Both defects have been corrected in commit `52aed1d5b9eeaf8ed09590dafbdd1810e28641c7`.
+
+**The corrected commit has not yet produced a completed CI run.** Do not treat the expiry/configuration changes as validated until the disposable PostgreSQL workflow completes successfully on the corrected commit.
+
+### Additional authorization contract gate
+
+The reservation routine currently accepts an order ID and provider binding, but not a verified user ID or expected request-fingerprint pair. A future checkout caller must not treat possession of an order UUID as proof of ownership. Before W-02 acceptance, define a server caller contract that:
+- verifies the caller's Supabase Auth identity;
+- checks that the order belongs to that verified user;
+- checks the persisted request-fingerprint version/digest against the authenticated request context;
+- resolves provider code/account/environment exclusively from server-side configuration;
+- invokes the reservation routine only after these checks.
+
+Prefer passing the verified user ID and expected fingerprint pair into a narrow database routine and comparing them to the locked order row, while retaining the server-only service-role boundary. No checkout Edge Function currently implements this caller contract.
+
+W-02 remains open. The dedicated SECURITY DEFINER owner/RLS model and role-switched privilege tests are still outstanding.
