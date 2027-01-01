@@ -25,25 +25,25 @@ class WireGuardStartPolicyTest {
     @Test
     fun acceptsOnlyOneNonNovaApplication() {
         assertTrue(
-            WireGuardStartPolicy.isSingleGameAllowlist(
+            WireGuardStartPolicy.isSingleAppAllowlist(
                 setOf("com.activision.callofduty.shooter"),
                 "com.novaping.app"
             )
         )
         assertFalse(
-            WireGuardStartPolicy.isSingleGameAllowlist(
+            WireGuardStartPolicy.isSingleAppAllowlist(
                 setOf("com.activision.callofduty.shooter", "com.example.other"),
                 "com.novaping.app"
             )
         )
         assertFalse(
-            WireGuardStartPolicy.isSingleGameAllowlist(
+            WireGuardStartPolicy.isSingleAppAllowlist(
                 setOf("com.novaping.app"),
                 "com.novaping.app"
             )
         )
         assertFalse(
-            WireGuardStartPolicy.isSingleGameAllowlist(emptySet(), "com.novaping.app")
+            WireGuardStartPolicy.isSingleAppAllowlist(emptySet(), "com.novaping.app")
         )
     }
 }
