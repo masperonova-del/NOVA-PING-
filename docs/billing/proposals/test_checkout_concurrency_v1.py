@@ -42,17 +42,28 @@ def fixture_order(status="created", idem=None, expires_seconds=1800):
             cur.execute("select id from billing.plans where code='weekly'")
             plan_id = cur.fetchone()[0]
             cur.execute(
+                """insert into billing.provider_accounts
+                   (provider_code,environment,account_key,active)
+                   values (%s,'test',%s,true)
+                   on conflict (provider_code,environment,account_key)
+                   do update set active=true
+                   returning id""",
+                (PROVIDER, ACCOUNT),
+            )
+            provider_account_id = cur.fetchone()[0]
+            cur.execute(
                 """insert into billing.orders
                    (id,user_id,plan_id,plan_code_snapshot,duration_days_snapshot,
                     market_code,currency,amount_minor,status,idempotency_key,
                     request_fingerprint_version,request_fingerprint,
                     provider_code,provider_account_key,provider_environment,
-                    created_at,expires_at)
-                   values (%s,%s,%s,'weekly',7,'GA','XAF',1000,%s,%s,1,%s,%s,%s,%s,
+                    provider_account_id,created_at,expires_at)
+                   values (%s,%s,%s,'weekly',7,'GA','XAF',1000,%s,%s,1,%s,%s,%s,%s,%s,
                            now() + (case when %s < 0 then (%s - 1) else 0 end) * interval '1 second',
                            now() + (%s * interval '1 second'))""",
                 (order_id, user_id, plan_id, status, idem, uuid.uuid4().hex * 2,
-                 PROVIDER, ACCOUNT, 'sandbox', expires_seconds, expires_seconds, expires_seconds),
+                 PROVIDER, ACCOUNT, 'sandbox', provider_account_id,
+                 expires_seconds, expires_seconds, expires_seconds),
             )
     return user_id, order_id, idem
 
