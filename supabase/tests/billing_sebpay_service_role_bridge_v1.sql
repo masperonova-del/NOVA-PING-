@@ -59,9 +59,10 @@ begin
   );
 
   insert into billing.refunds (
-    transaction_id,provider_refund_id,amount_minor,currency,status,reason_code,provider_account_id
+    transaction_id,provider_refund_id,amount_minor,currency,status,reason_code,idempotency_key,provider_account_id
   ) values (
-    transaction_id,'sebpay-bridge-refund-01',250,'XAF','pending','customer_request',account_id
+    transaction_id,'sebpay-bridge-refund-01',250,'XAF','pending','customer_request',
+    'sebpay-bridge-refund-idem-0001',account_id
   );
 
   context_value := public.get_sebpay_refund_context_v1(account_id,'sebpay-bridge-refund-01');
