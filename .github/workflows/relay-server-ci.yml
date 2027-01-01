@@ -1,0 +1,25 @@
+name: NOVA Relay Server CI
+
+on:
+  push:
+    branches: ["feature/nova-relay-server-v1"]
+    paths:
+      - "relay/wireguard/**"
+      - ".github/workflows/relay-server-ci.yml"
+  pull_request:
+    branches: ["feature/wireguard-relay-config-v1"]
+    paths:
+      - "relay/wireguard/**"
+      - ".github/workflows/relay-server-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  validate-relay-server:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate shell syntax
+        run: bash -n relay/wireguard/install-server.sh relay/wireguard/tests/static-check.sh
+      - name: Run relay server static safety checks
+        run: bash relay/wireguard/tests/static-check.sh
