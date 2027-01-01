@@ -36,6 +36,43 @@ export interface SebPayWebhookDependencies {
   logError?: (message: string, detail: string) => void;
 }
 
+const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
+
+async function readBoundedBody(request: Request): Promise<Uint8Array> {
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength && /^\\d+$/.test(declaredLength)
+    && Number(declaredLength) > MAX_WEBHOOK_BODY_BYTES) {
+    throw new RangeError("webhook_body_too_large");
+  }
+
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_WEBHOOK_BODY_BYTES) {
+        await reader.cancel();
+        throw new RangeError("webhook_body_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 function json(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -60,7 +97,15 @@ export function createSebPayRefundWebhookHandler(
       return json(503, { error: "sandbox_webhook_not_configured" });
     }
 
-    const rawBody = new Uint8Array(await request.arrayBuffer());
+    let rawBody: Uint8Array;
+    try {
+      rawBody = await readBoundedBody(request);
+    } catch (error) {
+      if (error instanceof RangeError && error.message === "webhook_body_too_large") {
+        return json(413, { error: "webhook_body_too_large" });
+      }
+      return json(400, { error: "webhook_body_unreadable" });
+    }
     const verification = await dependencies.verify(
       rawBody,
       request.headers.get("X-SebPay-Webhook-Signature"),
