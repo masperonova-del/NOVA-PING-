@@ -106,8 +106,8 @@ Deno.test("acknowledges only durable terminal outcomes", async () => {
   }
 });
 
-Deno.test("does not acknowledge unmatched or conflicting events", async () => {
-  for (const status of ["unmatched", "conflict"] as const) {
+Deno.test("does not acknowledge unmatched, conflicting or quarantined events", async () => {
+  for (const status of ["unmatched", "conflict", "quarantined"] as const) {
     const { handler } = setup({
       reconcile: async () => ({ status, details: {} }),
     });
