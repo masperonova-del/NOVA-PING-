@@ -13,6 +13,7 @@ declare
   refund_wrong_reference uuid := gen_random_uuid();
   refund_wrong_aggregate uuid := gen_random_uuid();
   refund_unmatched uuid := gen_random_uuid();
+  refund_quarantine uuid := gen_random_uuid();
   plan_row record;
   now_value timestamptz := clock_timestamp();
   result_value jsonb;
@@ -67,7 +68,9 @@ begin
     (refund_wrong_aggregate,transaction_id,account_id,'sebpay-refund-wrong-aggregate',100,'XAF',
      'pending','test_wrong_aggregate','sebpay-idempotency-aggregate-01'),
     (refund_unmatched,transaction_id,account_id,null,100,'XAF',
-     'pending','test_unmatched','sebpay-idempotency-unmatched-01');
+     'pending','test_unmatched','sebpay-idempotency-unmatched-01'),
+    (refund_quarantine,transaction_id,account_id,'sebpay-refund-quarantine',100,'XAF',
+     'failed','test_quarantine','sebpay-idempotency-quarantine-01');
 
   -- Valid event: local provider refund ID, parent payment ID, external reference,
   -- payment snapshot, and aggregate refund snapshot all agree.
@@ -108,16 +111,15 @@ begin
   end if;
 
   -- A contradictory provider success for a locally failed refund is durably quarantined.
-  update billing.refunds set status='failed' where id=refund_wrong_aggregate;
   result_value := billing.process_verified_sebpay_refund_event_v2(
-    account_id,'sebpay-event-quarantine',repeat('9',64),'sebpay-refund-wrong-aggregate','succeeded',
+    account_id,'sebpay-event-quarantine',repeat('9',64),'sebpay-refund-quarantine','succeeded',
     'sebpay-original-tx-0001','sebpay-ext-0001',1000,'XAF',300,'XAF','partial'
   );
   select processing_status, quarantine_code
     into event_status, quarantine_reason
     from billing.provider_events
    where provider_account_id=account_id and provider_event_id='sebpay-event-quarantine';
-  select status into refund_status from billing.refunds where id=refund_wrong_aggregate;
+  select status into refund_status from billing.refunds where id=refund_quarantine;
   if result_value->>'status' <> 'quarantined'
      or result_value->>'reconciled' <> 'true'
      or event_status <> 'quarantined'
@@ -135,7 +137,7 @@ begin
 
   -- Same event and digest return the stored quarantine; a different digest is rejected.
   result_value := billing.process_verified_sebpay_refund_event_v2(
-    account_id,'sebpay-event-quarantine',repeat('9',64),'sebpay-refund-wrong-aggregate','succeeded',
+    account_id,'sebpay-event-quarantine',repeat('9',64),'sebpay-refund-quarantine','succeeded',
     'sebpay-original-tx-0001','sebpay-ext-0001',1000,'XAF',300,'XAF','partial'
   );
   if result_value->>'status' <> 'quarantined'
