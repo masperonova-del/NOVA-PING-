@@ -136,3 +136,22 @@ The comparison reports **diverged**: the PR #162 head has three commits beyond t
 The same dependency applies to PR #164, which is stacked on PR #162. Its base should be refreshed only after PR #162's intended base has been reconciled. PR #163 is a parallel branch from PR #158 and is not part of the #161 → #162 stack.
 
 This is a repository-history finding only. No branch was rewritten, rebased, merged, or force-updated during this audit.
+
+
+## 10. Full stacked-branch dependency audit
+
+A follow-up comparison checked each child PR's recorded base against the preceding parent PR head. The results identify additional stale bases beyond the #161 → #162 finding in §9:
+
+| Dependency | Parent head | Child recorded base | Comparison result | Interpretation |
+|---|---|---|---|---|
+| #156 → #157 | `856cb1970b1bdee9783bcf205d2b5e45d3f21a2a` | `3f026b67086b62bb7a3f748d324b051796d67885` | `behind`, by 1 commit | #157 base is one commit behind #156 head |
+| #157 → #158 | `150c501e5c126049708b36a82bc344c87112d3b0` | `4cf8f2211587fcb8b3d0446fcfba473ca9cb446e` | `behind`, by 1 commit | #158 base is one commit behind #157 head |
+| #158 → #160 | `174e970126f965c5dacfd7fd49c6e64168984d06` | `174e970126f965c5dacfd7fd49c6e64168984d06` | `identical` | Base is aligned |
+| #160 → #161 | `c326bba93f15ab8188bf2df5503c2a7c9bce605d` | `c326bba93f15ab8188bf2df5503c2a7c9bce605d` | `identical` | Base is aligned |
+| #161 → #162 | `e6d870c5046eb5a569a8ab4c736d7381a9d79a0d` | `94fc282ebb6d2bb66dcb7a76d5c1776c91a00038` | `behind`, by 1 commit | #162 base is one commit behind #161 head |
+| #162 → #164 | `b84acf8ac2d16c2c7f0f8921d951a4eb220f1260` | `b84acf8ac2d16c2c7f0f8921d951a4eb220f1260` | `identical` | Base is aligned |
+| #158 → #163 | `174e970126f965c5dacfd7fd49c6e64168984d06` | `174e970126f965c5dacfd7fd49c6e64168984d06` | `identical` | Parallel decision-gate base is aligned |
+
+**Required sequencing:** do not synchronize child branches in isolation or merge around the dependency chain. After each parent PR is accepted into its intended base, refresh the next child against the resulting parent branch and re-check the full PR diff, mergeability, and checks. The currently stale links are #156 → #157, #157 → #158, and #161 → #162. #164 is aligned to #162's current head, and #163 is aligned to #158's current head; re-check each after its parent changes.
+
+GitHub's `behind` comparison status describes commit ancestry only. It does not itself establish a content conflict, failed test, or functional defect. No branch was rebased, force-pushed, merged, or otherwise modified by this audit.
