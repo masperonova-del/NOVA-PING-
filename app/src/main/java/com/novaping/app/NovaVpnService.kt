@@ -262,8 +262,7 @@ internal class NovaVpnService : VpnService() {
                     engineThread = null
                     finishEndpointObservationSession("start_failed")
                     endpointObservationOptInForStart = false
-                    VpnDiagnostics.tracker.setStartupPhase("PREPARATION_THREAD_HEV")
-        stopping.set(false)
+                    stopping.set(false)
                     publishState("error", terminalError)
                     VpnDiagnostics.finish(this)
                     stopForeground(STOP_FOREGROUND_REMOVE)
@@ -409,6 +408,7 @@ internal class NovaVpnService : VpnService() {
             "Bibliothèque HEV indisponible pour cette architecture"
         }
 
+        VpnDiagnostics.tracker.setStartupPhase("PREPARATION_THREAD_HEV")
         stopping.set(false)
         tunnelEstablished = true
         if (mobileTransportPreferenceEnabled && mobileNetwork != null) {
