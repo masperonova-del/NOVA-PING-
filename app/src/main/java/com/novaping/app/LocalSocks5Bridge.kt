@@ -325,16 +325,29 @@ internal class LocalSocks5Bridge(
         try { socket.close() } catch (_: Exception) { }
     }
 
+    /**
+     * Closes the listener and active sockets, then reports whether all relay workers
+     * actually terminated within the supplied bound.
+     */
     @Synchronized
-    override fun close() {
-        if (!running.getAndSet(false)) return
-        try { serverSocket?.close() } catch (_: Exception) { }
-        serverSocket = null
-        // Concurrent removals can race Kotlin's optimized Collection.toList() iterator.
-        activeSockets.toArray(emptyArray<Socket>()).forEach(::closeSocket)
-        workers.shutdownNow()
-        try { workers.awaitTermination(2, TimeUnit.SECONDS) } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
+    fun closeAndAwait(timeout: Long = 2L, unit: TimeUnit = TimeUnit.SECONDS): Boolean {
+        require(timeout >= 0L) { "timeout must be non-negative" }
+        if (running.getAndSet(false)) {
+            try { serverSocket?.close() } catch (_: Exception) { }
+            serverSocket = null
+            // Concurrent removals can race Kotlin's optimized Collection.toList() iterator.
+            activeSockets.toArray(emptyArray<Socket>()).forEach(::closeSocket)
         }
+        workers.shutdownNow()
+        return try {
+            workers.awaitTermination(timeout, unit)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
+    override fun close() {
+        closeAndAwait()
     }
 }
