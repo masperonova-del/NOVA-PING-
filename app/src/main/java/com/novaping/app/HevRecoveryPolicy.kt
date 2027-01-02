@@ -18,6 +18,7 @@ internal data class HevRecoveryFacts(
     val hevWasActive: Boolean?,
     val originalGamePackage: String?,
     val currentGamePackage: String?,
+    val wireGuardGamePackage: String?,
     val vpnAuthorizationPresent: Boolean
 )
 
@@ -37,7 +38,8 @@ internal object HevRecoveryPolicy {
         }
         if (facts.originalGamePackage.isNullOrBlank() ||
             facts.currentGamePackage.isNullOrBlank() ||
-            facts.originalGamePackage != facts.currentGamePackage
+            facts.originalGamePackage != facts.currentGamePackage ||
+            facts.originalGamePackage != facts.wireGuardGamePackage
         ) {
             return HevRecoveryDecision.PENDING
         }
