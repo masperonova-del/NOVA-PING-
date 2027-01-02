@@ -52,7 +52,7 @@ export interface SebPayOrchestrationConfig {
   secretKey: string;
 }
 export interface SebPayOrchestrationResult {
-  status: "processed" | "duplicate" | "ignored" | "conflict" | "unmatched";
+  status: "processed" | "duplicate" | "ignored" | "conflict" | "quarantined" | "unmatched";
   details: Record<string, unknown>;
 }
 export interface OrchestrationDependencies {
@@ -205,7 +205,7 @@ export async function reconcileSebPayRefundEvent(
   );
   if (!rpcResponse.ok) throw new Error("sebpay_verified_refund_rpc_failed");
   const result: unknown = await rpcResponse.json();
-  if (!record(result) || !["processed", "duplicate", "ignored", "conflict", "unmatched"].includes(String(result.status))) {
+  if (!record(result) || !["processed", "duplicate", "ignored", "conflict", "quarantined", "unmatched"].includes(String(result.status))) {
     throw new Error("sebpay_verified_refund_rpc_invalid_result");
   }
   return { status: result.status as SebPayOrchestrationResult["status"], details: result };
