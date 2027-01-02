@@ -133,22 +133,76 @@ internal object WireGuardEngine {
 
         // Only a validated profile may request the exclusive HEV -> WireGuard handoff.
         // Never trust a stale SharedPreferences state as proof that HEV released Android's VPN slot.
-        val hevStopState = NovaVpnService.requestStopAndAwait(appContext)
+        val hevStopResult = NovaVpnService.requestStopAndAwait(appContext)
         val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val anotherVpnOwnsNetwork = connectivity.allNetworks.any { network ->
             connectivity.getNetworkCapabilities(network)
                 ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         }
-        check(WireGuardStartPolicy.canProceedAfterHevStop(hevStopState, anotherVpnOwnsNetwork)) {
-            "Arrêt HEV non confirmé ou un autre VPN reste actif (état : ${hevStopState ?: "délai dépassé"}). WireGuard reste désactivé."
+        check(WireGuardStartPolicy.canProceedAfterHevStop(hevStopResult?.state, anotherVpnOwnsNetwork)) {
+            "Arrêt HEV non confirmé ou un autre VPN reste actif (état : ${hevStopResult?.state ?: "délai dépassé"}). WireGuard reste désactivé."
         }
 
-        return WireGuardBackendLifecycle.startWithRollback(
-            backend = activeBackend,
-            tunnel = tunnel,
-            config = config,
-            onState = { currentState = it }
-        )
+        return try {
+            WireGuardBackendLifecycle.startWithRollback(
+                backend = activeBackend,
+                tunnel = tunnel,
+                config = config,
+                onState = { currentState = it }
+            )
+        } catch (startError: Exception) {
+            // Re-query the authoritative backend after rollback. Never infer DOWN from
+            // the exception or cached callback state, and fail closed if the query fails.
+            val wireGuardDownConfirmed = runCatching {
+                activeBackend.getState(tunnel).also { currentState = it } == Tunnel.State.DOWN
+            }.getOrDefault(false)
+            val anotherVpnStillActive = runCatching {
+                connectivity.allNetworks.any { network ->
+                    connectivity.getNetworkCapabilities(network)
+                        ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                }
+            }.getOrDefault(true)
+
+            val decision = HevRecoveryPolicy.decide(
+                HevRecoveryFacts(
+                    wireGuardDownConfirmed = wireGuardDownConfirmed,
+                    anotherVpnActive = anotherVpnStillActive,
+                    hevStopState = hevStopResult?.state,
+                    hevWasActive = hevStopResult?.wasActive,
+                    originalGamePackage = hevStopResult?.gamePackage,
+                    currentGamePackage = NovaVpnService.readSelectedGamePackage(appContext),
+                    wireGuardGamePackage = selectedPackage,
+                    vpnAuthorizationPresent = VpnService.prepare(appContext) == null
+                )
+            )
+
+            when (decision) {
+                HevRecoveryDecision.RESTORE -> {
+                    try {
+                        val recoveryState = NovaVpnService.requestStartAndAwait(appContext)
+                        if (recoveryState != "ready") {
+                            startError.addSuppressed(
+                                IllegalStateException(
+                                    "Récupération HEV non confirmée (état : ${recoveryState ?: "délai dépassé"})."
+                                )
+                            )
+                        }
+                    } catch (recoveryError: Exception) {
+                        startError.addSuppressed(recoveryError)
+                    }
+                }
+                HevRecoveryDecision.NO_AUTO_RESTART -> startError.addSuppressed(
+                    IllegalStateException("HEV était arrêté avant la transition : aucun redémarrage automatique.")
+                )
+                HevRecoveryDecision.BLOCKED -> startError.addSuppressed(
+                    IllegalStateException("Récupération HEV bloquée : WireGuard DOWN ou slot VPN non confirmé.")
+                )
+                HevRecoveryDecision.PENDING -> startError.addSuppressed(
+                    IllegalStateException("Récupération HEV en attente : consentement, jeu ou état initial non confirmé.")
+                )
+            }
+            throw startError
+        }
     }
 
     @Synchronized

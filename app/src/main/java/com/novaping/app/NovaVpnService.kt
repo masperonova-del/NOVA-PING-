@@ -31,6 +31,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal data class HevStopResult(
+    val state: String,
+    val wasActive: Boolean,
+    val gamePackage: String?
+)
+
 /**
  * User-started per-app VPN lifecycle. Only the selected game package is routed.
  * HEV and the protected local SOCKS5/DNS upstream run outside the VPN itself.
@@ -45,6 +51,9 @@ internal class NovaVpnService : VpnService() {
         const val EXTRA_STATE = "state"
         const val EXTRA_ERROR = "error"
         const val EXTRA_STOP_REQUEST_ID = "stop_request_id"
+        const val EXTRA_STOP_WAS_ACTIVE = "stop_was_active"
+        const val EXTRA_STOP_GAME_PACKAGE = "stop_game_package"
+        const val EXTRA_START_REQUEST_ID = "start_request_id"
         const val EXTRA_TRANSPORT_STATUS = "mobile_transport_status"
         const val EXTRA_ENDPOINT_OBSERVATION_OPT_IN = "endpoint_observation_opt_in"
         const val EXTRA_ENDPOINTS_JSON = "endpoint_observations_json"
@@ -77,7 +86,7 @@ internal class NovaVpnService : VpnService() {
          * Requests a real HEV shutdown and waits for the service's terminal acknowledgement.
          * A persisted preference alone is deliberately not treated as proof that the TUN is down.
          */
-        internal fun requestStopAndAwait(context: Context, timeoutMs: Long = 12_000L): String? {
+        internal fun requestStopAndAwait(context: Context, timeoutMs: Long = 12_000L): HevStopResult? {
             require(timeoutMs > 0L) { "Le délai d'arrêt doit être positif" }
             check(Looper.myLooper() != Looper.getMainLooper()) {
                 "L'arrêt HEV synchrone doit être demandé depuis un thread de travail"
@@ -85,7 +94,7 @@ internal class NovaVpnService : VpnService() {
             val appContext = context.applicationContext
             val requestId = UUID.randomUUID().toString()
             val latch = CountDownLatch(1)
-            val acknowledgedState = AtomicReference<String?>(null)
+            val acknowledgedResult = AtomicReference<HevStopResult?>(null)
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(receiverContext: Context?, intent: Intent?) {
                     if (intent?.action != ACTION_STATE ||
@@ -93,7 +102,14 @@ internal class NovaVpnService : VpnService() {
                     ) return
                     val state = intent.getStringExtra(EXTRA_STATE) ?: return
                     if (state in setOf("stopped", "error", "replaced")) {
-                        acknowledgedState.set(state)
+                        if (!intent.hasExtra(EXTRA_STOP_WAS_ACTIVE)) return
+                        acknowledgedResult.set(
+                            HevStopResult(
+                                state = state,
+                                wasActive = intent.getBooleanExtra(EXTRA_STOP_WAS_ACTIVE, false),
+                                gamePackage = intent.getStringExtra(EXTRA_STOP_GAME_PACKAGE)
+                            )
+                        )
                         latch.countDown()
                     }
                 }
@@ -110,6 +126,56 @@ internal class NovaVpnService : VpnService() {
                     Intent(appContext, NovaVpnService::class.java)
                         .setAction(ACTION_STOP)
                         .putExtra(EXTRA_STOP_REQUEST_ID, requestId)
+                )
+                if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) return null
+                return acknowledgedResult.get()
+            } finally {
+                runCatching { appContext.unregisterReceiver(receiver) }
+            }
+        }
+
+
+        /**
+         * Restarts HEV only after the caller has independently confirmed WireGuard DOWN.
+         * The restart never opts in to endpoint observation; that consent is session-specific.
+         */
+        internal fun requestStartAndAwait(
+            context: Context,
+            timeoutMs: Long = 20_000L
+        ): String? {
+            require(timeoutMs > 0L) { "Le délai de démarrage doit être positif" }
+            check(Looper.myLooper() != Looper.getMainLooper()) {
+                "Le démarrage HEV synchrone doit être demandé depuis un thread de travail"
+            }
+            val appContext = context.applicationContext
+            val requestId = UUID.randomUUID().toString()
+            val latch = CountDownLatch(1)
+            val acknowledgedState = AtomicReference<String?>(null)
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                    if (intent?.action != ACTION_STATE ||
+                        intent.getStringExtra(EXTRA_START_REQUEST_ID) != requestId
+                    ) return
+                    val state = intent.getStringExtra(EXTRA_STATE) ?: return
+                    if (state in setOf("ready", "error", "replaced")) {
+                        acknowledgedState.set(state)
+                        latch.countDown()
+                    }
+                }
+            }
+            ContextCompat.registerReceiver(
+                appContext,
+                receiver,
+                IntentFilter(ACTION_STATE),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            try {
+                ContextCompat.startForegroundService(
+                    appContext,
+                    Intent(appContext, NovaVpnService::class.java)
+                        .setAction(ACTION_START)
+                        .putExtra(EXTRA_START_REQUEST_ID, requestId)
+                        .putExtra(EXTRA_ENDPOINT_OBSERVATION_OPT_IN, false)
                 )
                 if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) return null
                 return acknowledgedState.get()
@@ -151,6 +217,9 @@ internal class NovaVpnService : VpnService() {
     @Volatile private var terminalError: String? = null
     @Volatile private var terminalState: String? = null
     @Volatile private var pendingStopRequestId: String? = null
+    @Volatile private var pendingStopWasActive: Boolean? = null
+    @Volatile private var pendingStopGamePackage: String? = null
+    @Volatile private var pendingStartRequestId: String? = null
     @Volatile private var mobileTransportPreferenceEnabled = false
     @Volatile private var preferredMobileNetwork: Network? = null
     @Volatile private var mobileNetworkCallback: ConnectivityManager.NetworkCallback? = null
@@ -177,9 +246,13 @@ internal class NovaVpnService : VpnService() {
         when (intent?.action) {
             ACTION_STOP -> {
                 pendingStopRequestId = intent.getStringExtra(EXTRA_STOP_REQUEST_ID)
+                pendingStopWasActive = tunnelEstablished || engineThread?.isAlive == true || bridge != null || tunDescriptor != null
+                pendingStopGamePackage = readSelectedGamePackage(this)
                 if (!tunnelEstablished && engineThread == null && bridge == null && tunDescriptor == null) {
-                    publishState("stopped", null, pendingStopRequestId)
+                    publishState("stopped", null, pendingStopRequestId, pendingStopWasActive, pendingStopGamePackage)
                     pendingStopRequestId = null
+                    pendingStopWasActive = null
+                    pendingStopGamePackage = null
                     stopSelf(startId)
                 } else {
                     stopTunnel()
@@ -193,6 +266,7 @@ internal class NovaVpnService : VpnService() {
             }
             ACTION_START -> {
                 if (tunnelEstablished || engineThread?.isAlive == true) return START_NOT_STICKY
+                pendingStartRequestId = intent.getStringExtra(EXTRA_START_REQUEST_ID)
                 endpointObservationOptInForStart =
                     intent.getBooleanExtra(EXTRA_ENDPOINT_OBSERVATION_OPT_IN, false)
                 VpnDiagnostics.tracker.beginSession()
@@ -232,7 +306,8 @@ internal class NovaVpnService : VpnService() {
                     finishEndpointObservationSession("start_failed")
                     endpointObservationOptInForStart = false
                     stopping.set(false)
-                    publishState("error", terminalError)
+                    publishState("error", terminalError, startRequestId = pendingStartRequestId)
+                    pendingStartRequestId = null
                     VpnDiagnostics.finish(this)
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf(startId)
@@ -388,13 +463,15 @@ internal class NovaVpnService : VpnService() {
                     stopRequested = stopping.get()
                 )?.let { message ->
                     terminalError = message
-                    publishState("error", message)
+                    publishState("error", message, startRequestId = pendingStartRequestId)
+                    pendingStartRequestId = null
                 }
             } catch (error: Throwable) {
                 VpnDiagnostics.tracker.recordEngineFailure()
                 if (!stopping.get()) {
                     terminalError = error.message ?: "Échec du moteur HEV"
-                    publishState("error", terminalError)
+                    publishState("error", terminalError, startRequestId = pendingStartRequestId)
+                    pendingStartRequestId = null
                 }
             } finally {
                 stopHevReadinessMonitor()
@@ -436,7 +513,8 @@ internal class NovaVpnService : VpnService() {
                         startHevMetadataPolling()
                         VpnDiagnostics.tracker.setEngineState("Initialisé — boucle native active")
                         VpnDiagnostics.tracker.setTunnelState("HEV actif")
-                        publishState("ready", null)
+                        publishState("ready", null, startRequestId = pendingStartRequestId)
+                        pendingStartRequestId = null
                     }
                     return@Thread
                 }
@@ -453,7 +531,8 @@ internal class NovaVpnService : VpnService() {
                             val message =
                                 "HEV n'a pas confirmé le démarrage dans le délai prévu. Le tunnel est arrêté par sécurité."
                             terminalError = message
-                            publishState("error", message)
+                            publishState("error", message, startRequestId = pendingStartRequestId)
+                            pendingStartRequestId = null
                             stopTunnel()
                         }
                     }
@@ -813,8 +892,13 @@ internal class NovaVpnService : VpnService() {
         VpnDiagnostics.finish(this)
         terminalError = null
         terminalState = null
-        publishState(finalState, error, pendingStopRequestId)
+        publishState(
+            finalState, error, pendingStopRequestId,
+            pendingStopWasActive, pendingStopGamePackage
+        )
         pendingStopRequestId = null
+        pendingStopWasActive = null
+        pendingStopGamePackage = null
         stopSelf()
     }
 
@@ -929,7 +1013,14 @@ internal class NovaVpnService : VpnService() {
         })
     }
 
-    private fun publishState(state: String, error: String?, stopRequestId: String? = null) {
+    private fun publishState(
+        state: String,
+        error: String?,
+        stopRequestId: String? = null,
+        stopWasActive: Boolean? = null,
+        stopGamePackage: String? = null,
+        startRequestId: String? = null
+    ) {
         getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE).edit()
             .putString(KEY_LAST_TUNNEL_STATE, state)
             .putString(KEY_LAST_TUNNEL_ERROR, error)
@@ -938,6 +1029,9 @@ internal class NovaVpnService : VpnService() {
             putExtra(EXTRA_STATE, state)
             if (error != null) putExtra(EXTRA_ERROR, error)
             if (stopRequestId != null) putExtra(EXTRA_STOP_REQUEST_ID, stopRequestId)
+            if (stopWasActive != null) putExtra(EXTRA_STOP_WAS_ACTIVE, stopWasActive)
+            if (stopGamePackage != null) putExtra(EXTRA_STOP_GAME_PACKAGE, stopGamePackage)
+            if (startRequestId != null) putExtra(EXTRA_START_REQUEST_ID, startRequestId)
         })
     }
 
