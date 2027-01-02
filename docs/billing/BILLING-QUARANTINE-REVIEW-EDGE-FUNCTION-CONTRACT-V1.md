@@ -194,3 +194,20 @@ These are normative implementation clarifications for this proposed endpoint; th
 This is a static design contract only. No function, SQL migration, RPC, registry, credential, test, or deployment was created. No Supabase project or production environment was accessed. No payment, refund, provider request, or financial record was touched.
 
 The contract is not proof that Supabase Auth, the registry, or the proposed RPC is deployed or operational.
+
+
+## 12. Direct-DML bypass closure — mandatory least-privilege correction
+
+The existing review-ledger migration grants `service_role` both SELECT and INSERT on `billing.provider_event_quarantine_reviews`. This means a server process holding the service-role credential can insert a syntactically valid review row without invoking the future atomic authorization RPC. The proposed Edge Function flow alone does not remove that alternate database write path.
+
+Before enabling the review endpoint, the implementation migration must close this bypass:
+
+1. Revoke direct INSERT on the review ledger from `service_role` (and keep direct access denied to `public`, `anon`, and `authenticated`). Revoke direct SELECT too unless a separately approved server read path requires it.
+2. Give the narrow review RPC only the table privileges it needs through a dedicated least-privilege, non-login function owner; do not make `service_role` the function owner.
+3. Grant `service_role` EXECUTE on that one RPC only if the approved Edge invocation model continues to use `ctx.supabaseAdmin.rpc(...)`. Do not grant broad schema/table privileges to make the RPC work.
+4. Keep the RPC's fixed `search_path`, schema-qualified references, strict input validation, server-derived actor attribution, active-role re-check, event-state lock, stage checks, and append-only insert in one transaction.
+5. Add disposable PostgreSQL tests proving direct INSERT by `service_role` is denied, direct client access remains denied, the intended RPC path succeeds, and failed authorization creates no row.
+6. Audit every other function and migration that can write to the ledger; no alternate privileged write path may remain undocumented.
+
+This is a required implementation correction to the existing contract, not an authorization to change the current migration, create the RPC, or deploy anything. The existing PR #156 migration remains unchanged until the owner-approved implementation PR.
+
