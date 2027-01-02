@@ -1477,6 +1477,8 @@ class MainActivity : Activity() {
         // Broadcasts are not sticky: reconcile persisted service state whenever the
         // activity returns, including after another VPN has replaced NOVA PING.
         refreshVpnUiState()
+        // Reload durable GNI events independently of transient service broadcasts.
+        refreshGniTimeline()
         // The foreground VPN service owns the live session. Reconcile it on every
         // Activity return instead of trusting transient checkbox/view state.
         if (vpnTunnelStartRequested) requestEndpointObservations()
