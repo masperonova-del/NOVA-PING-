@@ -116,7 +116,7 @@ for each statement execute function billing.reject_provider_event_quarantine_rev
 alter table billing.provider_event_quarantine_reviews enable row level security;
 
 revoke all on table billing.provider_event_quarantine_reviews
-  from public, anon, authenticated;
+  from public, anon, authenticated, service_role;
 grant select, insert on table billing.provider_event_quarantine_reviews to service_role;
 
 revoke all on function billing.guard_provider_event_quarantine_review_insert_v1()
