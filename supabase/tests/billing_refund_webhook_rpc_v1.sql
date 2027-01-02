@@ -46,6 +46,7 @@ declare
   result_value jsonb;
   failed boolean;
   event_status text;
+  quarantine_reason text;
   refund_status text;
   transaction_status text;
   order_status text;
@@ -267,6 +268,63 @@ begin
      or transaction_status <> 'succeeded'
      or order_status <> 'paid' then
     raise exception 'TEST FAILURE: provider failure outcome changed capture/order state';
+  end if;
+
+  -- Contradictory success after a terminal provider failure is durably quarantined.
+  result_value := billing.process_verified_refund_provider_event_v1(
+    account_id,'refund-rpc-event-quarantine',repeat('9',64),
+    'refund-rpc-provider-refund-fail','succeeded'
+  );
+  select processing_status, quarantine_code
+    into event_status, quarantine_reason
+    from billing.provider_events
+   where provider_account_id=account_id
+     and provider_event_id='refund-rpc-event-quarantine';
+  select status into refund_status from billing.refunds where id=refund_failure;
+  if result_value->>'status' <> 'quarantined'
+     or result_value->>'manual_review' <> 'true'
+     or event_status <> 'quarantined'
+     or quarantine_reason <> 'refund_already_failed'
+     or refund_status <> 'failed'
+     or not exists (
+       select 1 from billing.provider_events
+        where provider_account_id=account_id
+          and provider_event_id='refund-rpc-event-quarantine'
+          and quarantined_at is not null
+          and processed_at is null
+     ) then
+    raise exception 'TEST FAILURE: contradictory refund success was not durably quarantined: %', result_value;
+  end if;
+
+  -- Exact quarantine replay is idempotent and cannot re-run financial mutations.
+  result_value := billing.process_verified_refund_provider_event_v1(
+    account_id,'refund-rpc-event-quarantine',repeat('9',64),
+    'refund-rpc-provider-refund-fail','succeeded'
+  );
+  if result_value->>'status' <> 'quarantined'
+     or result_value->>'replayed' <> 'true' then
+    raise exception 'TEST FAILURE: exact quarantined replay was not idempotent: %', result_value;
+  end if;
+
+  -- Reusing the quarantined event ID with another digest is rejected, without
+  -- changing its durable quarantine record.
+  failed := false;
+  begin
+    perform billing.process_verified_refund_provider_event_v1(
+      account_id,'refund-rpc-event-quarantine',repeat('8',64),
+      'refund-rpc-provider-refund-fail','succeeded'
+    );
+  exception when check_violation then
+    failed := true;
+  end;
+  select processing_status, quarantine_code
+    into event_status, quarantine_reason
+    from billing.provider_events
+   where provider_account_id=account_id
+     and provider_event_id='refund-rpc-event-quarantine';
+  if not failed or event_status <> 'quarantined'
+     or quarantine_reason <> 'refund_already_failed' then
+    raise exception 'TEST FAILURE: digest collision altered or bypassed quarantine';
   end if;
 
   -- Invalid digest and inactive/unknown accounts fail before financial mutation.

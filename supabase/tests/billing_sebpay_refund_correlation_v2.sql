@@ -12,11 +12,15 @@ declare
   refund_wrong_parent uuid := gen_random_uuid();
   refund_wrong_reference uuid := gen_random_uuid();
   refund_wrong_aggregate uuid := gen_random_uuid();
+  refund_unmatched uuid := gen_random_uuid();
+  refund_quarantine uuid := gen_random_uuid();
   plan_row record;
   now_value timestamptz := clock_timestamp();
   result_value jsonb;
   failed boolean;
   refund_status text;
+  event_status text;
+  quarantine_reason text;
   event_count integer;
 begin
   insert into auth.users (
@@ -62,7 +66,11 @@ begin
     (refund_wrong_reference,transaction_id,account_id,'sebpay-refund-wrong-reference',100,'XAF',
      'pending','test_wrong_reference','sebpay-idempotency-reference-01'),
     (refund_wrong_aggregate,transaction_id,account_id,'sebpay-refund-wrong-aggregate',100,'XAF',
-     'pending','test_wrong_aggregate','sebpay-idempotency-aggregate-01');
+     'pending','test_wrong_aggregate','sebpay-idempotency-aggregate-01'),
+    (refund_unmatched,transaction_id,account_id,null,100,'XAF',
+     'pending','test_unmatched','sebpay-idempotency-unmatched-01'),
+    (refund_quarantine,transaction_id,account_id,'sebpay-refund-quarantine',100,'XAF',
+     'pending','test_quarantine','sebpay-idempotency-quarantine-01');
 
   -- Valid event: local provider refund ID, parent payment ID, external reference,
   -- payment snapshot, and aggregate refund snapshot all agree.
@@ -73,6 +81,96 @@ begin
   if result_value->>'status' <> 'processed'
      or result_value->>'reconciled' <> 'true' then
     raise exception 'TEST FAILURE: valid SebPay refund was not reconciled: %', result_value;
+  end if;
+
+  -- Webhook-before-provider-ID binding remains retryable and can reconcile later.
+  result_value := billing.process_verified_sebpay_refund_event_v2(
+    account_id,'sebpay-event-unmatched',repeat('f',64),'sebpay-refund-unmatched','failed',
+    'sebpay-original-tx-0001','sebpay-ext-0001',1000,'XAF',300,'XAF','partial'
+  );
+  if result_value->>'status' <> 'unmatched' then
+    raise exception 'TEST FAILURE: SebPay unbound refund was not classified as unmatched: %', result_value;
+  end if;
+  select processing_status into event_status
+    from billing.provider_events
+   where provider_account_id=account_id and provider_event_id='sebpay-event-unmatched';
+  if event_status <> 'failed' then
+    raise exception 'TEST FAILURE: unmatched SebPay event was not retained for retry';
+  end if;
+
+  update billing.refunds
+     set provider_refund_id='sebpay-refund-unmatched'
+   where id=refund_unmatched;
+  result_value := billing.process_verified_sebpay_refund_event_v2(
+    account_id,'sebpay-event-unmatched',repeat('f',64),'sebpay-refund-unmatched','failed',
+    'sebpay-original-tx-0001','sebpay-ext-0001',1000,'XAF',300,'XAF','partial'
+  );
+  select status into refund_status from billing.refunds where id=refund_unmatched;
+  if result_value->>'status' <> 'processed' or refund_status <> 'failed' then
+    raise exception 'TEST FAILURE: retry after local refund binding did not reconcile: %', result_value;
+  end if;
+
+  -- Move the fixture through the supported pending -> failed transition first.
+  result_value := billing.process_verified_refund_provider_event_v1(
+    account_id,'sebpay-event-quarantine-failed',repeat('7',64),
+    'sebpay-refund-quarantine','failed'
+  );
+  select status into refund_status from billing.refunds where id=refund_quarantine;
+  if result_value->>'status' <> 'processed' or refund_status <> 'failed' then
+    raise exception 'TEST FAILURE: failed-refund quarantine fixture transition was not persisted';
+  end if;
+
+  -- A contradictory provider success for a locally failed refund is durably quarantined.
+  result_value := billing.process_verified_sebpay_refund_event_v2(
+    account_id,'sebpay-event-quarantine',repeat('9',64),'sebpay-refund-quarantine','succeeded',
+    'sebpay-original-tx-0001','sebpay-ext-0001',1000,'XAF',300,'XAF','partial'
+  );
+  select processing_status, quarantine_code
+    into event_status, quarantine_reason
+    from billing.provider_events
+   where provider_account_id=account_id and provider_event_id='sebpay-event-quarantine';
+  select status into refund_status from billing.refunds where id=refund_quarantine;
+  if result_value->>'status' <> 'quarantined'
+     or result_value->>'reconciled' <> 'true'
+     or event_status <> 'quarantined'
+     or quarantine_reason <> 'refund_already_failed'
+     or refund_status <> 'failed'
+     or not exists (
+       select 1 from billing.provider_events
+        where provider_account_id=account_id
+          and provider_event_id='sebpay-event-quarantine'
+          and quarantined_at is not null
+          and processed_at is null
+     ) then
+    raise exception 'TEST FAILURE: SebPay conflict was not durably quarantined: %', result_value;
+  end if;
+
+  -- Same event and digest return the stored quarantine; a different digest is rejected.
+  result_value := billing.process_verified_sebpay_refund_event_v2(
+    account_id,'sebpay-event-quarantine',repeat('9',64),'sebpay-refund-quarantine','succeeded',
+    'sebpay-original-tx-0001','sebpay-ext-0001',1000,'XAF',300,'XAF','partial'
+  );
+  if result_value->>'status' <> 'quarantined'
+     or result_value->>'replayed' <> 'true' then
+    raise exception 'TEST FAILURE: SebPay quarantine replay was not idempotent: %', result_value;
+  end if;
+
+  failed := false;
+  begin
+    perform billing.process_verified_sebpay_refund_event_v2(
+      account_id,'sebpay-event-quarantine',repeat('8',64),'sebpay-refund-quarantine','succeeded',
+      'sebpay-original-tx-0001','sebpay-ext-0001',1000,'XAF',300,'XAF','partial'
+    );
+  exception when check_violation then
+    failed := true;
+  end;
+  select processing_status, quarantine_code
+    into event_status, quarantine_reason
+    from billing.provider_events
+   where provider_account_id=account_id and provider_event_id='sebpay-event-quarantine';
+  if not failed or event_status <> 'quarantined'
+     or quarantine_reason <> 'refund_already_failed' then
+    raise exception 'TEST FAILURE: SebPay digest collision altered or bypassed quarantine';
   end if;
 
   -- A signed refund ID cannot be rebound to a different original payment.

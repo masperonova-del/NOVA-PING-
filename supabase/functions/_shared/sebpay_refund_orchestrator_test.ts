@@ -68,7 +68,7 @@ function contextValue(options: { wrongRefundAmount?: boolean } = {}) {
   };
 }
 
-function successfulFetcher(options: { missingRefund?: boolean; wrongPayment?: boolean; wrongRefundAmount?: boolean } = {}) {
+function successfulFetcher(options: { missingRefund?: boolean; wrongPayment?: boolean; wrongRefundAmount?: boolean; rpcStatus?: "processed" | "quarantined" } = {}) {
   let rpcCalls = 0;
   let checkoutLookup = "";
   const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -95,7 +95,7 @@ function successfulFetcher(options: { missingRefund?: boolean; wrongPayment?: bo
     if (url.pathname.endsWith("/process_verified_sebpay_refund_event_v3")) {
       rpcCalls++;
       if (init?.method !== "POST") throw new Error("RPC must be POST");
-      return new Response(JSON.stringify({ status: "processed", reconciled: true }), { status: 200 });
+      return new Response(JSON.stringify({ status: options.rpcStatus ?? "processed", reconciled: true }), { status: 200 });
     }
     throw new Error("unexpected request path " + url.pathname);
   };
@@ -111,6 +111,21 @@ Deno.test("reconciles only after trusted local identity and sandbox snapshot mat
   }
   if (!mock.checkoutLookup.endsWith("/checkout/sessions/trusted-session-01")) {
     throw new Error("checkout lookup must use persisted local session, not webhook input");
+  }
+});
+
+Deno.test("preserves the durable quarantine result for manual review", async () => {
+  const mock = successfulFetcher({ rpcStatus: "quarantined" });
+  const result = await reconcileSebPayRefundEvent(
+    event(),
+    encoder.encode('{"synthetic":"quarantined-event"}'),
+    config,
+    { fetcher: mock.fetcher },
+  );
+  if (result.status !== "quarantined"
+    || result.details.reconciled !== true
+    || mock.rpcCalls !== 1) {
+    throw new Error("quarantined RPC outcome must be preserved with reconciliation context");
   }
 });
 
