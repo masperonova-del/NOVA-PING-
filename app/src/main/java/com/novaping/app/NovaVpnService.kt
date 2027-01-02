@@ -463,13 +463,15 @@ internal class NovaVpnService : VpnService() {
                     stopRequested = stopping.get()
                 )?.let { message ->
                     terminalError = message
-                    publishState("error", message)
+                    publishState("error", message, startRequestId = pendingStartRequestId)
+                    pendingStartRequestId = null
                 }
             } catch (error: Throwable) {
                 VpnDiagnostics.tracker.recordEngineFailure()
                 if (!stopping.get()) {
                     terminalError = error.message ?: "Échec du moteur HEV"
-                    publishState("error", terminalError)
+                    publishState("error", terminalError, startRequestId = pendingStartRequestId)
+                    pendingStartRequestId = null
                 }
             } finally {
                 stopHevReadinessMonitor()
@@ -529,7 +531,8 @@ internal class NovaVpnService : VpnService() {
                             val message =
                                 "HEV n'a pas confirmé le démarrage dans le délai prévu. Le tunnel est arrêté par sécurité."
                             terminalError = message
-                            publishState("error", message)
+                            publishState("error", message, startRequestId = pendingStartRequestId)
+                            pendingStartRequestId = null
                             stopTunnel()
                         }
                     }
