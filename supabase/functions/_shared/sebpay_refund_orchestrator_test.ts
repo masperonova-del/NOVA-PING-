@@ -122,8 +122,10 @@ Deno.test("preserves the durable quarantine result for manual review", async () 
     config,
     { fetcher: mock.fetcher },
   );
-  if (result.status !== "quarantined" || mock.rpcCalls !== 1) {
-    throw new Error("quarantined RPC outcome must be preserved for manual review");
+  if (result.status !== "quarantined"
+    || result.details.reconciled !== true
+    || mock.rpcCalls !== 1) {
+    throw new Error("quarantined RPC outcome must be preserved with reconciliation context");
   }
 });
 
