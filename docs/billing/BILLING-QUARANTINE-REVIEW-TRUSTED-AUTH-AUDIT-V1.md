@@ -2,13 +2,13 @@
 
 **Status:** source audit and design gate only  
 **Date:** 2027-01-02  
-**Reviewed ref:** `3f026b67086b62bb7a3f748d324b051796d67885` (PR #156 head)  
+**Reviewed ref:** `856cb1970b1bdee9783bcf205d2b5e45d3f21a2a` (PR #156 head)  
 **Scope:** authenticate and authorize staff before writing quarantine review records.  
 **Non-actions:** no endpoint, migration, role assignment, secret, deployment, database write, financial correction, provider request, payment, or refund was created or executed.
 
 ## 1. Executive conclusion
 
-The append-only review ledger in PR #156 enforces review ordering, distinct primary/second reviewers, immutability, and service-role-only table access. It does **not** authenticate the person represented by `reviewer_subject` or prove that the asserted `reviewer_role` was granted by a trusted authority.
+The append-only review ledger in PR #156 enforces review ordering, distinct primary/second reviewers, immutability, and service-role-only table access. The latest reviewed commit also adds QRL-06b, a regression test that rejects TRUNCATE against the review ledger; its PostgreSQL 17 CI run succeeded. It does **not** authenticate the person represented by `reviewer_subject` or prove that the asserted `reviewer_role` was granted by a trusted authority.
 
 The current repository snapshot contains authenticated-user Edge Functions and narrow service-role billing bridges, but no identified staff directory, staff-role assignment table, billing-review authorization policy, or quarantine-review API. Therefore, there is not yet a grounded authorization source from which to implement a trusted reviewer service.
 
