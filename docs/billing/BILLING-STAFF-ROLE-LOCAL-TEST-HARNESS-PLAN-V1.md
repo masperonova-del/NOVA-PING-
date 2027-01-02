@@ -121,3 +121,84 @@ The harness is acceptable only when:
 - No staff registry migration, RPC, Edge Function, or test fixture has been created.
 - The root-of-trust/bootstrap authority and actual operator/approver process remain unapproved.
 - No SQL was executed and no production project, credential, payment, refund, or financial record was accessed or changed.
+
+
+## 10. Cross-document coverage reconciliation (2027-01-02)
+
+The earlier ADR matrix (SRR-01–SRR-18), bootstrap runbook (BOOT-01–BOOT-14), technical contract, and harness matrix describe overlapping controls with different identifiers. Treating the identifiers as interchangeable would make coverage appear stronger than it is. The following reconciliation is normative for this plan.
+
+### 10.1 Gaps closed in the plan
+
+Add these single-session cases to the implementation suite:
+
+| ID | Scenario | Required assertion | Related source case |
+|---|---|---|---|
+| SR-023 | Bootstrap actor is forged or supplied by caller | Reject; actor must be derived from the trusted administrative authentication context | BOOT-02; contract §2 |
+| SR-024 | Previously consumed grant ticket is replayed | Reject or return a documented idempotent result; never create a second grant event or duplicate active assignment | Contract §8 bootstrap/grant |
+| SR-025 | Target subject differs from the independently verified ticket subject | Reject before any projection or audit write | BOOT-03 |
+| SR-026 | Successful revocation | Assignment becomes inactive and exactly one matching immutable revoke event is committed atomically | Contract §§3, 5; BOOT-09 |
+| SR-027 | Unauthorized actor attempts to revoke a role | Deny; projection and audit ledger remain unchanged | Contract §7; runbook §4 |
+
+The acceptance count is therefore **27 single-session cases (SR-001–SR-027)**, not 22.
+
+### 10.2 Existing concurrency coverage — clarify the assertions
+
+Keep SR-C01–SR-C07, but apply these clarifications when implementing them:
+
+- **SR-C02 and SR-C06:** these overlap. Keep both only if they test distinct code paths: C02 must exercise authorization racing with revocation; C06 must exercise the complete privileged review transaction racing with revocation. Both must assert that a revoke serialized first prevents the review from committing.
+- **SR-C03:** assert that assignment projection and append-only event ledger agree after either serialized grant/revoke order; no orphan event or active projection may remain.
+- **SR-C04:** assert that the same authenticated subject cannot satisfy both review stages, including when requests arrive concurrently.
+- **SR-C07:** assert exactly one second-review event for the same case, even when two independently authorized approvers submit concurrently.
+
+The seven concurrency cases remain seven; no extra case is counted merely for restating the same race.
+
+### 10.3 Runbook BOOT crosswalk
+
+| Runbook case | Harness coverage |
+|---|---|
+| BOOT-01 | SR-001, SR-002 |
+| BOOT-02 | SR-011, SR-012, SR-023 |
+| BOOT-03 | SR-025 |
+| BOOT-04 | SR-004, SR-005 |
+| BOOT-05 | SR-013 plus a positive two-actor bootstrap assertion |
+| BOOT-06 | SR-015 |
+| BOOT-07 | SR-016 |
+| BOOT-08 | SR-014 |
+| BOOT-09 | SR-007 and SR-026 |
+| BOOT-10 | SR-017 |
+| BOOT-11 | SR-019 |
+| BOOT-12 | SR-018 |
+| BOOT-13 | Not yet covered: add a disposable-environment break-glass test before implementation, verifying named-authority gating, durable event attribution, and mandatory independent post-event review. |
+| BOOT-14 | Not yet covered: add a disposable-environment stale-assignment review test verifying that the periodic review identifies an expired/dormant assignment and that revocation follows the same atomic path. |
+
+BOOT-05's positive bootstrap assertion must not be inferred from negative tests SR-002/SR-011–SR-013; it must explicitly prove a valid two-person bootstrap succeeds and writes matching projection and audit records.
+
+### 10.4 ADR SRR crosswalk
+
+The ADR's SRR-01–SRR-18 are requirements, not an additional independent test count. Map them to the harness as follows:
+
+- SRR-01–SRR-04 → SR-003–SR-006 (authentication and client-claim forgery).
+- SRR-05–SRR-08 → SR-009–SR-010 and SR-C04 (stage separation and distinct subjects).
+- SRR-09 → SR-007.
+- SRR-10 → SR-C02 and SR-C06.
+- SRR-11 → SR-011 and SR-023.
+- SRR-12 → SR-019.
+- SRR-13 → SR-018.
+- SRR-14 → SR-014 and SR-C01.
+- SRR-15 → SR-020.
+- SRR-16 → must be added to the implementation suite as a review-domain invariant: a review against a non-quarantined event is denied with no review row written. This is a separate review-ledger test, not a staff-registry test.
+- SRR-17 → must be added as a boundary test proving a staff review operation cannot mutate payment/refund/transaction state. Use synthetic disposable records only.
+- SRR-18 → SR-021.
+
+### 10.5 Revised implementation acceptance gate
+
+Before this design can be considered test-complete:
+
+1. Implement SR-001–SR-027 and SR-C01–SR-C07 against the separately approved schema.
+2. Add explicit BOOT-13 and BOOT-14 tests.
+3. Add the ADR's review-domain boundary tests SRR-16 and SRR-17 in the appropriate review-ledger/Edge Function test layer.
+4. Demonstrate positive two-person bootstrap, successful revoke, and matching projection/event state—not only denial paths.
+5. Add each executable test command to the CI workflow explicitly and verify a completed successful PostgreSQL 17 run.
+6. Keep all tests synthetic and disposable; no live staff identities, production credentials, Supabase deployment, payments, or refunds.
+
+This reconciliation is documentation only. It creates no schema, executable tests, privileges, role assignments, or production changes.
