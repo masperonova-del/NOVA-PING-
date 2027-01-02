@@ -100,7 +100,7 @@ begin
   end if;
 
   -- QEV-12: execute the deferred terminal-state trigger against the final row.
-  set constraints provider_events_terminal_state_v2 immediate;
+  set constraints all immediate;
 
   -- QEV-06: quarantine timestamp and reason are immutable once assigned.
   begin
