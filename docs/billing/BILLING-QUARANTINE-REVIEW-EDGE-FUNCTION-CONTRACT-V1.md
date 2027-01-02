@@ -8,7 +8,7 @@ Reviewed against repository commit `94fc282ebb6d2bb66dcb7a76d5c1776c91a00038`.
 
 Introduce one authenticated human-review endpoint for quarantined provider events. It must not become a payment/refund endpoint and must not resolve, retry, replay, or mutate financial records.
 
-The current repository already uses `withSupabase({ auth: "user" }, ...)` for authenticated Billing endpoints. The new endpoint should follow that established user-authentication boundary, while keeping privileged database credentials exclusively server-side.
+The current repository already uses `withSupabase({ auth: "user" }, ...)` for authenticated Billing endpoints. In particular, `billing-create-order/index.ts` demonstrates the concrete pattern: call `ctx.supabase.auth.getUser()` after the wrapper validates the JWT, validate the returned `user.id`, then invoke the privileged operation through `ctx.supabaseAdmin.rpc(...)`. The review endpoint should follow this repository-proven pattern rather than assuming an unverified context property or a separate client-side identity mechanism. Keep privileged database credentials exclusively server-side.
 
 Trust boundaries:
 
@@ -63,7 +63,7 @@ The current ledger has a `note` stage that permits either role at the CHECK-cons
 
 ## 4. Role and stage authorization
 
-The server derives the subject UUID from the validated auth context and resolves an active assignment from the private registry.
+The server derives the subject UUID from `ctx.supabase.auth.getUser()` and resolves no role in a separate Edge-side preflight. The private registry authorization is performed inside the single atomic database RPC described in §5.
 
 | Requested stage | Required active role | Additional condition |
 |---|---|---|
@@ -113,7 +113,7 @@ RPC hardening requirements: fixed `search_path`, schema-qualified object names, 
 2. Require the authenticated user context supplied by the existing Supabase wrapper.
 3. Derive the actor UUID from that trusted context; fail closed if absent or malformed.
 4. Parse and validate the request allow-list. Reject caller-supplied identity/role fields.
-5. Call the single narrow RPC using server-only credentials; never forward untrusted actor or role fields.
+5. Call the single narrow RPC through `ctx.supabaseAdmin.rpc(...)`, following the existing `billing-create-order` privilege-boundary pattern. Pass the UUID returned by `ctx.supabase.auth.getUser()` as the actor input; never forward untrusted actor or role fields. Do not perform a separate role-check RPC.
 6. Map known safe outcomes to stable HTTP responses. Do not expose SQL text, table names, registry state, JWT claims, or service-role errors.
 7. Emit only privacy-minimized operational logs: request correlation ID, function outcome category, and timing. Do not log bearer tokens, rationale text, evidence references, or full request bodies.
 
@@ -177,7 +177,19 @@ Implementation must not begin until the repository owner resolves:
 6. Retention and periodic review requirements for role assignments and review evidence.
 7. Exact secret-management approach for the server-only RPC credential, if the chosen invocation model requires it.
 
-## 10. Scope and non-claims
+## 10. Cross-document reconciliation and implementation alignment
+
+This contract is the detailed endpoint design and is intended to refine earlier proposal documents without silently changing their status:
+
+- ADR #158 §5 sketches an authorization RPC followed by a review-write RPC, then recommends a single atomic RPC in its next paragraph. For implementation, the two-call sketch is superseded: use exactly one RPC that derives the role from the locked private assignment and inserts the review in the same transaction. The Edge Function must not pass a caller-asserted or separately preflight-derived role.
+- The technical contract and harness in PR #161 remain prerequisites for the registry/root-of-trust and local test design. The unresolved bootstrap authority remains a hard implementation blocker; this endpoint contract does not approve it.
+- The bootstrap runbook's BOOT-13 and BOOT-14 remain uncovered in the harness plan and must be added before the registry lifecycle is considered test-complete.
+- The existing review-ledger SQL has columns `provider_event_id`, `case_reference`, `review_stage`, `outcome_code`, `rationale`, `evidence_references`, `reviewer_subject`, and `reviewer_role`. The request fields in §3 align with the first six; the last two must be derived server-side and are never accepted from the client. The ledger's current CHECK constraint still permits `note`; the v1 API excludes it, and a future schema/API decision must reconcile that legacy database allowance rather than assuming the CHECK itself enforces the new policy.
+- The existing insert trigger locks the provider-event row and requires its status to be `quarantined`. The future review RPC must lock the role-assignment row first and then the event row, matching the lock order in §5, so grant/revoke and review paths do not invert locks.
+
+These are normative implementation clarifications for this proposed endpoint; they do not modify the earlier PRs or authorize code deployment.
+
+## 11. Scope and non-claims
 
 This is a static design contract only. No function, SQL migration, RPC, registry, credential, test, or deployment was created. No Supabase project or production environment was accessed. No payment, refund, provider request, or financial record was touched.
 
