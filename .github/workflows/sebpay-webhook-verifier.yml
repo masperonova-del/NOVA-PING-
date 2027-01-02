@@ -23,6 +23,7 @@ on:
       - feature/sebpay-refund-webhook-sandbox-v1
       - fix/sebpay-webhook-typecheck-v1
       - test/sebpay-webhook-http-handler-v1
+      - feature/billing-provider-event-quarantine-schema-v1
     paths:
       - "supabase/functions/_shared/sebpay_refund_webhook.ts"
       - "supabase/functions/_shared/sebpay_refund_webhook_test.ts"
@@ -31,6 +32,8 @@ on:
       - "supabase/functions/sebpay-refund-webhook/**"
       - "supabase/functions/_shared/sebpay_refund_orchestrator.ts"
       - "supabase/functions/_shared/sebpay_refund_orchestrator_test.ts"
+      - "supabase/functions/_shared/sebpay_refund_webhook_handler.ts"
+      - "supabase/functions/_shared/sebpay_refund_webhook_handler_test.ts"
       - ".github/workflows/sebpay-webhook-verifier.yml"
   workflow_dispatch:
 
