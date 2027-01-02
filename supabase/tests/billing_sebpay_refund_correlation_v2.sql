@@ -148,7 +148,7 @@ begin
   failed := false;
   begin
     perform billing.process_verified_sebpay_refund_event_v2(
-      account_id,'sebpay-event-quarantine',repeat('8',64),'sebpay-refund-wrong-aggregate','succeeded',
+      account_id,'sebpay-event-quarantine',repeat('8',64),'sebpay-refund-quarantine','succeeded',
       'sebpay-original-tx-0001','sebpay-ext-0001',1000,'XAF',300,'XAF','partial'
     );
   exception when check_violation then
