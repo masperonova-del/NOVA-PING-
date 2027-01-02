@@ -70,7 +70,7 @@ begin
     (refund_unmatched,transaction_id,account_id,null,100,'XAF',
      'pending','test_unmatched','sebpay-idempotency-unmatched-01'),
     (refund_quarantine,transaction_id,account_id,'sebpay-refund-quarantine',100,'XAF',
-     'failed','test_quarantine','sebpay-idempotency-quarantine-01');
+     'pending','test_quarantine','sebpay-idempotency-quarantine-01');
 
   -- Valid event: local provider refund ID, parent payment ID, external reference,
   -- payment snapshot, and aggregate refund snapshot all agree.
@@ -108,6 +108,16 @@ begin
   select status into refund_status from billing.refunds where id=refund_unmatched;
   if result_value->>'status' <> 'processed' or refund_status <> 'failed' then
     raise exception 'TEST FAILURE: retry after local refund binding did not reconcile: %', result_value;
+  end if;
+
+  -- Move the fixture through the supported pending -> failed transition first.
+  result_value := billing.process_verified_refund_provider_event_v1(
+    account_id,'sebpay-event-quarantine-failed',repeat('7',64),
+    'sebpay-refund-quarantine','failed'
+  );
+  select status into refund_status from billing.refunds where id=refund_quarantine;
+  if result_value->>'status' <> 'processed' or refund_status <> 'failed' then
+    raise exception 'TEST FAILURE: failed-refund quarantine fixture transition was not persisted';
   end if;
 
   -- A contradictory provider success for a locally failed refund is durably quarantined.
