@@ -112,3 +112,68 @@ These are implementation constraints, not verified statements about SebPay. The 
 ### Important boundary
 
 The above is a design assessment based on the current repository code. It is not evidence of SebPay's webhook retry schedule, and it does not establish that SebPay will retry either HTTP 4xx or HTTP 5xx responses.
+
+
+## Provider-event quarantine schema design (static audit; not implemented)
+
+### Current schema constraints confirmed from migrations
+
+The initial `billing.provider_events` definition and subsequent guards establish:
+- `processing_status` CHECK permits only `received`, `processing`, `processed`, `ignored`, `failed`.
+- The transition trigger permits `received -> processing/ignored`, `processing -> processed/failed`, and `failed -> processing`.
+- New provider events must be inserted as `received`.
+- `metadata` and `received_at` are immutable; `processed_at` is immutable once set and is valid only for `processed`.
+- The deferred terminal-state trigger requires `processed_at` when status is `processed`.
+- The ledger is append/transition-only; DELETE is blocked and revoked from `service_role`.
+- RLS is enabled and client roles have no table privileges. The private refund RPC is executable only by `service_role`.
+
+There are currently no retry-attempt, next-retry, quarantine timestamp, or manual-resolution columns. The event status CHECK and transition trigger must both change before a quarantined state can be written.
+
+### Proposed additive migration boundary
+
+Proposed migration name: `20270102001000_billing_provider_events_quarantine_v1.sql`.
+
+This is a design target only. Do not create or deploy it until the SQL test cases below are reviewed and run against a disposable PostgreSQL database.
+
+1. Extend the `processing_status` CHECK with `quarantined`; do not overload `ignored` or `processed`.
+2. Permit only `processing -> quarantined` as the initial quarantine transition. A later operator resolution must use a separate, explicitly authorized transition; do not permit `quarantined -> processing` by default.
+3. Add nullable `quarantined_at timestamptz` and `quarantine_code text`. Require both when status is `quarantined`, and require `quarantined_at` to be set at the transition. Do not store raw webhook payloads, secrets, personal data, or provider credentials in these fields.
+4. Keep `processed_at` null for quarantined rows. The existing processed-at invariant must remain specific to `processed`, not be weakened.
+5. Extend audit immutability so a quarantined event's identity, digest, quarantine timestamp and quarantine code cannot be silently rewritten. Keep the existing immutable `metadata` and `received_at` behavior.
+6. Add a partial index for operational review, keyed by `quarantined_at` and event identity. Do not add retry scheduling columns in this migration: bounded retry policy for `unmatched` is a separate design because the provider's actual retry contract is still unknown.
+7. Preserve RLS, deny client access, and retain service-role-only write paths. Any operator resolution must be a separate privileged workflow with an audit trail; no direct client updates.
+
+### Required SQL migration tests (synthetic only)
+
+| ID | Setup / action | Expected invariant |
+|---|---|---|
+| QEV-01 | Insert a new event with `quarantined` | Rejected; new events must start as `received` |
+| QEV-02 | Move `received -> quarantined` | Rejected; processing must begin before quarantine |
+| QEV-03 | Move `processing -> quarantined` with both quarantine fields | Accepted |
+| QEV-04 | Move `processing -> quarantined` without quarantine code or timestamp | Rejected and transaction rolled back |
+| QEV-05 | Set `processed_at` on a quarantined event | Rejected |
+| QEV-06 | Change quarantine code or timestamp after quarantine | Rejected |
+| QEV-07 | Replay the same event ID and digest after quarantine | Returns stable terminal classification; no financial mutation |
+| QEV-08 | Replay same event ID with a different digest | Rejected as identity/digest conflict; quarantine record remains unchanged |
+| QEV-09 | Attempt `quarantined -> processing` | Rejected by default |
+| QEV-10 | Attempt client-role SELECT/INSERT/UPDATE | Denied by grants/RLS |
+| QEV-11 | Attempt DELETE as service_role | Rejected by append-only ledger protection |
+| QEV-12 | Commit unrelated processed event without `processed_at` | Existing deferred processed-state invariant still rejects it |
+
+### RPC and handler integration tests required later
+
+The schema migration alone must not alter webhook acknowledgement behavior. A later, separate change to the refund RPC must atomically persist `quarantined` and return a distinct `manual_review` outcome for `refund_terminal_conflict`. Only after the orchestrator and handler prove that the quarantine commit succeeded may an acknowledgement policy be considered.
+
+Required integration assertions:
+- The conflict path writes no refund, transaction, or order financial state.
+- The event row is durably quarantined before the RPC returns the terminal outcome.
+- Exact replay of a quarantined event returns the same terminal outcome and does not retry financial mutation.
+- Digest mismatch remains a distinct integrity error and cannot overwrite the existing quarantine reason.
+- `unmatched` remains separate and retryable only under an explicitly bounded policy; do not map it to quarantine automatically.
+- A transaction rollback leaves neither a partial quarantine nor partial financial changes.
+
+### Design decision
+
+Keep the quarantine state migration and the RPC/HTTP behavior change in separate reviewed steps. First validate the additive schema and QEV tests in disposable PostgreSQL; then implement the atomic RPC transition and test replay; only then decide provider acknowledgement behavior after SebPay confirms its retry contract.
+
+No SQL migration, RPC, TypeScript handler, workflow, deployment, or live provider behavior has been changed by this design note.
