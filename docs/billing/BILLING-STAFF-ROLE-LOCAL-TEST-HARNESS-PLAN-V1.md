@@ -202,3 +202,40 @@ Before this design can be considered test-complete:
 6. Keep all tests synthetic and disposable; no live staff identities, production credentials, Supabase deployment, payments, or refunds.
 
 This reconciliation is documentation only. It creates no schema, executable tests, privileges, role assignments, or production changes.
+
+
+## 11. Existing implementation boundary audit (reviewed commit 856cb197)
+
+The following observations are from static inspection of the current quarantine migrations, review-ledger migration, and Supabase function tree at commit `856cb1970b1bdee9783bcf205d2b5e45d3f21a2a`. They describe repository code only, not deployed production state.
+
+### 11.1 Confirmed current behavior
+
+- `billing.provider_event_quarantine_reviews` stores `reviewer_subject` and `reviewer_role` as caller-supplied text columns. Its checks validate allowed strings and stage/role consistency; they do not authenticate the human or prove that the subject owns the role.
+- The insert trigger locks the parent provider-event row, requires the event to be quarantined, enforces a primary review before second review, and rejects the same reviewer subject at both stages. These are useful ledger invariants, not an authorization boundary.
+- The review table has RLS enabled, no client grants, and SELECT/INSERT granted to `service_role` only. UPDATE, DELETE and TRUNCATE are guarded by append-only triggers.
+- The current repository's Supabase function tree has no dedicated quarantine-review Edge Function or trusted staff-role lookup/provisioning RPC.
+- The existing Billing Edge integration test covers plans, subscription and history endpoints. It does not exercise quarantine-review authentication or staff-role authorization.
+- The SebPay refund webhook uses a server-side service-role credential to process verified provider events. That webhook is a provider-ingestion path, not an interactive staff-review identity path; it must not be reused as the reviewer authentication mechanism.
+
+### 11.2 Security interpretation
+
+At this commit, a database session operating with `service_role` can insert review rows with values that satisfy the table constraints and trigger rules. The database cannot distinguish a truthful reviewer identity from a fabricated `reviewer_subject` or `reviewer_role` supplied by that privileged caller.
+
+This is not evidence that an untrusted mobile client can directly insert rows: the current table grants do not give `authenticated` or `anon` direct access. It is evidence that the missing server-side review boundary must authenticate the human and derive the subject and role before using privileged database access.
+
+Do not expose the service-role credential to clients. Do not treat possession of that machine credential as proof of which human initiated a review.
+
+### 11.3 Required implementation consequences
+
+1. Add a dedicated review Edge Function only after the staff registry and trusted bootstrap design are approved.
+2. Validate the user's access token using the established Supabase Auth path; derive the subject UUID from the validated user context, never request JSON.
+3. Resolve the active role from the private registry on the server. Ignore client-supplied subject, role, email, admin flags, and metadata.
+4. Replace or wrap direct privileged review insertion with one narrow database operation that re-checks the active assignment and inserts the review in the same transaction. The database must enforce event quarantine state, stage order, distinct subjects, and unique stages.
+5. Decide explicitly whether `note` is an authorized action, which staff role may create it, and whether it is a distinct workflow permission. The current stage/role CHECK allows either recognized role for `note`; do not silently carry this permissive behavior into the new API.
+6. Keep the provider webhook service-role path isolated from human review. It must never accept reviewer identity or role claims.
+7. Add Edge Function tests for missing/invalid JWT, subject substitution, client role forgery, metadata forgery, reviewer/approver stage separation, revoked/expired role, authorization-store outage, and service-role credential non-disclosure.
+8. Add database tests proving the atomic authorization-plus-insert path cannot race with revocation, and that direct client roles still cannot read or write the registry/review ledger.
+
+### 11.4 Static-audit limitations
+
+No Supabase project was queried. No deployed schema, deployed function, runtime JWT behavior, live role assignment, credential, payment, refund, or financial record was inspected or changed. This is a source audit of the named Git commit only.
