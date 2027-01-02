@@ -117,3 +117,22 @@ The reviewed files are documentation artifacts. No registry migration, provision
 **Runtime/production validation: not performed.**
 
 The next valid transition is an owner-approved decision record for the unresolved ODG items, followed by a separately reviewed implementation plan. Do not bypass this gate by seeding an administrator or using a service-role key as a human identity.
+
+
+## 9. Stacked-branch synchronization finding
+
+A commit comparison performed after the initial audit found that PR #162 was created from an earlier base commit than the current head of PR #161:
+
+| Reference | Commit |
+|---|---|
+| Common ancestor | `94fc282ebb6d2bb66dcb7a76d5c1776c91a00038` |
+| Current PR #161 head | `e6d870c5046eb5a569a8ab4c736d7381a9d79a0d` |
+| Current PR #162 head | `b84acf8ac2d16c2c7f0f8921d951a4eb220f1260` |
+
+The comparison reports **diverged**: the PR #162 head has three commits beyond the common ancestor, while the current PR #161 base has one. PR #162 still reports `mergeable: true` and `mergeable_state: clean`; this is not evidence of a merge conflict or a failed build.
+
+**Required sequencing:** after PR #161 is accepted into its intended base, refresh/synchronize PR #162 against the updated base and re-check its diff, mergeability, and checks before treating the stacked chain as consolidated. Do not force-push or rewrite either branch as part of this documentation audit.
+
+The same dependency applies to PR #164, which is stacked on PR #162. Its base should be refreshed only after PR #162's intended base has been reconciled. PR #163 is a parallel branch from PR #158 and is not part of the #161 → #162 stack.
+
+This is a repository-history finding only. No branch was rewritten, rebased, merged, or force-updated during this audit.
