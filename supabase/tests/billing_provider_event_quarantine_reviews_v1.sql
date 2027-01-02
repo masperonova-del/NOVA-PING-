@@ -12,6 +12,7 @@ declare
   non_quarantined_rejected boolean := false;
   update_rejected boolean := false;
   delete_rejected boolean := false;
+  truncate_rejected boolean := false;
   duplicate_primary_rejected boolean := false;
 begin
   insert into billing.provider_events (
@@ -142,6 +143,16 @@ begin
     raise exception 'TEST FAILURE QRL-06: review row delete was accepted';
   end if;
 
+  -- QRL-06b: even a privileged session cannot truncate the append-only ledger.
+  begin
+    execute 'truncate table billing.provider_event_quarantine_reviews';
+  exception when check_violation then
+    truncate_rejected := true;
+  end;
+  if not truncate_rejected then
+    raise exception 'TEST FAILURE QRL-06b: review ledger truncate was accepted';
+  end if;
+
   -- QRL-07: application client roles receive no table privileges.
   if has_table_privilege('anon', 'billing.provider_event_quarantine_reviews', 'SELECT')
      or has_table_privilege('anon', 'billing.provider_event_quarantine_reviews', 'INSERT')
@@ -182,7 +193,7 @@ begin
     raise exception 'TEST FAILURE QRL-09: expected two immutable review records';
   end if;
 
-  raise notice 'PASS QRL-01/02/03/04/05/06/07/08/09: quarantine review ledger invariants';
+  raise notice 'PASS QRL-01/02/03/04/05/06/06b/07/08/09: quarantine review ledger invariants';
 end;
 $test$;
 
