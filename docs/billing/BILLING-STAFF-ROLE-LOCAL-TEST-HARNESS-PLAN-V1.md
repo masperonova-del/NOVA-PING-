@@ -195,7 +195,7 @@ The ADR's SRR-01–SRR-18 are requirements, not an additional independent test c
 Before this design can be considered test-complete:
 
 1. Implement SR-001–SR-027 and SR-C01–SR-C07 against the separately approved schema.
-2. Add explicit BOOT-13 and BOOT-14 tests.
+2. Implement BOOT-13 and BOOT-14 as specified in §12 below.
 3. Add the ADR's review-domain boundary tests SRR-16 and SRR-17 in the appropriate review-ledger/Edge Function test layer.
 4. Demonstrate positive two-person bootstrap, successful revoke, and matching projection/event state—not only denial paths.
 5. Add each executable test command to the CI workflow explicitly and verify a completed successful PostgreSQL 17 run.
@@ -239,3 +239,92 @@ Do not expose the service-role credential to clients. Do not treat possession of
 ### 11.4 Static-audit limitations
 
 No Supabase project was queried. No deployed schema, deployed function, runtime JWT behavior, live role assignment, credential, payment, refund, or financial record was inspected or changed. This is a source audit of the named Git commit only.
+
+
+## 12. BOOT-13 and BOOT-14 — detailed test specifications
+
+These specifications close the two coverage gaps identified in §10.3. They remain design-only until the owner approves the bootstrap authority, assignment schema, periodic-review policy, and executable implementation. They do not nominate a real break-glass person or set a production dormancy threshold.
+
+### 12.1 BOOT-13 — break-glass authority and independent post-event review
+
+**Purpose:** prove that emergency access is unavailable by default, can be exercised only through a pre-authorized and attributable synthetic authority in the disposable test environment, and cannot be self-certified after use.
+
+**Synthetic fixture requirements:**
+- Start with no break-glass authority configured; default state is disabled.
+- For positive-path tests, seed only a test-only authority record using synthetic UUIDs and an explicit test fixture. The fixture must not be part of production migrations or default application seeds.
+- Use distinct synthetic identities for the break-glass actor and the independent post-event reviewer.
+- Model the authority's allowed scope and validity window as explicit fixture data. Do not infer scope from a generic administrator flag.
+
+**Cases and assertions:**
+
+| Subcase | Scenario | Required assertion |
+|---|---|---|
+| BG-01 | Break-glass authority is absent or disabled | Emergency operation is denied; no assignment or event row is written |
+| BG-02 | Caller claims break-glass authority in JSON or user metadata | Claim is ignored/rejected; no privileged operation occurs |
+| BG-03 | Actor is not the configured synthetic authority | Denied; projection and audit ledger remain unchanged |
+| BG-04 | Configured authority acts outside its fixture scope or validity window | Denied; no partial write |
+| BG-05 | Authorized synthetic authority invokes emergency revocation within scope | Revocation and immutable break-glass event commit atomically; event records actor, target, scope/reason code, UTC timestamp, correlation reference, and required review deadline/reference |
+| BG-06 | Event append fails during emergency revocation | Entire revocation transaction rolls back |
+| BG-07 | Break-glass actor attempts to perform the independent post-event review | Rejected; event remains pending independent review |
+| BG-08 | Distinct authorized synthetic reviewer completes post-event review | Exactly one immutable review/attestation is appended and linked to the emergency event |
+| BG-09 | Post-event review is overdue or absent | State remains flagged as requiring review; no automatic deletion or rewriting of the original event |
+| BG-10 | Same emergency event is replayed | Idempotent response or explicit duplicate rejection; never duplicate revocation/event records |
+
+**Required invariants:**
+1. No break-glass authority is seeded or enabled by default.
+2. The authority is represented by an explicit server-controlled configuration/registry entry; client claims never create authority.
+3. Emergency action is narrowly scoped. This test suite authorizes emergency revocation only; it does not imply emergency grant, role elevation, review approval, or financial mutation.
+4. Attribution and revocation state commit in one database transaction.
+5. Post-event review is performed by a distinct identity and is a separate append-only event.
+6. Missing authority, configuration ambiguity, registry outage, or audit failure fails closed.
+7. The test must assert final assignment and ledger state after both success and injected failure.
+
+**Concurrency extension:** race a break-glass revocation against a normal review authorization using the same assignment-lock order defined by the review Edge contract. If revocation serializes first, the review is denied. If the review serializes first, it may complete before revocation; the emergency event must not retroactively alter the earlier review.
+
+### 12.2 BOOT-14 — periodic review of stale assignments
+
+**Purpose:** prove that a periodic access review identifies assignments that are expired, dormant, duplicated, or no longer justified, and that any resulting revocation uses the normal atomic grant/revoke mechanism.
+
+**Policy inputs:** the owner must approve the review interval, dormancy threshold, expiry semantics, and required independent attestation before production use. Tests must use explicit injected policy values and a fixed as_of timestamp; do not hard-code an unapproved production threshold or depend on wall-clock sleeps.
+
+**Synthetic fixture set:**
+- active assignment within policy;
+- expired assignment;
+- assignment whose last attributable use is older than the injected dormancy threshold;
+- assignment with no recorded use, handled according to an explicit policy fixture;
+- already revoked assignment;
+- duplicate or inconsistent projection/ledger fixture, if the approved schema permits constructing one safely in disposable tests.
+
+**Cases and assertions:**
+
+| Subcase | Scenario | Required assertion |
+|---|---|---|
+| PA-01 | Run periodic review with no stale assignments | No revocation is created; report records zero actionable findings |
+| PA-02 | Assignment expiry is before fixed as_of | Assignment is identified as expired; candidate is not silently treated as active |
+| PA-03 | Last attributable use exceeds injected dormancy threshold | Assignment is identified as dormant according to the test policy |
+| PA-04 | Assignment has no use history | Apply the explicitly injected no-history policy; never guess a threshold or silently classify it as safe |
+| PA-05 | Assignment already revoked | No duplicate revoke event is appended |
+| PA-06 | Independent reviewer attests to the periodic review | Attestation is attributable, immutable, and linked to the review batch/reference |
+| PA-07 | Periodic review proposes revocation but actor lacks revocation authority | No assignment or ledger change |
+| PA-08 | Authorized revocation succeeds | Assignment becomes inactive and exactly one matching immutable revoke event commits atomically |
+| PA-09 | Audit append fails during periodic-review revocation | Assignment remains unchanged; transaction rolls back |
+| PA-10 | Assignment is refreshed/confirmed as justified before revocation | Re-check current state under lock; stale candidate is not revoked from an outdated report |
+| PA-11 | Periodic review races with a concurrent grant/revoke | Deterministic serialized outcome; projection and ledger remain consistent, with no duplicate event |
+| PA-12 | Periodic review process or registry is unavailable | Fail closed, emit a bounded operational failure result, and do not revoke based on incomplete data |
+
+**Required invariants:**
+1. The review report is a candidate list, not authority to revoke by itself.
+2. Every revocation must re-check current assignment state and actor authorization at commit time.
+3. Revocation and immutable event append occur atomically through the same approved path used by ordinary revocation.
+4. Periodic attestation is distinct from the revocation event and must identify an independent reviewer where policy requires one.
+5. Missing last-use data, unavailable registry, ambiguous policy, or stale report must never cause automatic broad revocation.
+6. The test uses deterministic timestamps and explicit policy fixtures; no real scheduled job, production account, or live credential is involved.
+
+### 12.3 CI and coverage accounting update
+
+- BOOT-13 is covered by BG-01–BG-10.
+- BOOT-14 is covered by PA-01–PA-12.
+- The harness must implement these subcases in disposable PostgreSQL/Edge test infrastructure after the schema and authority model are approved.
+- Add explicit test commands and path filters to the relevant workflow in the same implementation PR; do not alter CI merely to manufacture a run for this documentation-only update.
+- Acceptance requires every subcase to pass, including fault injection and concurrency checks, plus an independently verified completed CI run.
+- Until then, report these cases as **specified, not implemented or executed**.
