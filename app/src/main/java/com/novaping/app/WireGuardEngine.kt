@@ -13,6 +13,62 @@ import java.io.BufferedReader
 import java.io.StringReader
 
 /**
+ * Minimal backend boundary. It allows lifecycle sequencing to be tested without
+ * constructing Android's VPN service or starting a real tunnel.
+ */
+internal interface WireGuardBackendPort {
+    fun getState(tunnel: Tunnel): Tunnel.State
+    fun setState(tunnel: Tunnel, state: Tunnel.State, config: Config?): Tunnel.State
+}
+
+private class GoBackendPort(private val delegate: GoBackend) : WireGuardBackendPort {
+    override fun getState(tunnel: Tunnel): Tunnel.State = delegate.getState(tunnel)
+
+    override fun setState(
+        tunnel: Tunnel,
+        state: Tunnel.State,
+        config: Config?
+    ): Tunnel.State = delegate.setState(tunnel, state, config)
+}
+
+/**
+ * Keeps the failed-UP recovery sequence deterministic and independently testable.
+ * The original start exception remains primary; cleanup failures are suppressed.
+ */
+internal object WireGuardBackendLifecycle {
+    fun startWithRollback(
+        backend: WireGuardBackendPort,
+        tunnel: Tunnel,
+        config: Config?,
+        onState: (Tunnel.State) -> Unit = {}
+    ): Tunnel.State {
+        return try {
+            backend.setState(tunnel, Tunnel.State.UP, config).also { result ->
+                onState(result)
+                check(result == Tunnel.State.UP) {
+                    "WireGuard n'a pas confirmé l'état actif"
+                }
+            }
+        } catch (error: Exception) {
+            try {
+                val actualState = backend.getState(tunnel)
+                onState(actualState)
+                if (WireGuardStartPolicy.shouldAttemptRollback(actualState)) {
+                    val rollbackState = backend.setState(tunnel, Tunnel.State.DOWN, null)
+                    onState(rollbackState)
+                    check(rollbackState == Tunnel.State.DOWN) {
+                        "Le backend n'a pas confirmé l'arrêt après l'échec du démarrage"
+                    }
+                }
+            } catch (cleanupError: Exception) {
+                error.addSuppressed(cleanupError)
+            }
+            throw error
+        }
+    }
+}
+
+/**
  * Exclusive WireGuard backend adapter.
  *
  * All start/stop calls must run off the main thread. The supplied configuration
@@ -21,7 +77,7 @@ import java.io.StringReader
 internal object WireGuardEngine {
     private const val TUNNEL_NAME = "NOVA-PING-WireGuard"
     @Volatile private var currentState: Tunnel.State = Tunnel.State.DOWN
-    private var backend: GoBackend? = null
+    private var backend: WireGuardBackendPort? = null
 
     private val tunnel = object : Tunnel {
         override fun getName(): String = TUNNEL_NAME
@@ -68,7 +124,7 @@ internal object WireGuardEngine {
 
         // Reconcile the cached callback state with the backend before touching HEV.
         // The backend is authoritative for this process; a failed query must fail closed.
-        val activeBackend = backend ?: GoBackend(appContext).also { backend = it }
+        val activeBackend = backend ?: GoBackendPort(GoBackend(appContext)).also { backend = it }
         val backendState = activeBackend.getState(tunnel)
         currentState = backendState
         check(backendState == Tunnel.State.DOWN) {
@@ -87,28 +143,12 @@ internal object WireGuardEngine {
             "Arrêt HEV non confirmé ou un autre VPN reste actif (état : ${hevStopState ?: "délai dépassé"}). WireGuard reste désactivé."
         }
 
-        return try {
-            activeBackend.setState(tunnel, Tunnel.State.UP, config).also { result ->
-                check(result == Tunnel.State.UP) { "WireGuard n'a pas confirmé l'état actif" }
-            }
-        } catch (error: Exception) {
-            // A failed UP request may leave the backend transitioning. Query its actual
-            // state and request DOWN for every state except an already-confirmed DOWN.
-            try {
-                val actualState = activeBackend.getState(tunnel)
-                currentState = actualState
-                if (WireGuardStartPolicy.shouldAttemptRollback(actualState)) {
-                    val rollbackState = activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
-                    currentState = rollbackState
-                    check(rollbackState == Tunnel.State.DOWN) {
-                        "Le backend n'a pas confirmé l'arrêt après l'échec du démarrage"
-                    }
-                }
-            } catch (cleanupError: Exception) {
-                error.addSuppressed(cleanupError)
-            }
-            throw error
-        }
+        return WireGuardBackendLifecycle.startWithRollback(
+            backend = activeBackend,
+            tunnel = tunnel,
+            config = config,
+            onState = { currentState = it }
+        )
     }
 
     @Synchronized
