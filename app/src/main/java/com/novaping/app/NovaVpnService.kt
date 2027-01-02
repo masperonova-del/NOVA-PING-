@@ -63,6 +63,8 @@ internal class NovaVpnService : VpnService() {
         private const val KEY_LAST_TUNNEL_ERROR = "last_tunnel_error"
         private const val KEY_LAST_ENDPOINT_SESSION_JSON = "last_endpoint_observation_session_json"
         private const val KEY_ACTIVE_ENDPOINT_SESSION_JSON = "active_endpoint_observation_session_json"
+        private const val KEY_TUNNEL_RESTART_REQUESTED = "tunnel_restart_requested"
+        private const val KEY_ENDPOINT_OBSERVATION_OPT_IN = "endpoint_observation_opt_in"
         private const val TUN_IPV4 = "198.18.0.1"
         private const val TUN_IPV6 = "fc00::1"
         private const val HEV_READINESS_TIMEOUT_MS = 15_000L
@@ -180,101 +182,184 @@ internal class NovaVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        if (intent == null) return restorePreviouslyRequestedTunnel(startId)
+
+        return when (intent.action) {
             ACTION_STOP -> {
+                clearTunnelRestartRequest()
                 pendingStopRequestId = intent.getStringExtra(EXTRA_STOP_REQUEST_ID)
-                if (!tunnelEstablished && engineThread == null && bridge == null && tunDescriptor == null) {
+                if (!hasTunnelRuntime()) {
                     publishState("stopped", null, pendingStopRequestId)
                     pendingStopRequestId = null
                     stopSelf(startId)
                 } else {
                     stopTunnel()
                 }
-                return START_NOT_STICKY
+                START_NOT_STICKY
             }
             ACTION_MARK_GAME_PHASE -> {
                 val phase = intent.getStringExtra(EXTRA_GAME_PHASE).orEmpty()
                 endpointObservationSession?.markPhase(phase, "manual")
                 publishEndpointObservations()
-                if (!tunnelEstablished && engineThread?.isAlive != true) stopSelf(startId)
-                return START_NOT_STICKY
+                if (!hasTunnelRuntime()) stopSelf(startId)
+                if (hasTunnelRuntime()) START_STICKY else START_NOT_STICKY
             }
             ACTION_SET_AUTOMATIC_SUGGESTIONS -> {
                 val enabled = intent.getBooleanExtra(EXTRA_AUTOMATIC_SUGGESTIONS_ENABLED, true)
                 endpointObservationSession?.setAutomaticSuggestionsEnabled(enabled)
                 publishEndpointObservations()
-                if (!tunnelEstablished && engineThread?.isAlive != true) stopSelf(startId)
-                return START_NOT_STICKY
+                if (!hasTunnelRuntime()) stopSelf(startId)
+                if (hasTunnelRuntime()) START_STICKY else START_NOT_STICKY
             }
             ACTION_REQUEST_ENDPOINTS -> {
                 publishEndpointObservations()
-                if (!tunnelEstablished && engineThread?.isAlive != true) stopSelf(startId)
-                return START_NOT_STICKY
+                if (!hasTunnelRuntime()) stopSelf(startId)
+                if (hasTunnelRuntime()) START_STICKY else START_NOT_STICKY
             }
             ACTION_START -> {
-                if (tunnelEstablished || engineThread?.isAlive == true) return START_NOT_STICKY
-                gniSourceSessionId = UUID.randomUUID().toString()
-                tunnelSessionEvidence = TunnelSessionEvidence.begin(
-                    sessionId = gniSourceSessionId!!,
-                    initialSnapshot = TunnelDataPathMetrics.snapshot(),
-                    startedAtElapsedRealtimeMs = SystemClock.elapsedRealtime()
-                )
-                endpointObservationOptInForStart =
+                if (hasTunnelRuntime()) return START_STICKY
+                val endpointOptIn =
                     intent.getBooleanExtra(EXTRA_ENDPOINT_OBSERVATION_OPT_IN, false)
-                VpnDiagnostics.tracker.beginSession()
-                terminalState = null
-                terminalError = null
-                try {
-                    startForeground(NOTIFICATION_ID, buildNotification())
-                    startTunnel()
-                } catch (error: Exception) {
-                    VpnDiagnostics.tracker.recordStartupFailure(error)
-                    terminalError = error.message ?: "Démarrage VPN impossible"
-                    if (mobileTransportPreferenceEnabled) {
-                        val transportStatus = getSharedPreferences(
-                            VPN_PREFERENCES, Context.MODE_PRIVATE
-                        ).getString(KEY_MOBILE_TRANSPORT_STATUS, null)
-                        if (transportStatus !in setOf("unavailable", "bind_failed", "selection_failed", "monitor_failed", "mobile_lost")) {
-                            publishMobileTransportStatus("start_failed")
-                        }
-                    }
-                    VpnDiagnostics.tracker.setTunnelState("Échec au démarrage")
-                    VpnDiagnostics.tracker.setBridgeState("Échec ou non démarré")
-                    VpnDiagnostics.tracker.setTunState("Non établi")
-                    stopHevReadinessMonitor()
-                    stopHevMetadataPolling()
-                    unregisterPreferredMobileNetworkMonitor()
-                    preferredMobileNetwork = null
-                    mobileTransportPreferenceEnabled = false
-                    runCatching { setUnderlyingNetworks(null) }
-                    val relayWorkersTerminated = bridge?.closeAndAwait() ?: true
-                    bridge = null
-                    finishTunnelSessionEvidence(
-                        workersTerminationConfirmed = relayWorkersTerminated,
-                        startFailed = true
-                    )
-                    tunDescriptor?.let { fd ->
-                        runCatching { ParcelFileDescriptor.adoptFd(fd).close() }
-                    }
-                    tunDescriptor = null
-                    tunnelEstablished = false
-                    engineStarted = false
-                    engineThread = null
-                    finishEndpointObservationSession("start_failed")
-                    endpointObservationOptInForStart = false
-                    stopping.set(false)
-                    publishState("error", terminalError)
-                    VpnDiagnostics.finish(this)
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf(startId)
-                }
-                return START_NOT_STICKY
+                persistTunnelRestartRequest(endpointOptIn)
+                startTunnelSession(startId, endpointOptIn)
             }
             else -> {
                 stopSelf(startId)
-                return START_NOT_STICKY
+                START_NOT_STICKY
             }
         }
+    }
+
+    /**
+     * Android may recreate a START_STICKY service with a null intent after process death.
+     * Resume only the exact user-requested game tunnel, and only while its VPN consent
+     * remains valid and no other VPN currently owns the Android VPN transport.
+     */
+    private fun restorePreviouslyRequestedTunnel(startId: Int): Int {
+        val preferences = getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE)
+        val restartRequested = preferences.getBoolean(KEY_TUNNEL_RESTART_REQUESTED, false)
+        if (!restartRequested) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        // A sticky foreground-service restart must re-enter foreground immediately.
+        startForeground(NOTIFICATION_ID, buildNotification())
+        val authorizationPresent = VpnService.prepare(this) == null
+        val gamePackagePresent = readSelectedGamePackage(this) != null
+        val anotherVpnActive = hasActiveVpnTransport()
+        val canRestore = VpnServiceRestartPolicy.shouldRestore(
+            restartRequested = restartRequested,
+            vpnAuthorizationPresent = authorizationPresent,
+            selectedGamePresent = gamePackagePresent,
+            anotherVpnActive = anotherVpnActive
+        )
+        if (!canRestore) {
+            clearTunnelRestartRequest()
+            recoverInterruptedEndpointObservationSession()
+            val reason = when {
+                !authorizationPresent ->
+                    "Le tunnel précédent a été interrompu : l’autorisation VPN Android n’est plus disponible."
+                !gamePackagePresent ->
+                    "Le tunnel précédent a été interrompu : le jeu sélectionné n’est plus disponible."
+                anotherVpnActive ->
+                    "Le tunnel précédent n’a pas été relancé : un autre VPN est actif. Aucun changement de routage n’a été effectué."
+                else ->
+                    "Le tunnel précédent n’a pas pu être restauré en sécurité."
+            }
+            publishState("error", reason)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        val endpointOptIn = preferences.getBoolean(KEY_ENDPOINT_OBSERVATION_OPT_IN, false)
+        return startTunnelSession(startId, endpointOptIn)
+    }
+
+    private fun startTunnelSession(startId: Int, endpointOptIn: Boolean): Int {
+        gniSourceSessionId = UUID.randomUUID().toString()
+        tunnelSessionEvidence = TunnelSessionEvidence.begin(
+            sessionId = gniSourceSessionId!!,
+            initialSnapshot = TunnelDataPathMetrics.snapshot(),
+            startedAtElapsedRealtimeMs = SystemClock.elapsedRealtime()
+        )
+        endpointObservationOptInForStart = endpointOptIn
+        VpnDiagnostics.tracker.beginSession()
+        terminalState = null
+        terminalError = null
+        try {
+            startForeground(NOTIFICATION_ID, buildNotification())
+            startTunnel()
+            return START_STICKY
+        } catch (error: Exception) {
+            VpnDiagnostics.tracker.recordStartupFailure(error)
+            terminalError = error.message ?: "Démarrage VPN impossible"
+            if (mobileTransportPreferenceEnabled) {
+                val transportStatus = getSharedPreferences(
+                    VPN_PREFERENCES, Context.MODE_PRIVATE
+                ).getString(KEY_MOBILE_TRANSPORT_STATUS, null)
+                if (transportStatus !in setOf("unavailable", "bind_failed", "selection_failed", "monitor_failed", "mobile_lost")) {
+                    publishMobileTransportStatus("start_failed")
+                }
+            }
+            VpnDiagnostics.tracker.setTunnelState("Échec au démarrage")
+            VpnDiagnostics.tracker.setBridgeState("Échec ou non démarré")
+            VpnDiagnostics.tracker.setTunState("Non établi")
+            stopHevReadinessMonitor()
+            stopHevMetadataPolling()
+            unregisterPreferredMobileNetworkMonitor()
+            preferredMobileNetwork = null
+            mobileTransportPreferenceEnabled = false
+            runCatching { setUnderlyingNetworks(null) }
+            val relayWorkersTerminated = bridge?.closeAndAwait() ?: true
+            bridge = null
+            finishTunnelSessionEvidence(
+                workersTerminationConfirmed = relayWorkersTerminated,
+                startFailed = true
+            )
+            tunDescriptor?.let { fd ->
+                runCatching { ParcelFileDescriptor.adoptFd(fd).close() }
+            }
+            tunDescriptor = null
+            tunnelEstablished = false
+            engineStarted = false
+            engineThread = null
+            finishEndpointObservationSession("start_failed")
+            endpointObservationOptInForStart = false
+            stopping.set(false)
+            clearTunnelRestartRequest()
+            publishState("error", terminalError)
+            VpnDiagnostics.finish(this)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+    }
+
+    private fun hasTunnelRuntime(): Boolean =
+        tunnelEstablished || engineThread?.isAlive == true || bridge != null || tunDescriptor != null
+
+    private fun hasActiveVpnTransport(): Boolean {
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        return connectivity.allNetworks.any { network ->
+            connectivity.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+    }
+
+    private fun persistTunnelRestartRequest(endpointOptIn: Boolean) {
+        getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_TUNNEL_RESTART_REQUESTED, true)
+            .putBoolean(KEY_ENDPOINT_OBSERVATION_OPT_IN, endpointOptIn)
+            .commit()
+    }
+
+    private fun clearTunnelRestartRequest() {
+        getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_TUNNEL_RESTART_REQUESTED, false)
+            .putBoolean(KEY_ENDPOINT_OBSERVATION_OPT_IN, false)
+            .commit()
     }
 
     private fun startTunnel() {
@@ -857,6 +942,7 @@ internal class NovaVpnService : VpnService() {
     }
 
     private fun stopTunnel() {
+        clearTunnelRestartRequest()
         if (!tunnelEstablished && engineThread == null && bridge == null && tunDescriptor == null) return
         if (!stopping.compareAndSet(false, true)) return
         // Keep SOCKS5 available while HEV drains and exits. Closing the bridge
@@ -873,6 +959,7 @@ internal class NovaVpnService : VpnService() {
 
     private fun finishTunnel() {
         if (engineThread?.isAlive == true && engineStarted) return
+        clearTunnelRestartRequest()
         stopHevReadinessMonitor()
         val observationEndReason = when {
             terminalState == "replaced" -> "vpn_replaced"
