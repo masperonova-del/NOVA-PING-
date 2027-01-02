@@ -5,6 +5,7 @@ begin;
 do $test$
 declare
   event_id uuid := gen_random_uuid();
+  unreviewed_event_id uuid := gen_random_uuid();
   primary_id uuid;
   same_reviewer_rejected boolean := false;
   missing_primary_rejected boolean := false;
@@ -59,17 +60,34 @@ begin
     raise exception 'TEST FAILURE QRL-02: self-approval was accepted';
   end if;
 
-  -- QRL-03: a second review without a primary review is rejected.
+  -- QRL-03: a real quarantined event with no primary review rejects a second review.
+  insert into billing.provider_events (
+    id, provider_code, provider_event_id, payload_digest, processing_status
+  ) values (
+    unreviewed_event_id, 'test_provider',
+    'review-ledger-no-primary-' || unreviewed_event_id::text,
+    repeat('e',64), 'received'
+  );
+  update billing.provider_events
+     set processing_status = 'processing'
+   where id = unreviewed_event_id;
+  update billing.provider_events
+     set processing_status = 'quarantined',
+         quarantined_at = clock_timestamp(),
+         quarantine_code = 'refund_already_failed'
+   where id = unreviewed_event_id;
+  set constraints all immediate;
+
   begin
     insert into billing.provider_event_quarantine_reviews (
       provider_event_id, case_reference, review_stage, outcome_code,
       rationale, reviewer_subject, reviewer_role
     ) values (
-      gen_random_uuid(), 'CASE-NO-PRIMARY', 'second_review',
+      unreviewed_event_id, 'CASE-NO-PRIMARY', 'second_review',
       'insufficient_evidence', 'No primary review exists.',
       'reviewer-B', 'billing_approver'
     );
-  exception when foreign_key_violation or check_violation then
+  exception when check_violation then
     missing_primary_rejected := true;
   end;
   if not missing_primary_rejected then
