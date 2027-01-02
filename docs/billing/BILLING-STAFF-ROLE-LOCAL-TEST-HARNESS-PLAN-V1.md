@@ -328,3 +328,40 @@ These specifications close the two coverage gaps identified in §10.3. They rema
 - Add explicit test commands and path filters to the relevant workflow in the same implementation PR; do not alter CI merely to manufacture a run for this documentation-only update.
 - Acceptance requires every subcase to pass, including fault injection and concurrency checks, plus an independently verified completed CI run.
 - Until then, report these cases as **specified, not implemented or executed**.
+
+
+
+## 13. Direct-DML bypass closure — least-privilege regression tests (2027-01-02)
+
+The Edge Function contract PR #162 §12 identifies an alternate write path in the existing review-ledger grants: `service_role` currently has direct SELECT and INSERT privileges on `billing.provider_event_quarantine_reviews`. The future atomic review RPC must be the only approved review-write path. These tests are design specifications only; they do not alter the existing migration or authorize a privilege change.
+
+### 13.1 Required single-session privilege tests
+
+| ID | Scenario | Required assertion |
+|---|---|---|
+| SR-028 | Direct review-ledger INSERT as `service_role` | Denied by PostgreSQL privilege enforcement; review-row count and ledger state remain unchanged. |
+| SR-029 | Direct review-ledger SELECT as `service_role` | Denied unless a separately approved, narrowly scoped server read path is documented and tested. No implicit read privilege is retained merely because the role can invoke the write RPC. |
+| SR-030 | Intended atomic review RPC invocation as `service_role` | EXECUTE on the exact approved RPC succeeds for a valid synthetic actor and case; the caller has no direct INSERT/SELECT privilege on the ledger and cannot supply a role assertion. |
+| SR-031 | Alternate privileged writer inventory | Static migration/function audit identifies every grant, function owner, SECURITY DEFINER routine, trigger path, and server function capable of writing the review ledger; no undocumented direct or alternate writer remains. |
+
+### 13.2 Function-owner and privilege assertions
+
+The disposable PostgreSQL suite must additionally assert:
+
+1. The RPC owner is a dedicated least-privilege non-login role, not `service_role`, `postgres`, or a broad application owner.
+2. The function owner has only the table/schema privileges required by the RPC; it receives no unrelated schema-wide write privileges.
+3. `service_role` receives EXECUTE only on the exact approved RPC if the Edge Function continues to invoke it through `ctx.supabaseAdmin.rpc(...)`.
+4. `public`, `anon`, and `authenticated` cannot execute the RPC or access the private registry/review ledger directly.
+5. The RPC uses a fixed `search_path`, schema-qualified object references, strict input validation, server-derived actor attribution, active-assignment revalidation, event-state locking, stage checks, and append-only insertion in one transaction.
+6. Failed authorization, failed validation, or injected insert failure leaves no review row and no partial audit/authorization state.
+7. No grant inherited through PUBLIC, role membership, default privileges, or another SECURITY DEFINER routine reintroduces direct access.
+
+Tests must inspect effective privileges (including inherited role membership and function EXECUTE grants), not only the text of the intended GRANT/REVOKE statements. Use disposable PostgreSQL 17 roles and synthetic records only.
+
+### 13.3 Acceptance and status accounting
+
+- The single-session suite increases from 27 to **31 specified cases (SR-001–SR-031)**.
+- SR-028–SR-030 are executable database privilege/RPC tests once the approved schema and RPC exist; SR-031 is a static repository-wide writer audit with a documented inventory.
+- The test implementation must be included in the same owner-approved implementation PR as the privilege migration and RPC. CI must run the tests against disposable PostgreSQL 17 and report a completed successful run.
+- Do not alter the existing PR #156 migration or grant/revoke privileges in this documentation-only change.
+- Until implemented and run, SR-028–SR-031 are **specified, not implemented or executed**. The current direct INSERT grant to `service_role` remains an observed repository risk; this plan does not claim it has been closed.
