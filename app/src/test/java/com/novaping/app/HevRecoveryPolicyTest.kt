@@ -11,6 +11,7 @@ class HevRecoveryPolicyTest {
         hevWasActive: Boolean? = true,
         originalGamePackage: String? = "com.activision.callofduty.shooter",
         currentGamePackage: String? = "com.activision.callofduty.shooter",
+        wireGuardGamePackage: String? = "com.activision.callofduty.shooter",
         vpnAuthorizationPresent: Boolean = true
     ) = HevRecoveryFacts(
         wireGuardDownConfirmed = wireGuardDownConfirmed,
@@ -19,6 +20,7 @@ class HevRecoveryPolicyTest {
         hevWasActive = hevWasActive,
         originalGamePackage = originalGamePackage,
         currentGamePackage = currentGamePackage,
+        wireGuardGamePackage = wireGuardGamePackage,
         vpnAuthorizationPresent = vpnAuthorizationPresent
     )
 
@@ -85,6 +87,16 @@ class HevRecoveryPolicyTest {
             HevRecoveryDecision.PENDING,
             HevRecoveryPolicy.decide(
                 validFacts(currentGamePackage = "com.example.differentgame")
+            )
+        )
+    }
+
+    @Test
+    fun waitsWhenWireGuardProfileTargetsAnotherGame() {
+        assertEquals(
+            HevRecoveryDecision.PENDING,
+            HevRecoveryPolicy.decide(
+                validFacts(wireGuardGamePackage = "com.example.othergame")
             )
         )
     }
