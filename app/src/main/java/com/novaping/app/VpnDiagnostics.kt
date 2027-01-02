@@ -449,6 +449,7 @@ internal object VpnDiagnostics {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             .edit()
             .putString(LAST_REPORT, report)
-            .apply()
+            // This is a session boundary: persist the final report before service exit.
+            .commit()
     }
 }
