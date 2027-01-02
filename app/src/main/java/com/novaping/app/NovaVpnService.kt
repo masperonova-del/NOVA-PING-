@@ -619,6 +619,10 @@ internal class NovaVpnService : VpnService() {
                 HevMetadataNative.transferMetrics().get(1, TimeUnit.SECONDS)
             }.getOrNull()
             var lastTransferMetricsReadAt = SystemClock.elapsedRealtime()
+            // Endpoint samples are collected continuously, but the UI/timeline must
+            // receive bounded snapshots while the game is still running.
+            var endpointObservationsDirty = false
+            var lastEndpointObservationPublishAt = 0L
 
             while (metadataPolling.get()) {
                 try {
@@ -638,7 +642,13 @@ internal class NovaVpnService : VpnService() {
                             // The TUN is allow-listed to the selected game package. Keep
                             // only validated public endpoint headers in the bounded,
                             // in-memory session registry; never persist or log addresses.
-                            endpointObservationSession?.record(record, System.currentTimeMillis())
+                            if (endpointObservationSession?.record(
+                                    record,
+                                    System.currentTimeMillis()
+                                ) == true
+                            ) {
+                                endpointObservationsDirty = true
+                            }
                             VpnDiagnostics.tracker.recordHevPacket(
                                 transport = record.transport,
                                 direction = record.direction,
@@ -654,6 +664,20 @@ internal class NovaVpnService : VpnService() {
                         input = dropped.first,
                         output = dropped.second
                     )
+
+                    // Publish immediately on the first accepted sample, then at most
+                    // once every three seconds while new endpoint data is arriving.
+                    // This keeps the live view and GNI timeline current without
+                    // writing a SharedPreferences snapshot for every packet.
+                    val endpointPublishNow = SystemClock.elapsedRealtime()
+                    if (endpointObservationsDirty &&
+                        (lastEndpointObservationPublishAt == 0L ||
+                            endpointPublishNow - lastEndpointObservationPublishAt >= 3_000L)
+                    ) {
+                        publishEndpointObservations()
+                        endpointObservationsDirty = false
+                        lastEndpointObservationPublishAt = endpointPublishNow
+                    }
 
                     val transferMetricsNow = SystemClock.elapsedRealtime()
                     if (transferMetricsNow - lastTransferMetricsReadAt >= 1_000L) {
