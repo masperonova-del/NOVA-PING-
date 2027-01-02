@@ -162,6 +162,7 @@ internal class NovaVpnService : VpnService() {
     @Volatile private var endpointObservationSession: GameEndpointObservationSession? = null
     @Volatile private var endpointObservationOptInForStart = false
     @Volatile private var gniSourceSessionId: String? = null
+    @Volatile private var tunnelSessionEvidence: TunnelSessionEvidence? = null
 
     private fun publishMobileTransportStatus(status: String) {
         getSharedPreferences(VPN_PREFERENCES, Context.MODE_PRIVATE).edit()
@@ -213,6 +214,11 @@ internal class NovaVpnService : VpnService() {
             ACTION_START -> {
                 if (tunnelEstablished || engineThread?.isAlive == true) return START_NOT_STICKY
                 gniSourceSessionId = UUID.randomUUID().toString()
+                tunnelSessionEvidence = TunnelSessionEvidence.begin(
+                    sessionId = gniSourceSessionId!!,
+                    initialSnapshot = TunnelDataPathMetrics.snapshot(),
+                    startedAtElapsedRealtimeMs = SystemClock.elapsedRealtime()
+                )
                 endpointObservationOptInForStart =
                     intent.getBooleanExtra(EXTRA_ENDPOINT_OBSERVATION_OPT_IN, false)
                 VpnDiagnostics.tracker.beginSession()
@@ -240,8 +246,12 @@ internal class NovaVpnService : VpnService() {
                     preferredMobileNetwork = null
                     mobileTransportPreferenceEnabled = false
                     runCatching { setUnderlyingNetworks(null) }
-                    bridge?.close()
+                    val relayWorkersTerminated = bridge?.closeAndAwait() ?: true
                     bridge = null
+                    finishTunnelSessionEvidence(
+                        workersTerminationConfirmed = relayWorkersTerminated,
+                        startFailed = true
+                    )
                     tunDescriptor?.let { fd ->
                         runCatching { ParcelFileDescriptor.adoptFd(fd).close() }
                     }
@@ -860,8 +870,12 @@ internal class NovaVpnService : VpnService() {
         }
         finishEndpointObservationSession(observationEndReason)
         endpointObservationOptInForStart = false
-        bridge?.close()
+        val relayWorkersTerminated = bridge?.closeAndAwait() ?: true
         bridge = null
+        finishTunnelSessionEvidence(
+            workersTerminationConfirmed = relayWorkersTerminated,
+            startFailed = false
+        )
         tunDescriptor?.let { runCatching { ParcelFileDescriptor.adoptFd(it).close() } }
         tunDescriptor = null
         engineThread = null
@@ -894,6 +908,32 @@ internal class NovaVpnService : VpnService() {
         publishState(finalState, error, pendingStopRequestId)
         pendingStopRequestId = null
         stopSelf()
+    }
+
+    /**
+     * Freezes this session's SOCKS5 counters only after relay shutdown has been attempted.
+     * The event describes local relay stages; it is not proof of remote/game delivery.
+     */
+    private fun finishTunnelSessionEvidence(
+        workersTerminationConfirmed: Boolean,
+        startFailed: Boolean
+    ) {
+        val evidence = tunnelSessionEvidence ?: return
+        val result = evidence.finish(
+            finalSnapshot = TunnelDataPathMetrics.snapshot(),
+            finishedAtElapsedRealtimeMs = SystemClock.elapsedRealtime(),
+            workersTerminationConfirmed = workersTerminationConfirmed,
+            startFailed = startFailed
+        )
+        GniEventRepository.record(
+            this,
+            GniSourceAdapters.socks5RelayDataPath(
+                evidence = result,
+                occurredAtEpochMs = System.currentTimeMillis(),
+                receivedAtElapsedRealtimeMs = SystemClock.elapsedRealtime()
+            )
+        )
+        tunnelSessionEvidence = null
     }
 
     override fun onRevoke() {
