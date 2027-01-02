@@ -15,6 +15,8 @@ internal class VpnDiagnosticTracker {
     private var tunState = "Non établi"
     private var engineState = "Non démarré"
     private var engineExitCode: Int? = null
+    private var startupPhase = "Non renseignée"
+    private var startupFailureCategory: String? = null
 
     private var dnsAttempts = 0
     private var dnsSuccesses = 0
@@ -72,6 +74,8 @@ internal class VpnDiagnosticTracker {
         tunState = "Non établi"
         engineState = "En attente"
         engineExitCode = null
+        startupPhase = "Préparation du démarrage"
+        startupFailureCategory = null
 
         dnsAttempts = 0
         dnsSuccesses = 0
@@ -123,6 +127,20 @@ internal class VpnDiagnosticTracker {
     @Synchronized fun setBridgeState(value: String) { bridgeState = safeState(value) }
     @Synchronized fun setTunState(value: String) { tunState = safeState(value) }
     @Synchronized fun setEngineState(value: String) { engineState = safeState(value) }
+    @Synchronized fun setStartupPhase(value: String) { startupPhase = safeState(value) }
+
+    @Synchronized
+    fun recordStartupFailure(error: Throwable) {
+        startupFailureCategory = when (error) {
+            is SecurityException -> "SECURITE_REFUSEE"
+            is java.net.UnknownHostException -> "DNS_INDISPONIBLE"
+            is java.net.SocketException -> "SOCKET_INDISPONIBLE"
+            is IllegalArgumentException -> "CONFIGURATION_INVALIDE"
+            is IllegalStateException -> "ETAT_OU_INITIALISATION_INVALIDE"
+            is java.io.IOException -> "ERREUR_ENTREE_SORTIE"
+            else -> "EXCEPTION_${error.javaClass.simpleName.filter { it.isLetterOrDigit() }.take(32).ifBlank { "INCONNUE" }}"
+        }
+    }
 
     @Synchronized
     fun recordEngineExit(code: Int) {
@@ -334,6 +352,8 @@ internal class VpnDiagnosticTracker {
         appendLine("NOVA PING — RAPPORT DU TUNNEL")
         appendLine("Session : ${if (active) "active" else "terminée"}")
         appendLine("État : $tunnelState")
+        appendLine("Dernière phase de démarrage : $startupPhase")
+        appendLine("Catégorie de l’échec de démarrage : ${startupFailureCategory ?: "aucune enregistrée"}")
         appendLine("Pont SOCKS5 : $bridgeState")
         appendLine("Interface TUN Android : $tunState")
         append("Moteur HEV : $engineState")
@@ -429,6 +449,7 @@ internal object VpnDiagnostics {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             .edit()
             .putString(LAST_REPORT, report)
-            .apply()
+            // This is a session boundary: persist the final report before service exit.
+            .commit()
     }
 }

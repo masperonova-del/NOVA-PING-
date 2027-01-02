@@ -190,6 +190,42 @@ internal object GniSourceAdapters {
         )
     )
 
+    fun socks5RelayDataPath(
+        evidence: TunnelSessionEvidence.Result,
+        occurredAtEpochMs: Long,
+        receivedAtElapsedRealtimeMs: Long
+    ): GniEventEnvelope {
+        val delta = evidence.delta
+        return create(
+            sessionId = evidence.sessionId,
+            source = GniEventSource.VPN_TUNNEL,
+            type = GniEventType.TUNNEL_DATA_PATH_METRICS,
+            occurredAtEpochMs = occurredAtEpochMs,
+            receivedAtElapsedRealtimeMs = receivedAtElapsedRealtimeMs,
+            payload = mapOf(
+                "metric_layer" to "socks5_relay",
+                "evidence_stage" to "session_final",
+                "session_status" to evidence.status.name,
+                "session_duration_ms" to evidence.durationMs.toString(),
+                "counter_reset_observed" to evidence.countersResetObserved.toString(),
+                "workers_termination_confirmed" to evidence.workersTerminationConfirmed.toString(),
+                "tcp_connect_attempts_delta" to delta.tcpConnectAttempts.toString(),
+                "tcp_connect_successes_delta" to delta.tcpConnectSuccesses.toString(),
+                "tcp_connect_failures_delta" to delta.tcpConnectFailures.toString(),
+                "tcp_client_to_upstream_bytes_delta" to delta.tcpClientToUpstreamBytes.toString(),
+                "tcp_upstream_to_client_bytes_delta" to delta.tcpUpstreamToClientBytes.toString(),
+                "tcp_copy_errors_delta" to delta.tcpCopyErrors.toString(),
+                "tcp_half_close_successes_delta" to delta.tcpHalfCloseSuccesses.toString(),
+                "udp_client_datagrams_admitted_delta" to delta.udpClientDatagramsAdmitted.toString(),
+                "udp_upstream_send_successes_delta" to delta.udpUpstreamSendSuccesses.toString(),
+                "udp_upstream_send_failures_delta" to delta.udpUpstreamSendFailures.toString(),
+                "udp_upstream_datagrams_received_delta" to delta.udpUpstreamDatagramsReceived.toString(),
+                "udp_client_response_forwards_delta" to delta.udpClientResponseForwards.toString(),
+                "udp_client_response_forward_failures_delta" to delta.udpClientResponseForwardFailures.toString()
+            )
+        )
+    }
+
     fun phase(
         marker: GamePhaseMarker,
         sourceSessionId: String,

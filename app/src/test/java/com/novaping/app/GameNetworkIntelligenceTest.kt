@@ -147,6 +147,38 @@ class GameNetworkIntelligenceTest {
     }
 
     @Test
+    fun socks5RelayAdapterLabelsLayerAndPublishesOnlySessionDeltas() {
+        val evidence = TunnelSessionEvidence.begin(
+            sessionId = "relay-session-a",
+            initialSnapshot = TunnelDataPathMetrics.Snapshot(
+                10, 8, 2, 100, 200, 1, 7, 20, 18, 2, 15, 14, 1
+            ),
+            startedAtElapsedRealtimeMs = 100L
+        ).finish(
+            finalSnapshot = TunnelDataPathMetrics.Snapshot(
+                13, 10, 3, 400, 500, 2, 9, 25, 22, 3, 19, 18, 1
+            ),
+            finishedAtElapsedRealtimeMs = 600L,
+            workersTerminationConfirmed = false
+        )
+
+        val event = GniSourceAdapters.socks5RelayDataPath(evidence, 1_000L, 700L)
+
+        assertEquals(GniEventSource.VPN_TUNNEL, event.source)
+        assertEquals(GniEventType.TUNNEL_DATA_PATH_METRICS, event.type)
+        assertEquals("relay-session-a", event.sessionId)
+        assertEquals("socks5_relay", event.payload["metric_layer"])
+        assertEquals("session_final", event.payload["evidence_stage"])
+        assertEquals("INCOMPLETE", event.payload["session_status"])
+        assertEquals("3", event.payload["tcp_connect_attempts_delta"])
+        assertEquals("300", event.payload["tcp_client_to_upstream_bytes_delta"])
+        assertEquals("5", event.payload["udp_client_datagrams_admitted_delta"])
+        assertEquals("false", event.payload["workers_termination_confirmed"])
+        assertFalse(event.payload.containsKey("remote_address"))
+        assertFalse(event.payload.containsKey("packet_payload"))
+    }
+
+    @Test
     fun measurementAdapterRequiresAConsistentSampleCountAndKeepsMeasurementClassExplicit() {
         val event = GniSourceAdapters.measurement(
             measurementClass = "https_response",

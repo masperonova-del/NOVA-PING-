@@ -156,6 +156,39 @@ class VpnDiagnosticTrackerTest {
     }
 
     @Test
+    fun startupFailureReportKeepsPhaseAndOnlySafeCategory() {
+        val tracker = VpnDiagnosticTracker()
+        tracker.beginSession()
+        tracker.setStartupPhase("ETABLISSEMENT_INTERFACE_TUN_ANDROID")
+        tracker.recordStartupFailure(
+            IllegalStateException("private-hostname.example:443 must never be stored")
+        )
+        tracker.setTunnelState("Échec au démarrage")
+
+        val report = tracker.finish()
+
+        assertTrue(report.contains("Dernière phase de démarrage : ETABLISSEMENT_INTERFACE_TUN_ANDROID"))
+        assertTrue(report.contains("Catégorie de l’échec de démarrage : ETAT_OU_INITIALISATION_INVALIDE"))
+        assertFalse(report.contains("private-hostname.example"))
+        assertFalse(report.contains(":443"))
+    }
+
+    @Test
+    fun startupDiagnosticsResetBetweenSessions() {
+        val tracker = VpnDiagnosticTracker()
+        tracker.beginSession()
+        tracker.setStartupPhase("ETABLISSEMENT_INTERFACE_TUN_ANDROID")
+        tracker.recordStartupFailure(SecurityException("sensitive detail"))
+        tracker.beginSession()
+
+        val report = tracker.report()
+
+        assertTrue(report.contains("Dernière phase de démarrage : Préparation du démarrage"))
+        assertTrue(report.contains("Catégorie de l’échec de démarrage : aucune enregistrée"))
+        assertFalse(report.contains("SECURITE_REFUSEE"))
+    }
+
+    @Test
     fun finishMarksSessionAsTerminatedAndKeepsSummary() {
         val tracker = VpnDiagnosticTracker()
         tracker.beginSession()
