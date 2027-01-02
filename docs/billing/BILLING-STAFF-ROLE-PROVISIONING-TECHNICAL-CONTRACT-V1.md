@@ -132,7 +132,23 @@ All tests use synthetic identities and disposable local infrastructure.
 - **Privileges:** direct table access denied; unauthorized function execution denied; service credentials absent from client artifacts.
 - **Audit:** append-only enforcement, complete actor provenance, correlation to change ticket, no sensitive payload leakage.
 
-## 9. Implementation gate checklist
+## 9. Existing CI wiring audit
+
+The workflow configuration on this PR branch was inspected:
+
+- `.github/workflows/billing-integrity-sql-tests.yml` runs on pull requests only when files under `supabase/migrations/**`, `supabase/tests/**`, or that workflow itself change. A documentation-only PR such as this one does not match its path filter, so no Billing SQL CI run is expected.
+- That workflow applies all matching Billing migration files to disposable PostgreSQL 17, but invokes test SQL/Python files through an explicit list of commands. A future staff-role test file must therefore be added explicitly to the workflow; merely adding a test file does not guarantee it will execute.
+- `.github/workflows/billing-edge-tests.yml` is scoped to Supabase function paths and pull requests targeting `main`; it is not a validation path for this documentation-only PR.
+
+Observed for this commit: GitHub reports no workflow runs, no check runs, and no commit statuses. This is an absence of CI execution, not a passing result.
+
+Required CI change when implementation is separately approved:
+1. Add the registry migration and rollback-only SQL regression tests.
+2. Add explicit test commands for each new SQL/Python test to `billing-integrity-sql-tests.yml`.
+3. Include privilege, actor-forgery, audit atomicity, and concurrency cases.
+4. Verify the pull-request run reaches a completed successful conclusion and inspect its jobs before calling it validated.
+
+## 10. Implementation gate checklist
 
 Implementation must not start until all are true:
 
@@ -146,6 +162,6 @@ Implementation must not start until all are true:
 - [ ] CI executes the tests and reports a verified successful run.
 - [ ] Separate production change approval exists before any deployment or migration.
 
-## 10. Current non-actions
+## 11. Current non-actions
 
 No registry table, SQL migration, RPC, Edge Function, staff identity, or role assignment was created. No SQL was executed. No production Supabase project, credential, payment, refund, or financial record was accessed or changed. This PR is documentation only.
