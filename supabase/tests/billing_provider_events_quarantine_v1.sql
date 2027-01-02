@@ -148,7 +148,7 @@ begin
     raise exception 'TEST FAILURE QEV-10/11: Billing provider-event privileges were broadened';
   end if;
 
-  raise notice 'PASS QEV-01/02/03/04/05/06/09/10/11: provider-event quarantine schema invariants';
+  raise notice 'PASS QEV-01/02/03/04/05/06/09/10/11/12: provider-event quarantine schema invariants';
 end;
 $test$;
 
