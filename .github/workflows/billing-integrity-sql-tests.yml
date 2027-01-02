@@ -74,6 +74,9 @@ jobs:
       - name: Run rollback-only provider-event quarantine schema tests
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_provider_events_quarantine_v1.sql
 
+      - name: Run rollback-only quarantine review ledger tests
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_provider_event_quarantine_reviews_v1.sql
+
       - name: Run rollback-only integrity regression tests
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/billing_integrity_v1.sql
 
